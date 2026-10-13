@@ -16,3 +16,4 @@ var portrait=VideoHost.MapPoint(500,250,1000,500,1080,1920,false);
 Assert(portrait.HasValue&&Math.Abs(portrait.Value.X-.5)<.0001,"Portrait mapping");
 Assert(VideoHost.MapPoint(1,1,0,0,0,0,false) is null,"Unready video accepted input");
 Console.WriteLine("Native launch origin and video coordinate tests passed.");
+await TurnTlsTests.RunAsync();

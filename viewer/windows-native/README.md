@@ -18,6 +18,13 @@ pointer input through the existing authorized command API; clipboard text sendin
 privacy/input leases; restart/shutdown commands; reconnect; timing diagnostics;
 separate per-user ZIP and MSI packaging. The customer agent remains version 2.6.11.
 
+TURN UDP/TCP use libnice. TURN/TLS endpoints are carried over .NET `SslStream` with
+the Windows trust store, hostname validation and revocation checks. A bounded loopback
+bridge connects libnice's TURN framing to this TLS stream; it shuts down with the viewer.
+libnice's legacy TLS flag alone is not a standards-compliant TURN/TLS implementation.
+No certificate-verification bypass is enabled. The UI reports a relay path without guessing
+the selected relay transport; a live TLS bridge may be an unused ICE candidate.
+
 This preview accepts H.264 publishers. VP8-only endpoints must use the browser viewer.
 Rendering is aspect-fit (up to 4096 pixels per dimension). Audio, native recording, a file-transfer UI,
 all-monitors compositing, automatic bidirectional clipboard synchronization and capture
@@ -38,6 +45,10 @@ protocol and loads the packaged native dependencies. Those checks do not substit
 the live GPU/SFU validation below. A local two-peer ICE/DTLS/SRTP test checks fragmented
 H.264 delivery and reopening without external accounts. Preview rebuilds can replace
 the same preview version.
+TLS integration tests use a temporary generated trust anchor on the disposable runner
+and remove it afterwards. They test successful byte transport, an untrusted certificate
+and a mismatched hostname. Local builds only run URL checks unless explicitly opted in
+with `RELAYDESK_CI_TLS_TEST=1`; do not enable that integration test on a customer computer.
 These artifacts are unsigned development packages. Existing unsigned/test-signing restrictions
 still apply. Do not disable security software to install them.
 
