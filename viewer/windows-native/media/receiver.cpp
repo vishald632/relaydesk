@@ -21,6 +21,7 @@ extern "C" {
 #include <mutex>
 #include <stdexcept>
 #include <thread>
+#include "h264_config.hpp"
 
 using Microsoft::WRL::ComPtr;
 using json = nlohmann::json;
@@ -212,14 +213,7 @@ class Receiver : public std::enable_shared_from_this<Receiver> {
     Clock::time_point lastKeyframe{};
     bool softwareOnly;
     bool waitingForKeyframe = true;
-    static bool hasNal(const rtc::binary& b, int type) {
-        for (size_t i=0;i+4<b.size();++i) {
-            if(b[i]==std::byte{0} && b[i+1]==std::byte{0} &&
-              ((b[i+2]==std::byte{1} && (std::to_integer<int>(b[i+3])&31)==type) ||
-              (b[i+2]==std::byte{0} && b[i+3]==std::byte{1} && (std::to_integer<int>(b[i+4])&31)==type))) return true;
-        }
-        return false;
-    }
+    H264Configuration configuration;
     void setError(const std::string& message) { std::lock_guard lock(gate); error=message; }
     void decodeLoop() {
         // Decoder/renderer are created, used and destroyed on one dedicated thread.
@@ -293,13 +287,11 @@ public:
                     bool request=false;
                     {
                         std::lock_guard lock(self->gate);
+                        auto info=self->configuration.inspect(bytes);
+                        if(!info.slice)return; // Cache SPS/PPS; FFmpeg needs a complete coded picture.
                         if(self->queue.size()>=6){self->dropped+=self->queue.size();self->queue.clear();self->waitingForKeyframe=true;}
-                        bool keyframe=hasNal(bytes,5);
-                        // Some publishers send SPS/PPS separately before the IDR.
-                        // Feed parameter sets while waiting; do not lose decoder configuration.
-                        bool parameters=hasNal(bytes,7)||hasNal(bytes,8);
-                        if(self->waitingForKeyframe && !keyframe && !parameters){self->dropped++;request=true;}
-                        else {if(keyframe)self->waitingForKeyframe=false;self->queue.push_back(std::move(bytes));}
+                        if(self->waitingForKeyframe && !info.idr){self->dropped++;request=true;}
+                        else {if(info.idr)self->waitingForKeyframe=false;self->configuration.prependMissing(bytes,info);self->queue.push_back(std::move(bytes));}
                     }
                     self->wake.notify_one();
                     if(request)self->requestKeyframe();
@@ -333,9 +325,7 @@ public:
     }
     void close() {
         if(stopping.exchange(true))return;
-        if(peer)peer->resetCallbacks();
-        if(track)track->resetCallbacks();
-        if(peer)peer->close();
+        try {if(peer)peer->resetCallbacks();if(track)track->resetCallbacks();if(peer)peer->close();} catch(...) {}
         wake.notify_all();
         if(decoderThread.joinable())decoderThread.join();
         // Keep members alive until outstanding weak callbacks release their self reference.

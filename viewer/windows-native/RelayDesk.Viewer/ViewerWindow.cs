@@ -39,6 +39,7 @@ internal sealed class ViewerWindow : Window
     private readonly SemaphoreSlim _teardownGate=new(1,1);
     private int _retries;
     private DateTimeOffset _streamStarted;
+    private DateTimeOffset? _disconnectedSince;
     private bool _firstFrame;
     private WindowStyle _oldStyle;
     private WindowState _oldState;
@@ -91,7 +92,7 @@ internal sealed class ViewerWindow : Window
     private async Task ConnectAsync()
     {
         if(_connecting||_closing)return;
-        _connecting=true;_connected=false;_lostControl=false;_firstFrame=false;
+        _connecting=true;_connected=false;_lostControl=false;_firstFrame=false;_disconnectedSince=null;
         _connection=CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);var token=_connection.Token;
         SetControls();_status.Text="Preparing native video…";
         try {
@@ -144,8 +145,9 @@ internal sealed class ViewerWindow : Window
             _stats.Text=$"{_video.VideoWidth} × {_video.VideoHeight} · {fps:F0} rendered FPS · {kbps:F0} kbps video · {state.GetProperty("decoder").GetString()} · {state.GetProperty("path").GetString()} · packet loss/RTT: not available";
             if(frames>0&&!_firstFrame){_firstFrame=true;_session.Mark("first_frame");_status.Text="Connected · "+(_session.HasControl?"Control active":"View only");SetControls();}
             string? error=state.GetProperty("error").GetString();int connection=state.GetProperty("state").GetInt32();
+            if(connection==3)_disconnectedSince??=DateTimeOffset.UtcNow;else _disconnectedSince=null;
             if(!string.IsNullOrEmpty(error))throw new InvalidOperationException(error);
-            if(!_connecting&&_connected&&(connection>=4||(!_firstFrame&&DateTimeOffset.UtcNow-_streamStarted>TimeSpan.FromSeconds(20)))) {
+            if(!_connecting&&_connected&&(connection>=4||(_disconnectedSince is {} lostAt&&DateTimeOffset.UtcNow-lostAt>TimeSpan.FromSeconds(10))||(!_firstFrame&&DateTimeOffset.UtcNow-_streamStarted>TimeSpan.FromSeconds(20)))) {
                 if(_retries++<2){_status.Text="Reconnecting native video…";await ReconnectAsync();}
                 else{await TearDownAsync(false);_status.Text="Video could not recover after two attempts. Save diagnostics and use the browser viewer.";SetControls();}
             }
@@ -155,7 +157,7 @@ internal sealed class ViewerWindow : Window
     }
     private async Task ReconnectAsync()
     {
-        if(_connecting||_closing)return;
+        if(_connecting||_closing||_session.DeviceId=="")return;
         _connectTask=RestartCoreAsync();await _connectTask;
     }
     private async Task RestartCoreAsync()

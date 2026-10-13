@@ -15,7 +15,9 @@ internal sealed class InputPump(SessionClient session,Action<string> failed)
         if(kind=="move")_move=payload;
         else {
             if(_events.Count>=128){_events.Clear();_move=null;failed("Input queue is full. Control has been paused; reconnect before continuing.");return;}
-            // Coordinates on a down/up supersede pending motion.
+            // Coordinates on a down/up supersede motion. Wheel/keys need that
+            // motion first so they target the intended remote pointer position.
+            if(_move is not null && kind!="position")_events.Enqueue((_move,"move",Environment.TickCount64));
             _move=null;_events.Enqueue((payload,kind,Environment.TickCount64));
         }
         if(!_running)Drained=RunAsync();

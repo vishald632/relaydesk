@@ -27,7 +27,7 @@ internal sealed class SessionClient : IDisposable
     public string DevicePath=>"/api/admin/devices/"+Uri.EscapeDataString(DeviceId);
     public SessionClient(Uri server)
     {
-        _http=new HttpClient(new HttpClientHandler {AllowAutoRedirect=false,UseCookies=false}){BaseAddress=server,Timeout=TimeSpan.FromSeconds(20)};
+        _http=new HttpClient(new HttpClientHandler {AllowAutoRedirect=false,UseCookies=false}){BaseAddress=server,Timeout=TimeSpan.FromSeconds(20),MaxResponseContentBufferSize=2*1024*1024};
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("RelayDesk-Native-Viewer/0.1.0");
     }
     public void Mark(string stage){lock(_timings)_timings.Add(new {stage,elapsedMs=_clock.ElapsedMilliseconds});}
@@ -100,16 +100,18 @@ internal sealed class SessionClient : IDisposable
     public Task<JsonElement> CommandAsync(string type,object payload,CancellationToken token)=>CallAsync(DevicePath+"/commands",new {type,payload},token);
     public async Task<JsonElement> ConfirmedCommandAsync(string type,object payload,CancellationToken token)
     {
-        var queued=await CommandAsync(type,payload,token);
-        string id=queued.GetProperty("commandId").GetString()!;
-        for(int i=0;i<20;i++)
-        {
-            await Task.Delay(500,token);
-            var status=await CallAsync("/api/admin/commands/"+Uri.EscapeDataString(id),null,token);
-            var state=status.GetProperty("status").GetString();
-            if(state is "completed" or "approved")return status;
-            if(state is "failed" or "expired" or "denied")throw new InvalidOperationException(type+" was not completed. Check the agent diagnostic log.");
-        }
+        using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);deadline.CancelAfter(TimeSpan.FromSeconds(12));
+        try {
+            var queued=await CommandAsync(type,payload,deadline.Token);
+            string id=queued.GetProperty("commandId").GetString()!;
+            for(int i=0;i<20;i++) {
+                await Task.Delay(500,deadline.Token);
+                var status=await CallAsync("/api/admin/commands/"+Uri.EscapeDataString(id),null,deadline.Token);
+                var state=status.GetProperty("status").GetString();
+                if(state is "completed" or "approved")return status;
+                if(state is "failed" or "expired" or "denied")throw new InvalidOperationException(type+" was not completed. Check the agent diagnostic log.");
+            }
+        } catch(OperationCanceledException)when(!token.IsCancellationRequested){}
         throw new TimeoutException(type+" is still pending. Its state is not confirmed.");
     }
     public async Task<JsonElement> KeepAliveAsync(CancellationToken token)

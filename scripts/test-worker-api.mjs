@@ -212,6 +212,8 @@ const readOnlyHeaders={authorization:`RelayDesk-Launch ${readOnlyRedeem.sessionT
 assert.equal((await request(`/api/admin/devices/${enrollment.agentId}/control/acquire`,{method:'POST',headers:readOnlyHeaders,body:JSON.stringify({force:true})})).status,403);
 assert.equal((await request(`/api/admin/devices/${enrollment.agentId}/commands`,{method:'POST',headers:readOnlyHeaders,body:JSON.stringify({type:'input',payload:{action:'click',x:.5,y:.5}})})).status,403);
 assert.equal((await request(`/api/admin/devices/${enrollment.agentId}/viewer-bootstrap`,{headers:readOnlyHeaders})).status,200);
+assert.equal((await request(`/api/admin/devices/${enrollment.agentId}/files/transfers`,{headers:readOnlyHeaders})).status,403);
+assert.equal((await request('/api/admin/commands/some-command',{headers:readOnlyHeaders})).status,403);
 assert.equal((await request('/api/native/session/close',{method:'POST',headers:readOnlyHeaders,body:'{}'})).status,200);
 assert.equal((await request(`/api/admin/devices/${enrollment.agentId}/viewer-bootstrap`,{headers:readOnlyHeaders})).status,401);
 console.log('Native viewer checks passed: single use, device scope, read-only enforcement, disabled technician, parent revocation and close.');

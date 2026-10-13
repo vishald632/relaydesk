@@ -332,6 +332,7 @@ async function requireAdmin(request, env) {
     if (!allowed) throw new HttpError(403, "Native viewer tokens can only access their device session.");
     const viewOnly = Boolean(launch.view_only) || technician.role === "viewer";
     if (viewOnly && (/^files\//.test(action) || /^\/api\/admin\/transfers\//.test(path))) throw new HttpError(403, "File transfers are not available in a view-only native session.");
+    if (viewOnly && /^\/api\/admin\/commands\//.test(path)) throw new HttpError(403, "Command results are not available in a view-only native session.");
     if (viewOnly && request.method !== "GET" && /^(commands|control\/(acquire|keepalive)|files\/)/.test(action)) throw new HttpError(403, "This native session is view only.");
     if (request.headers.get("x-relaydesk-user-active") === "1" && now - Number(launch.last_seen_at || 0) >= 5000) {
       const expiry = now + Math.round(clamp(settings.session_timeout_minutes, 5, 720, 30)) * 60000;
@@ -1596,7 +1597,7 @@ async function currentControlLease(env, deviceId) {
 
 function controlLeaseJson(row, user) {
   if (!row) return { mode: "available", controller: null, isController: false };
-  const isController = row.session_id === user.securitySessionId;
+  const isController = row.session_id === user.securitySessionId && user.role !== "viewer" && !user.nativeViewOnly;
   return {
     mode: isController ? "controller" : "view-only",
     isController,
