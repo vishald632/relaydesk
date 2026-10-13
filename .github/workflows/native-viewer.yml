@@ -40,7 +40,7 @@ jobs:
       - name: Verify installed MSI and native dependencies
         timeout-minutes: 5
         shell: pwsh
-        run: ./viewer/windows-native/tests/Test-ViewerMsi.ps1 -Msi ./viewer/windows-native/artifacts/RelayDesk-Viewer-0.1.1-win-x64.msi
+        run: ./viewer/windows-native/tests/Test-ViewerMsi.ps1 -Msi ./viewer/windows-native/artifacts/RelayDesk-Viewer-0.1.2-win-x64.msi
       - uses: actions/upload-artifact@v4
         with:
           name: RelayDesk-Native-Viewer-Preview

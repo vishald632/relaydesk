@@ -47,7 +47,7 @@ internal sealed class ViewerWindow : Window
     public ViewerWindow(LaunchRequest launch)
     {
         _launch=launch;_session=new SessionClient(launch.Server);_input=new InputPump(_session,InputFailed);
-        Title="RelayDesk Native Viewer 0.1.1 · preview";Width=1440;Height=900;MinWidth=820;MinHeight=550;
+        Title="RelayDesk Native Viewer 0.1.2 · preview";Width=1440;Height=900;MinWidth=820;MinHeight=550;
         Background=new SolidColorBrush(Color.FromRgb(10,18,28));Foreground=Brushes.Gainsboro;
         var root=new DockPanel();var top=new StackPanel();DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);
         var toolbar=new WrapPanel{Margin=new Thickness(8)};top.Children.Add(toolbar);
@@ -93,31 +93,55 @@ internal sealed class ViewerWindow : Window
     private async Task ConnectAsync()
     {
         if(_connecting||_closing)return;
-        _attempt.Restart();
-        _connecting=true;_connected=false;_lostControl=false;_firstFrame=false;_disconnectedSince=null;
-        _connection=CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);var token=_connection.Token;
-        SetControls();_status.Text="Preparing native video…";
+        _connecting=true;
         try {
-            var ice=await _session.BootstrapAsync(token);
-            Title=$"{_session.Device.GetProperty("name").GetString()} · RelayDesk Native Viewer 0.1.1";
-            _loadingMonitors=true;_monitors.Items.Clear();
-            if(_session.Device.TryGetProperty("monitors",out var monitors))foreach(var monitor in monitors.EnumerateArray())_monitors.Items.Add(new MonitorItem(monitor.GetProperty("id").GetString()!,monitor.TryGetProperty("name",out var name)?name.GetString()??"Display":"Display"));
-            var selected=_session.Device.TryGetProperty("selectedMonitorId",out var selectedId)?selectedId.GetString():null;
-            _monitors.SelectedItem=_monitors.Items.Cast<MonitorItem>().FirstOrDefault(m=>m.Id==selected)??_monitors.Items.Cast<MonitorItem>().FirstOrDefault();_loadingMonitors=false;
-            await _session.StartAsync(token,_quality.SelectedIndex==0?60:30,_quality.SelectedIndex==2?1280:1920);
-            _keepAlive=KeepAliveAsync(token);
-            nint hwnd=_video.Window;bool relay=_relayOnly.IsChecked==true,software=_software.IsChecked==true;
-            _media=await Task.Run(()=>new NativeMedia(hwnd,ice,relay,software),token);
-            var subscription=await _session.SubscribeAsync(token);
-            var answer=await _media.AnswerAsync(subscription.GetProperty("sessionDescription").GetProperty("sdp").GetString()!,token);
-            _session.Mark("answer_ready");
-            await _session.CallAsync(_session.DevicePath+"/realtime/answer",new{viewerId=_session.ViewerId,subscriberSessionId=subscription.GetProperty("subscriberSessionId").GetString(),sessionDescription=new{type="answer",sdp=answer}},token);
-            _session.Mark("answer_accepted");_media.RequestKeyframe();
-            _connected=true;_streamStarted=DateTimeOffset.UtcNow;_frames=0;_bytes=0;_lastStats=Environment.TickCount64;
-            _status.Text="Transport negotiating · waiting for first decoded frame…";
+            for(int retries=0;;retries++) {
+                _attempt.Restart();_connected=false;_lostControl=false;_firstFrame=false;_disconnectedSince=null;
+                _connection=CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);var token=_connection.Token;
+                _session.Mark($"connection_attempt_{retries+1}");
+                SetControls();_status.Text="Preparing native video…";
+                try {await ConnectOnceAsync(token);return;}
+                catch(Exception ex) {
+                    bool retry=StartupRecovery.ShouldRetry(ex,retries,token.IsCancellationRequested||_closing);
+                    try{if(_media is not null)_latestMedia=_media.Status();}catch(Exception){}
+                    await TearDownAsync(false);
+                    if(_closing)return;
+                    if(!retry) {
+                        _status.Text=(ex is OperationCanceledException?"Connection cancelled or timed out. Reopen from the dashboard if the login expired.":ex.Message)
+                            +(retries>0?" Automatic startup recovery has stopped. Save diagnostics.":"");
+                        return;
+                    }
+                    _session.Mark("startup_retry_new_session");
+                    _status.Text=$"Temporary connection failure. Starting a new receiving connection ({retries+1}/{StartupRecovery.MaxRetries})…";
+                    await Task.Delay(TimeSpan.FromSeconds(retries+1),_lifetime.Token);
+                }
+            }
         }
-        catch(Exception ex){await TearDownAsync(false);if(!_closing)_status.Text=ex is OperationCanceledException?"Connection cancelled or timed out. Reopen from the dashboard if the login expired.":ex.Message;}
+        catch(OperationCanceledException)when(_lifetime.IsCancellationRequested){}
         finally{_connecting=false;SetControls();}
+    }
+    private async Task ConnectOnceAsync(CancellationToken token)
+    {
+        var ice=await _session.BootstrapAsync(token);
+        Title=$"{_session.Device.GetProperty("name").GetString()} · RelayDesk Native Viewer 0.1.2";
+        _loadingMonitors=true;_monitors.Items.Clear();
+        if(_session.Device.TryGetProperty("monitors",out var monitors))foreach(var monitor in monitors.EnumerateArray())_monitors.Items.Add(new MonitorItem(monitor.GetProperty("id").GetString()!,monitor.TryGetProperty("name",out var name)?name.GetString()??"Display":"Display"));
+        var selected=_session.Device.TryGetProperty("selectedMonitorId",out var selectedId)?selectedId.GetString():null;
+        _monitors.SelectedItem=_monitors.Items.Cast<MonitorItem>().FirstOrDefault(m=>m.Id==selected)??_monitors.Items.Cast<MonitorItem>().FirstOrDefault();_loadingMonitors=false;
+        await _session.StartAsync(token,_quality.SelectedIndex==0?60:30,_quality.SelectedIndex==2?1280:1920);
+        _keepAlive=KeepAliveAsync(token);
+        nint hwnd=_video.Window;bool relay=_relayOnly.IsChecked==true,software=_software.IsChecked==true;
+        _media=await Task.Run(()=>new NativeMedia(hwnd,ice,relay,software),token);
+        var subscription=await _session.SubscribeAsync(token);
+        var offer=subscription.GetProperty("sessionDescription").GetProperty("sdp").GetString()!;
+        _session.RecordDescription("offer_summary",offer);
+        var answer=await _media.AnswerAsync(offer,token);
+        _session.RecordDescription("answer_summary",answer);
+        _session.Mark("answer_ready");
+        await _session.CallAsync(_session.DevicePath+"/realtime/answer",new{viewerId=_session.ViewerId,subscriberSessionId=subscription.GetProperty("subscriberSessionId").GetString(),sessionDescription=new{type="answer",sdp=answer}},token);
+        _session.Mark("answer_accepted");_media.RequestKeyframe();
+        _connected=true;_streamStarted=DateTimeOffset.UtcNow;_frames=0;_bytes=0;_lastStats=Environment.TickCount64;
+        _status.Text="Transport negotiating · waiting for first decoded frame…";
     }
     private async Task KeepAliveAsync(CancellationToken token)
     {
@@ -166,6 +190,9 @@ internal sealed class ViewerWindow : Window
             var elapsed=Math.Max(1,now-_lastStats);var fps=Math.Max(0,frames-_frames)*1000d/elapsed;var kbps=Math.Max(0,bytes-_bytes)*8d/elapsed;
             _frames=frames;_bytes=bytes;_lastStats=now;
             _stats.Text=$"{_video.VideoWidth} × {_video.VideoHeight} · {fps:F0} rendered FPS · {kbps:F0} kbps video · {state.GetProperty("decoder").GetString()} · {state.GetProperty("path").GetString()} · packet loss/RTT: not available";
+            // Startup owns its media instance and failure recovery until the
+            // answer is accepted; do not dispose it concurrently from this poll.
+            if(_connecting)return;
             if(frames>0&&!_firstFrame){_firstFrame=true;_session.Mark("first_frame");_status.Text=$"Connected · first frame ≈{_attempt.Elapsed.TotalSeconds:F1} s · "+(_session.HasControl?"Control active":"View only");SetControls();}
             string? error=state.GetProperty("error").GetString();int connection=state.GetProperty("state").GetInt32();
             if(connection==3)_disconnectedSince??=DateTimeOffset.UtcNow;else _disconnectedSince=null;

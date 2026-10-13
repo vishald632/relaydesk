@@ -1,10 +1,45 @@
-# RelayDesk Native Viewer preview 0.1.1
+# RelayDesk Native Viewer preview 0.1.2
 
 This is a separate **technician-side Windows application**, not a customer agent upgrade.
 It uses WPF, native libdatachannel/libnice WebRTC, FFmpeg H.264 decoding with D3D11VA,
 and a Direct3D 11 video processor/swap chain. There is no WebView2, browser process,
 or JPEG polling in this viewer. The older `agent/windows-native/RelayDesk.Host.Viewer`
 remains separate and is not this application.
+
+### 0.1.2 negotiation diagnostics and startup recovery
+
+The uploaded 0.1.1 diagnostic reached `answer_ready` but never `answer_accepted`.
+This update removes publisher-only `msid` and dangling `ssrc-group` attributes
+from the receive-only answer. This is a confirmed SDP cleanup defect; the earlier
+log did not include Cloudflare's error code, so it does not establish that this
+was the reason Cloudflare rejected that particular connection.
+
+Failed API requests now record HTTP status, bounded public SFU error codes and
+server timing. Safe offer/answer summaries contain codec IDs, profile IDs, roles
+and attribute counts, without raw SDP, IPs, ICE secrets or fingerprints. The Worker
+rejects oversized answers instead of silently truncating them. It no longer promises
+automatic retry in every error message. The viewer retries transient startup failures
+at most twice with a new receiving session, never by replaying an uncertain answer.
+Invalid SDP, permissions and expired logins stop with a diagnostic message.
+
+**Updating from 0.1.1 requires both the 0.1.2 Viewer MSI and the matching Worker code.**
+No new database migration or customer agent reinstall is required if this preview
+backend is already deployed. From a clean checkout of `feature/native-viewer`:
+
+```powershell
+git pull --ff-only
+npm ci
+npm run build
+npx wrangler deploy
+```
+
+This uses the repository's `wrangler.toml` for `relaydesk-production` and
+`support.printnexas.com`; review those values before deployment. Close native viewer
+windows, install `RelayDesk-Viewer-0.1.2-win-x64.msi` on the technician PC, then launch
+**Windows app (preview)** from the dashboard. Test a first connection and a reopen.
+If either fails, use **Save diagnostics** immediately. Look for `answer` with
+`outcome`, `sfu`, and `serverTiming`, followed by `answer_accepted` and `first_frame`
+when successful. The local tests and CI do not prove live Cloudflare or GPU success.
 
 ### 0.1.1 connection fix
 
@@ -87,8 +122,8 @@ If the branch already exists locally, use `git switch feature/native-viewer` and
 
 Outputs:
 
-- `viewer/windows-native/artifacts/RelayDesk-Viewer-0.1.1-win-x64.msi`
-- `viewer/windows-native/artifacts/RelayDesk-Viewer-0.1.1-win-x64.zip`
+- `viewer/windows-native/artifacts/RelayDesk-Viewer-0.1.2-win-x64.msi`
+- `viewer/windows-native/artifacts/RelayDesk-Viewer-0.1.2-win-x64.zip`
 
 Optional signing uses an existing certificate from the Windows certificate store:
 `-CertificateThumbprint YOUR_CERTIFICATE_THUMBPRINT`. No certificate/private key belongs

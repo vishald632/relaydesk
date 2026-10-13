@@ -6,6 +6,7 @@ import { activeInstaller, installerAdmin, installerDownload } from "./installer-
 import { forbiddenPage, installPage, joinPage, notFoundPage, signInPage } from "./pages.js";
 import { agentReadme, agentScript, configExample, installScript, realtimeMain, realtimePackage, realtimePreload, realtimeRenderer } from "./agent-assets.js";
 import { adminUiAssets } from "./admin-ui-assets.js";
+import { describeSfuFailure } from "./sfu-errors.js";
 export { DeviceSignalHub } from "./signal-hub.js";
 
 const joinAttempts = new Map();
@@ -185,26 +186,40 @@ async function sfuRequest(env, pathname, options = {}) {
   const started = performance.now();
   const config = realtimeConfig(env);
   if (!config.configured) throw new HttpError(503, "Cloudflare Realtime is not configured yet.");
-  const response = await fetch(`https://rtc.live.cloudflare.com/v1/apps/${encodeURIComponent(config.appId)}${pathname}`, {
+  let response, data;
+  try {
+  response = await fetch(`https://rtc.live.cloudflare.com/v1/apps/${encodeURIComponent(config.appId)}${pathname}`, {
     method: options.method || "POST",
     headers: { authorization: `Bearer ${config.token}`, ...(options.body ? { "content-type": "application/json" } : {}) },
     body: options.body ? JSON.stringify(options.body) : undefined,
     signal: AbortSignal.timeout(12_000),
   });
-  addTiming(env, pathname.endsWith("/sessions/new") ? "sfu_session_create" : pathname.endsWith("/tracks/new") ? "sfu_track_create" : pathname.endsWith("/renegotiate") ? "sfu_answer" : "sfu_other", performance.now() - started);
-  const data = await response.json().catch(() => ({}));
+  data = await response.json().catch(() => ({ errorCode: "invalid_response" }));
+  } catch (error) {
+    throw sfuFailure(pathname, 0, ["AbortError", "TimeoutError"].includes(error?.name) ? "request_timeout" : "network_error");
+  } finally {
+    addTiming(env, pathname.endsWith("/sessions/new") ? "sfu_session_create" : pathname.endsWith("/tracks/new") ? "sfu_track_create" : pathname.endsWith("/renegotiate") ? "sfu_answer" : "sfu_other", performance.now() - started);
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) data = { errorCode: "invalid_response" };
+  const tracks = Array.isArray(data.tracks) ? data.tracks : [];
   const closing = pathname.endsWith("/tracks/close");
   if (closing && response.status === 410 && data.errorCode === "session_error") return { expired: true };
-  const failedTracks = (data.tracks || []).filter((track) => track.errorCode && !(closing && track.errorCode === "close_track_error"));
-  const missingCloseResult = closing && response.ok && (options.body?.tracks || []).some((requested) => !(data.tracks || []).some((track) => String(track.mid) === String(requested.mid)));
+  const failedTracks = tracks.filter((track) => track?.errorCode && !(closing && track.errorCode === "close_track_error"));
+  const missingCloseResult = closing && response.ok && (options.body?.tracks || []).some((requested) => !tracks.some((track) => String(track?.mid) === String(requested.mid)));
   if (!response.ok || data.errorCode || failedTracks.length || missingCloseResult) {
-    console.warn("SFU request failed", { operation: pathname.split("/").slice(-2).join("/"), status: response.status, code: data.errorCode || failedTracks[0]?.errorCode || "http_error" });
-    const failure = new HttpError(502, response.status === 401 || response.status === 403
-      ? "Cloudflare rejected the SFU credentials. Check the App ID and app token in Site settings."
-      : "Cloudflare could not complete the video connection. RelayDesk will retry automatically.");
-    failure.sfuStatus = response.status; failure.sfuCode = data.errorCode; throw failure;
+    throw sfuFailure(pathname, response.status, data.errorCode || failedTracks[0]?.errorCode || "http_error");
   }
   return data;
+}
+
+function sfuFailure(pathname, status, code) {
+  const detail = describeSfuFailure(pathname, status, code);
+  console.warn("SFU request failed", detail.sfu);
+  const failure = new HttpError(502, detail.message);
+  failure.sfu = detail.sfu;
+  failure.sfuStatus = detail.sfu.status;
+  failure.sfuCode = detail.sfu.code;
+  return failure;
 }
 
 function addTiming(env, name, ms) { if (env._timings) env._timings[name] = (env._timings[name] || 0) + ms; }
@@ -1896,14 +1911,15 @@ async function answerRealtime(request, env, user, deviceId) {
   const viewer = await requireRealtimeViewer(env, user, deviceId, body.viewerId);
   const subscriberSessionId = cleanText(body.subscriberSessionId, 200);
   const description = body.sessionDescription;
-  if (!subscriberSessionId || description?.type !== "answer" || !description?.sdp) throw new HttpError(400, "A valid realtime answer is required.");
+  if (!subscriberSessionId || description?.type !== "answer" || typeof description?.sdp !== "string" || !description.sdp) throw new HttpError(400, "A valid realtime answer is required.");
+  if (description.sdp.length > 60_000) throw new HttpError(413, "The video negotiation answer exceeds the size limit. Save viewer diagnostics.");
   const track = await dbFirst(env, "SELECT * FROM realtime_tracks WHERE session_id = ? AND device_id = ? AND owner_user_id = ? AND role = 'viewer' AND close_pending = 0", subscriberSessionId, deviceId, user.id);
   const stream = await ensureRealtimeRow(env, deviceId);
   if (!track || viewer.subscriber_session_id !== subscriberSessionId) throw new HttpError(403, "This subscriber session is not authorized for this viewer.");
   if (!realtimeActive(stream) || track.generation !== stream.generation) throw new HttpError(409, "This stream was replaced. Reconnect the viewer.");
   await sfuRequest(env, `/sessions/${encodeURIComponent(subscriberSessionId)}/renegotiate`, {
     method: "PUT",
-    body: { sessionDescription: { type: "answer", sdp: String(description.sdp).slice(0, 60_000) } },
+    body: { sessionDescription: { type: "answer", sdp: description.sdp } },
   });
   return json({ ok: true });
 }
@@ -3627,7 +3643,12 @@ export default {
     } catch (error) {
       const status = error instanceof HttpError ? error.status : 500;
       if (status >= 500) console.error("RelayDesk request failed", error);
-      return json({ error: status === 500 ? "RelayDesk could not complete this request." : error.message }, { status });
+      const response = json({ error: status === 500 ? "RelayDesk could not complete this request." : error.message, ...(error.sfu ? { sfu: error.sfu } : {}) }, { status });
+      if (timed) {
+        addTiming(localEnv, "worker_total", performance.now() - started);
+        response.headers.set("server-timing", Object.entries(localEnv._timings).map(([name, ms]) => `${name};dur=${ms.toFixed(1)}`).join(", "));
+      }
+      return response;
     }
   },
 };

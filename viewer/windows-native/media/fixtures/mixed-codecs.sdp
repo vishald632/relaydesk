@@ -31,3 +31,7 @@ a=rtpmap:103 rtx/90000
 a=fmtp:103 apt=102
 a=ssrc:42 cname:fixture
 a=ssrc:42 msid:fixture-stream fixture-video
+a=ssrc:43 cname:fixture
+a=ssrc:43 msid:fixture-stream fixture-video
+a=ssrc-group:FID 42 43
+a=msid:fixture-stream fixture-video

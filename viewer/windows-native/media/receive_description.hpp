@@ -6,6 +6,12 @@
 inline rtc::Description::Media h264ReceiveDescription(const rtc::Description::Media& remote) {
     auto media = remote.reciprocate();
     media.setDirection(rtc::Description::Direction::RecvOnly);
+    // reciprocate() clears ssrc: lines, but libdatachannel 0.24.6 retains
+    // ssrc-group and media-level msid attributes. A receive-only answer must
+    // not advertise the publisher's stream or dangling RTX source groups.
+    for (const auto& attribute : media.attributes())
+        if (attribute.rfind("ssrc-group:", 0) == 0 || attribute.rfind("msid:", 0) == 0)
+            media.removeAttribute(attribute);
     std::vector<int> unsupported;
     bool hasH264 = false;
     // Inspect the complete offer before mutating it. removeRtpMap also removes

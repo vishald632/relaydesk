@@ -8,9 +8,10 @@ using System.Text.Json;
 
 namespace RelayDesk.Viewer;
 
-internal sealed class ApiFailure(HttpStatusCode status,string message) : Exception(message)
+internal sealed class ApiFailure(HttpStatusCode status,string message,SfuFailureInfo? sfu=null) : Exception(message)
 {
     public HttpStatusCode Status { get; }=status;
+    public SfuFailureInfo? Sfu {get;}=sfu;
 }
 internal sealed class SessionClient : IDisposable
 {
@@ -25,31 +26,63 @@ internal sealed class SessionClient : IDisposable
     public JsonElement Device {get;private set;}
     public long LastActivity {get;set;}=Environment.TickCount64;
     public string DevicePath=>"/api/admin/devices/"+Uri.EscapeDataString(DeviceId);
-    public SessionClient(Uri server)
+    public SessionClient(Uri server,HttpMessageHandler? handler=null)
     {
-        _http=new HttpClient(new HttpClientHandler {AllowAutoRedirect=false,UseCookies=false}){BaseAddress=server,Timeout=TimeSpan.FromSeconds(20),MaxResponseContentBufferSize=2*1024*1024};
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("RelayDesk-Native-Viewer/0.1.1");
+        _http=new HttpClient(handler??new HttpClientHandler {AllowAutoRedirect=false,UseCookies=false}){BaseAddress=server,Timeout=TimeSpan.FromSeconds(20),MaxResponseContentBufferSize=2*1024*1024};
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("RelayDesk-Native-Viewer/0.1.2");
     }
-    public void Mark(string stage){lock(_timings)_timings.Add(new {stage,elapsedMs=_clock.ElapsedMilliseconds});}
+    private void Record(object entry){lock(_timings){if(_timings.Count<500)_timings.Add(entry);}}
+    public void Mark(string stage)=>Record(new {stage,elapsedMs=_clock.ElapsedMilliseconds});
+    public void RecordDescription(string stage,string sdp)=>Record(new {stage,elapsedMs=_clock.ElapsedMilliseconds,summary=SdpSummary.Create(sdp)});
     public async Task<JsonElement> CallAsync(string path,object? body,CancellationToken token)
     {
         using var request=new HttpRequestMessage(body is null?HttpMethod.Get:HttpMethod.Post,path);
         if(body is not null)request.Content=JsonContent.Create(body);
         if(Environment.TickCount64-LastActivity<30000)request.Headers.Add("x-relaydesk-user-active","1");
         var watch=Stopwatch.StartNew();
-        using var response=await _http.SendAsync(request,token);
-        var content=await response.Content.ReadAsStringAsync(token);
-        if(!response.IsSuccessStatusCode)
-        {
-            string message=$"RelayDesk returned HTTP {(int)response.StatusCode}.";
-            try {using var problem=JsonDocument.Parse(content);message=problem.RootElement.GetProperty("error").GetString()??message;}catch(JsonException){}catch(KeyNotFoundException){}
-            throw new ApiFailure(response.StatusCode,message);
+        int? status=null;string outcome="invalid_response";SfuFailureInfo? sfu=null;
+        Dictionary<string,double>? serverTiming=null;
+        try {
+            using var response=await _http.SendAsync(request,token);
+            status=(int)response.StatusCode;
+            serverTiming=SafeServerTiming(response);
+            var content=await response.Content.ReadAsStringAsync(token);
+            if(!response.IsSuccessStatusCode) {
+                outcome="http_error";
+                string message=$"RelayDesk returned HTTP {status}.";
+                try {
+                    using var problem=JsonDocument.Parse(content);
+                    if(problem.RootElement.ValueKind==JsonValueKind.Object) {
+                        if(problem.RootElement.TryGetProperty("error",out var error)&&error.ValueKind==JsonValueKind.String)message=error.GetString()??message;
+                        sfu=SfuFailureInfo.Parse(problem.RootElement);
+                    }
+                }catch(JsonException){}
+                throw new ApiFailure(response.StatusCode,message,sfu);
+            }
+            if(content.Length>2*1024*1024)throw new InvalidDataException("RelayDesk response exceeded the size limit.");
+            using var document=JsonDocument.Parse(content);
+            outcome="ok";return document.RootElement.Clone();
         }
-        if(content.Length>2*1024*1024)throw new InvalidDataException("RelayDesk response exceeded the size limit.");
-        using var document=JsonDocument.Parse(content);
-        // Record operation names/timings only. Never log tickets, tokens, SDP, clipboard or input text.
-        lock(_timings){if(_timings.Count<500)_timings.Add(new {stage=path.Split('/').Last(),elapsedMs=_clock.ElapsedMilliseconds,requestMs=watch.ElapsedMilliseconds});}
-        return document.RootElement.Clone();
+        catch(OperationCanceledException){outcome=token.IsCancellationRequested?"cancelled":"timeout";throw;}
+        catch(HttpRequestException){outcome="transport_error";throw;}
+        finally {
+            // Never record request/response bodies, arbitrary headers or exception text.
+            // Paths for commands contain IDs; use a fixed name instead of those IDs.
+            var stage=path.Contains("/commands/",StringComparison.Ordinal)?"command-result":path.Split('/').Last().Split('?')[0];
+            Record(new {stage,elapsedMs=_clock.ElapsedMilliseconds,requestMs=watch.ElapsedMilliseconds,status,outcome,sfu,serverTiming});
+        }
+    }
+    private static Dictionary<string,double> SafeServerTiming(HttpResponseMessage response)
+    {
+        var result=new Dictionary<string,double>();
+        if(!response.Headers.TryGetValues("server-timing",out var values))return result;
+        foreach(var item in values.SelectMany(value=>value.Split(','))) {
+            var fields=item.Trim().Split(';');var name=fields[0];
+            if(name is not ("worker_total" or "db_read" or "db_write" or "sfu_session_create" or "sfu_track_create" or "sfu_answer" or "sfu_other"))continue;
+            var duration=fields.Skip(1).Select(field=>field.Trim()).FirstOrDefault(field=>field.StartsWith("dur=",StringComparison.Ordinal));
+            if(duration is not null&&double.TryParse(duration[4..],System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out var ms)&&double.IsFinite(ms)&&ms>=0&&ms<600000)result[name]=ms;
+        }
+        return result;
     }
     public async Task RedeemAsync(string ticket,CancellationToken token)
     {
@@ -132,8 +165,12 @@ internal sealed class SessionClient : IDisposable
     }
     public void SaveDiagnostics(string path,JsonElement? media)
     {
+        File.WriteAllText(path,DiagnosticsJson(media));
+    }
+    internal string DiagnosticsJson(JsonElement? media)
+    {
         object[] timings;lock(_timings)timings=_timings.ToArray();
-        File.WriteAllText(path,JsonSerializer.Serialize(new {viewerVersion="0.1.1",generatedAt=DateTimeOffset.UtcNow,stages=timings,media},new JsonSerializerOptions{WriteIndented=true}));
+        return JsonSerializer.Serialize(new {viewerVersion="0.1.2",generatedAt=DateTimeOffset.UtcNow,stages=timings,media},new JsonSerializerOptions{WriteIndented=true});
     }
     public void Dispose()=>_http.Dispose();
 }

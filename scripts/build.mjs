@@ -17,6 +17,7 @@ await viteBuild({ configFile: false, logLevel: "error", resolve: { alias: { cryp
 await cp(resolve(worker, "bootstrap-page.js"), resolve(output,"bootstrap-page.js"));
 await cp(resolve(worker, "auth-pages.js"), resolve(output,"auth-pages.js"));
 await cp(resolve(worker, "index.js"), resolve(output, "index.js"));
+await cp(resolve(worker, "sfu-errors.js"), resolve(output, "sfu-errors.js"));
 await cp(resolve(worker, "pages.js"), resolve(output, "pages.js"));
 await cp(resolve(worker, "viewer-lifecycle.js"), resolve(output, "viewer-lifecycle.js"));
 await cp(resolve(worker, "operation-reports.js"), resolve(output, "operation-reports.js"));

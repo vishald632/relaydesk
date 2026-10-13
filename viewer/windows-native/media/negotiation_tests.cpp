@@ -26,6 +26,13 @@ int main() {
         require(selected.direction() == rtc::Description::Direction::RecvOnly, "Receiver direction changed");
         require(selected.mid() == remote.mid(), "Receiver MID changed");
         require(selected.getSSRCs().empty(), "Receiver advertised publisher SSRCs");
+        const auto attributes = selected.attributes();
+        require(std::none_of(attributes.begin(), attributes.end(), [](const auto& attribute) {
+            return attribute.rfind("ssrc-group:", 0) == 0 || attribute.rfind("msid:", 0) == 0;
+        }), "Receiver retained publisher source attributes");
+        const auto remoteAttributes = remote.attributes();
+        require(std::find(remoteAttributes.begin(), remoteAttributes.end(), "ssrc-group:FID 42 43") != remoteAttributes.end(),
+            "Fixture did not exercise publisher source groups");
         for (int pt : selected.payloadTypes()) {
             require(selected.rtpMap(pt)->fmtps == remote.rtpMap(pt)->fmtps, "H.264 parameters were lost");
             require(selected.rtpMap(pt)->rtcpFbs == remote.rtpMap(pt)->rtcpFbs, "RTCP feedback was lost");

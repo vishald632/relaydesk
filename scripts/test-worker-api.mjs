@@ -384,6 +384,7 @@ let rejectCleanup = false;
 let absentCleanup = false;
 let expiredCleanup = false;
 let expiredSubscribe = false;
+let answerFailure = null;
 globalThis.fetch = async (input, options = {}) => {
   const url = new URL(typeof input === "string" ? input : input.url);
   if (url.hostname !== "rtc.live.cloudflare.com") return originalFetch(input, options);
@@ -401,7 +402,11 @@ globalThis.fetch = async (input, options = {}) => {
       tracks: [{ mid: "0", trackName: "screen", location: publisher ? "local" : "remote" }],
     });
   }
-  if (url.pathname.endsWith("/renegotiate")) return Response.json({ ok: true });
+  if (url.pathname.endsWith("/renegotiate")) {
+    if (answerFailure?.network) throw new TypeError("secret-network-description");
+    if (answerFailure) return Response.json(answerFailure.body, { status: answerFailure.status });
+    return Response.json({ ok: true });
+  }
   if (url.pathname.endsWith("/tracks/close")) {
     if (rejectCleanup) return Response.json({ errorCode: "temporary" }, { status: 503 });
     if (expiredCleanup) return Response.json({ errorCode: "session_error" }, { status: 410 });
@@ -499,6 +504,40 @@ const answerRealtimeResponse = await request(`/api/admin/devices/${enrollment.ag
   body: JSON.stringify({ viewerId: currentViewerId, subscriberSessionId: subscription.subscriberSessionId, sessionDescription: { type: "answer", sdp: "test-subscriber-answer" } }),
 });
 assert.equal(answerRealtimeResponse.status, 200);
+
+// Rejected answers must carry actionable, bounded metadata without echoing SDP,
+// provider descriptions or identifiers. Failed requests need server timing too.
+const answerBody = { subscriberSessionId: subscription.subscriberSessionId, sessionDescription: { type: "answer", sdp: "test-subscriber-answer" } };
+for (const fixture of [
+  { status: 400, code: "invalid_session_description", retryable: false },
+  { status: 503, code: "retryable_transient_error", retryable: true },
+  { status: 410, code: "session_error", retryable: true },
+  { status: 403, code: "http_error", retryable: false },
+]) {
+  answerFailure = { status: fixture.status, body: { errorCode: fixture.code, errorDescription: "secret-provider-description ice-pwd:do-not-export" } };
+  const response = await realtimeRequest("answer", answerBody);
+  assert.equal(response.status, 502);
+  assert.match(response.headers.get("server-timing"), /sfu_answer;dur=/);
+  const problem = await response.json();
+  assert.deepEqual(problem.sfu, { operation: "renegotiate", status: fixture.status, code: fixture.code, retryable: fixture.retryable });
+  assert.doesNotMatch(JSON.stringify(problem), /secret-provider|ice-pwd|retry automatically/);
+}
+answerFailure = { status: 400, body: { errorCode: "secret-unknown-code", errorDescription: "secret-description" } };
+const unknownProblem = await (await realtimeRequest("answer", answerBody)).json();
+assert.equal(unknownProblem.sfu.code, "http_error");
+assert.doesNotMatch(JSON.stringify(unknownProblem), /secret-/);
+answerFailure = { status: 200, body: { tracks: [{ errorCode: "invalid_session_description", errorDescription: "secret-track-description" }] } };
+assert.equal((await (await realtimeRequest("answer", answerBody)).json()).sfu.code, "invalid_session_description");
+answerFailure = { network: true };
+const networkProblem = await (await realtimeRequest("answer", answerBody)).json();
+assert.equal(networkProblem.sfu.code, "network_error");
+assert.equal(networkProblem.sfu.retryable, true);
+assert.doesNotMatch(JSON.stringify(networkProblem), /secret-network/);
+answerFailure = null;
+const beforeOversizedAnswer = sfuCalls;
+assert.equal((await realtimeRequest("answer", { ...answerBody, sessionDescription: { type: "answer", sdp: "x".repeat(60001) } })).status, 413);
+assert.equal((await realtimeRequest("answer", { ...answerBody, sessionDescription: { type: "answer", sdp: { invalid: true } } })).status, 400);
+assert.equal(sfuCalls, beforeOversizedAnswer, "Invalid/oversized SDP must be rejected before reaching Cloudflare, never truncated");
 
 const beforeForeignAnswer = sfuCalls;
 assert.equal((await realtimeRequest("answer", { subscriberSessionId: "unknown-session", sessionDescription: { type: "answer", sdp: "sdp" } })).status, 403);

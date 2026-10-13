@@ -24,7 +24,7 @@ $build = Join-Path $artifacts 'media-build'
 Run cmake @('-S',$media,'-B',$build,'-A','x64',"-DCMAKE_TOOLCHAIN_FILE=$vcpkg/scripts/buildsystems/vcpkg.cmake",'-DVCPKG_TARGET_TRIPLET=x64-windows-viewer','-DVCPKG_HOST_TRIPLET=x64-windows-viewer',"-DVCPKG_OVERLAY_PORTS=$media/overlays", "-DVCPKG_OVERLAY_TRIPLETS=$media/triplets")
 Run cmake @('--build',$build,'--config','Release','--parallel','2')
 Run ctest @('--test-dir',$build,'-C','Release','--output-on-failure')
-$out = Join-Path $artifacts 'RelayDesk-Viewer-0.1.1-win-x64'
+$out = Join-Path $artifacts 'RelayDesk-Viewer-0.1.2-win-x64'
 # Only remove this script's reproducible output, never certificates or enrollment files.
 if (Test-Path $out) { Remove-Item $out -Recurse -Force }
 New-Item -ItemType Directory $out | Out-Null
@@ -84,18 +84,18 @@ if (-not $SkipMsi) {
   $files=DirectoryXml $out
   $refs=($components|ForEach-Object{'<ComponentRef Id="'+$_+'"/>'})-join ''
   $xml=@"
-<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"><Package Name="RelayDesk Native Viewer Preview" Manufacturer="RelayDesk" Version="0.1.1" UpgradeCode="61B396B5-F183-4C3E-AE4F-78B57F8AEBB9" Scope="perUser" Compressed="yes">
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"><Package Name="RelayDesk Native Viewer Preview" Manufacturer="RelayDesk" Version="0.1.2" UpgradeCode="61B396B5-F183-4C3E-AE4F-78B57F8AEBB9" Scope="perUser" Compressed="yes">
 <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer viewer is installed."/><MediaTemplate EmbedCab="yes"/>
 <StandardDirectory Id="LocalAppDataFolder"><Directory Id="Programs" Name="Programs"><Directory Id="INSTALLFOLDER" Name="RelayDeskNativeViewer">$files
 <Component Id="Protocol" Guid="F57962CB-3B9A-4438-9495-6E6A2E0262A1"><RemoveFolder Id="RemovePrograms" Directory="Programs" On="uninstall"/><RegistryValue Root="HKCU" Key="Software\Classes\relaydesk-native" Value="URL:RelayDesk Native Viewer" Type="string" KeyPath="yes"/><RegistryValue Root="HKCU" Key="Software\Classes\relaydesk-native" Name="URL Protocol" Value="" Type="string"/><RegistryValue Root="HKCU" Key="Software\Classes\relaydesk-native\shell\open\command" Value="&quot;[INSTALLFOLDER]RelayDesk.Viewer.exe&quot; &quot;%1&quot;" Type="string"/></Component>
 </Directory></Directory></StandardDirectory><Feature Id="Viewer" Title="Native Viewer" Level="1">$refs<ComponentRef Id="Protocol"/></Feature></Package></Wix>
 "@
   $wxs=Join-Path $artifacts 'Viewer.wxs';[IO.File]::WriteAllText($wxs,$xml)
-  $msi=Join-Path $artifacts 'RelayDesk-Viewer-0.1.1-win-x64.msi'
+  $msi=Join-Path $artifacts 'RelayDesk-Viewer-0.1.2-win-x64.msi'
   Run "$wixDir/wix.exe" @('build',$wxs,'-arch','x64','-o',$msi)
   if($CertificateThumbprint){$result=Set-AuthenticodeSignature $msi $cert -HashAlgorithm SHA256 -TimestampServer 'http://timestamp.digicert.com';if($result.Status-ne'Valid'){throw 'MSI signing failed.'}}
   Write-Host "Viewer MSI: $msi"
 }
-$zip=Join-Path $artifacts 'RelayDesk-Viewer-0.1.1-win-x64.zip';Compress-Archive "$out/*" $zip -Force
+$zip=Join-Path $artifacts 'RelayDesk-Viewer-0.1.2-win-x64.zip';Compress-Archive "$out/*" $zip -Force
 Write-Host "Viewer package: $zip"
 Write-Host 'Native compilation is not a live connection test. Complete the validation checklist before deployment.'
