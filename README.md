@@ -47,3 +47,9 @@ Store installers as release assets or in your configured R2 distribution storage
 
 The web validation suite passed for this snapshot. Native builds and desktop/session
 behavior require Windows testing; they cannot be validated by the web suite alone.
+
+## Native Windows viewer preview
+
+Development of the separate native technician viewer is on `feature/native-viewer`.
+See [viewer build and Windows validation](viewer/windows-native/README.md).
+The browser viewer stays the default; this preview is not production validated.

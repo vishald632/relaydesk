@@ -1,0 +1,44 @@
+name: Native Windows viewer preview
+on:
+  push:
+    branches: [feature/native-viewer]
+    paths: [viewer/windows-native/**, .github/workflows/native-viewer.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-viewer-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Restore dependency build cache
+        uses: actions/cache@v4
+        with:
+          path: ~/AppData/Local/vcpkg/archives
+          key: native-viewer-vcpkg-${{ runner.os }}-${{ hashFiles('viewer/windows-native/media/vcpkg.json', 'viewer/windows-native/media/overlays/**') }}
+      - name: Build native viewer and MSI; run policy tests
+        shell: pwsh
+        run: ./viewer/windows-native/Build-NativeViewer.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RelayDesk-Native-Viewer-Preview
+          path: |
+            viewer/windows-native/artifacts/RelayDesk-Viewer-*.zip
+            viewer/windows-native/artifacts/RelayDesk-Viewer-*.msi
+          retention-days: 7
+      - name: Build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Native-viewer-build-logs
+          path: |
+            viewer/windows-native/artifacts/dependencies/vcpkg/buildtrees/**/*.log
+            viewer/windows-native/artifacts/media-build/CMakeFiles/CMakeConfigureLog.yaml
+          retention-days: 3

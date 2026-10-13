@@ -71,7 +71,7 @@ class R2Bucket {
 }
 
 const sqlite = new DatabaseSync(":memory:");
-for (const filename of ["0000_relaydesk_core.sql", "0001_durable_signaling.sql", "0002_one_file_install.sql", "0003_realtime_streaming.sql", "0004_reliability_center.sql", "0005_security_center.sql", "0006_device_operations.sql", "0007_native_host_viewer.sql", "0008_connectivity_operations_recording_wol.sql", "0009_session_control_and_automation.sql", "0010_native_media_pipeline.sql", "0011_viewer_lifecycle.sql", "0012_connection_events.sql", "0013_email_password_login.sql", "0014_native_update_rollout.sql", "0015_device_access_readiness.sql"]) {
+for (const filename of ["0000_relaydesk_core.sql", "0001_durable_signaling.sql", "0002_one_file_install.sql", "0003_realtime_streaming.sql", "0004_reliability_center.sql", "0005_security_center.sql", "0006_device_operations.sql", "0007_native_host_viewer.sql", "0008_connectivity_operations_recording_wol.sql", "0009_session_control_and_automation.sql", "0010_native_media_pipeline.sql", "0011_viewer_lifecycle.sql", "0012_connection_events.sql", "0013_email_password_login.sql", "0014_native_update_rollout.sql", "0015_device_access_readiness.sql", "0016_native_viewer_sessions.sql"]) {
   const migration = await readFile(new URL(`../drizzle/${filename}`, import.meta.url), "utf8");
   sqlite.exec(migration.replaceAll("--> statement-breakpoint", ""));
 }
@@ -178,7 +178,7 @@ console.log('Service command authority, readiness and access policy checks passe
 const nativeLaunchResponse = await request(`/api/admin/devices/${enrollment.agentId}/native-launch`, { admin: true, method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
 assert.equal(nativeLaunchResponse.status, 200);
 const nativeLaunch = await nativeLaunchResponse.json();
-assert.match(nativeLaunch.uri, /^relaydesk:\/\/connect\?/);
+assert.match(nativeLaunch.uri, /^relaydesk-native:\/\/connect\?/);
 const nativeLaunchUrl = new URL(nativeLaunch.uri);
 const nativeTicket = nativeLaunchUrl.searchParams.get("ticket");
 assert.ok(nativeTicket);
@@ -190,6 +190,32 @@ assert.ok(hostRedeem.sessionToken);
 assert.equal((await request("/api/native/launch/redeem", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ticket: nativeTicket }) })).status, 401);
 const nativeViewerCommand = await request(`/api/admin/devices/${enrollment.agentId}/commands`, { method: "POST", headers: { authorization: `RelayDesk-Launch ${hostRedeem.sessionToken}`, "content-type": "application/json" }, body: JSON.stringify({ type: "stream-config", payload: { active: true, monitorId: "display-0", maxWidth: 1920, quality: 80, fps: 8 } }) });
 assert.equal(nativeViewerCommand.status, 202);
+// Native credentials are bound to one device, live technician permissions and the parent login.
+const nativeHeaders = {authorization:`RelayDesk-Launch ${hostRedeem.sessionToken}`, 'content-type':'application/json'};
+assert.equal((await request('/api/admin/security',{headers:nativeHeaders})).status,403);
+assert.equal((await request('/api/admin/agents',{method:'POST',headers:nativeHeaders,body:'{}'})).status,403);
+assert.equal((await request(`/api/admin/devices/not-this-device/viewer-bootstrap`,{headers:nativeHeaders})).status,403);
+assert.equal((await request(`/api/admin/devices/${enrollment.agentId}/native-launch`,{method:'POST',headers:nativeHeaders,body:'{}'})).status,403);
+assert.equal((await request(`/api/admin/devices/${enrollment.agentId}/commands`,{method:'POST',headers:nativeHeaders,body:JSON.stringify({type:'rotate-secret',payload:{}})})).status,403);
+assert.equal((await request(`/api/admin/devices/${enrollment.agentId}/viewer-bootstrap`,{headers:nativeHeaders})).status,200);
+const nativeRow=sqlite.prepare('SELECT * FROM native_launch_sessions WHERE device_id=? ORDER BY created_at DESC LIMIT 1').get(enrollment.agentId);
+sqlite.prepare("UPDATE technicians SET status='disabled' WHERE id=?").run(nativeRow.technician_id);
+assert.equal((await request(`/api/admin/devices/${enrollment.agentId}/viewer-bootstrap`,{headers:nativeHeaders})).status,401);
+sqlite.prepare("UPDATE technicians SET status='active' WHERE id=?").run(nativeRow.technician_id);
+sqlite.prepare('UPDATE security_sessions SET revoked_at=? WHERE id=?').run(Date.now(),nativeRow.parent_session_id);
+assert.equal((await request(`/api/admin/devices/${enrollment.agentId}/viewer-bootstrap`,{headers:nativeHeaders})).status,401);
+sqlite.prepare('UPDATE security_sessions SET revoked_at=NULL WHERE id=?').run(nativeRow.parent_session_id);
+const readOnlyLaunch=await (await request(`/api/admin/devices/${enrollment.agentId}/native-launch`,{admin:true,method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({viewOnly:true})})).json();
+const readOnlyRedeem=await (await request('/api/native/launch/redeem',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({ticket:new URL(readOnlyLaunch.uri).searchParams.get('ticket')})})).json();
+assert.equal(readOnlyRedeem.viewOnly,true);
+const readOnlyHeaders={authorization:`RelayDesk-Launch ${readOnlyRedeem.sessionToken}`,'content-type':'application/json'};
+assert.equal((await request(`/api/admin/devices/${enrollment.agentId}/control/acquire`,{method:'POST',headers:readOnlyHeaders,body:JSON.stringify({force:true})})).status,403);
+assert.equal((await request(`/api/admin/devices/${enrollment.agentId}/commands`,{method:'POST',headers:readOnlyHeaders,body:JSON.stringify({type:'input',payload:{action:'click',x:.5,y:.5}})})).status,403);
+assert.equal((await request(`/api/admin/devices/${enrollment.agentId}/viewer-bootstrap`,{headers:readOnlyHeaders})).status,200);
+assert.equal((await request('/api/native/session/close',{method:'POST',headers:readOnlyHeaders,body:'{}'})).status,200);
+assert.equal((await request(`/api/admin/devices/${enrollment.agentId}/viewer-bootstrap`,{headers:readOnlyHeaders})).status,401);
+console.log('Native viewer checks passed: single use, device scope, read-only enforcement, disabled technician, parent revocation and close.');
+
 
 const healthOverview = await request("/api/admin/overview", { admin: true });
 const overviewBody = await healthOverview.json();

@@ -1,7 +1,7 @@
 import type { Overview } from "./types";
 
 let lastUserActivity = Date.now();
-for (const event of ["pointerdown", "keydown"]) {
+if (typeof window !== "undefined") for (const event of ["pointerdown", "keydown"]) {
   window.addEventListener(event, () => { lastUserActivity = Date.now(); }, { passive: true });
 }
 
@@ -46,11 +46,11 @@ export async function loadOverview(signal?: AbortSignal): Promise<Overview> {
   return data;
 }
 
-export async function createNativeLaunch(deviceId: string): Promise<string> {
+export async function createNativeLaunch(deviceId: string, viewOnly = false): Promise<string> {
   const response = await fetch(`/api/admin/devices/${encodeURIComponent(deviceId)}/native-launch`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-relaydesk-user-active": "1" },
-    body: "{}",
+    body: JSON.stringify({ viewOnly }),
   });
   const data = await parse(response) as { uri?: string; error?: string };
   if (!response.ok || !data.uri) throw new Error(data.error || "RelayDesk could not launch the Windows viewer.");

@@ -4,6 +4,7 @@ import { Button, Icon, Status, formatTime } from "./ui";
 import { DeviceReadiness } from "./DeviceReadiness";
 import { DevicePreview } from "./DevicePreview";
 import { WakeSettings } from "./WakeSettings";
+import { createNativeLaunch } from "./api";
 import { ConnectionTimeline } from "./ConnectionTimeline";
 
 export function DeviceDrawer({ device, controller, role }: { device: Device; controller: DashboardController | null; role: string }) {
@@ -37,6 +38,10 @@ export function DeviceDrawer({ device, controller, role }: { device: Device; con
     <div className="drawer-body"><div className="drawer-status"><Status tone={device.online ? "good" : "neutral"}>{device.online ? "Online" : device.readiness?.serviceOnline ? "Service online · no desktop" : "Offline"}</Status>{device.updateAvailable && <Status tone="warning">Agent update available</Status>}</div>
       <Button className="primary drawer-connect" disabled={!device.online || !controller} onClick={() => controller?.openViewer(device.id)}><Icon name="sessions"/>Open remote screen</Button>
       <Button disabled={!device.online || !controller} onClick={() => controller?.openViewer(device.id, true)}>View only</Button>
+      <section className="drawer-section"><h3>Native Windows viewer · preview</h3><p className="muted">Install the separate RelayDesk Native Viewer on your Windows technician computer first. Browser viewing stays available.</p><div className="drawer-actions">
+        {role !== "viewer" && <Button disabled={!device.online || !!busy} onClick={() => void action("native", async () => { const uri = await createNativeLaunch(device.id); window.location.assign(uri); })}>Windows app (preview)</Button>}
+        <Button disabled={!device.online || !!busy} onClick={() => void action("native-view", async () => { const uri = await createNativeLaunch(device.id, true); window.location.assign(uri); })}>Windows app · view only</Button>
+      </div></section>
       <DeviceReadiness key={device.id} device={device} controller={controller} role={role}/>
       <DevicePreview key={device.id} device={device} controller={controller}/>
       <dl className="device-properties"><dt>Computer</dt><dd>{device.hostname || "Not reported"}</dd><dt>System</dt><dd>{device.platform || "Not reported"}</dd><dt>Installed agent</dt><dd>{device.agentVersion || "Not reported"}</dd><dt>Latest agent</dt><dd>{device.latestAgentVersion || "—"}</dd><dt>Last seen</dt><dd>{formatTime(device.lastSeenAt)}</dd><dt>Displays</dt><dd>{device.monitors?.length || "Not reported"}</dd><dt>Groups</dt><dd>{device.groups?.map((group) => group.name).join(", ") || "Ungrouped"}</dd></dl>
