@@ -20,6 +20,8 @@ internal static class TurnTlsTests
         if(Environment.GetEnvironmentVariable("RELAYDESK_CI_TLS_TEST")!="1") {
             Console.WriteLine("TURN/TLS URL checks passed. Certificate/transport integration runs only on a disposable CI runner.");return;
         }
+        if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true"||Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted")
+            throw new InvalidOperationException("TLS certificate integration tests require a disposable GitHub-hosted runner.");
         // Only enabled on the disposable CI runner. The temporary trust anchor
         // is unique to this process and is removed even when a test fails.
         using var key=RSA.Create(2048);
@@ -32,11 +34,16 @@ internal static class TurnTlsTests
         // key. Import to the user key provider; do not persist after disposal.
         using var certificate=X509CertificateLoader.LoadPkcs12(generated.Export(X509ContentType.Pfx),null,X509KeyStorageFlags.UserKeySet);
         using var trustAnchor=X509CertificateLoader.LoadCertificate(certificate.RawData);
+        Console.WriteLine("TLS: reject an untrusted certificate.");
         await RoundTripAsync(certificate,"localhost",false);
-        using var roots=new X509Store(StoreName.Root,StoreLocation.CurrentUser);roots.Open(OpenFlags.ReadWrite);
+        // CurrentUser Root can display an interactive security dialog. This
+        // administrative test runs only on the disposable hosted CI machine.
+        using var roots=new X509Store(StoreName.Root,StoreLocation.LocalMachine);roots.Open(OpenFlags.ReadWrite);
         try {
             roots.Add(trustAnchor);
+            Console.WriteLine("TLS: round trip through a trusted localhost endpoint.");
             await RoundTripAsync(certificate,"localhost",true);
+            Console.WriteLine("TLS: reject a trusted certificate with the wrong hostname.");
             await RoundTripAsync(certificate,"127.0.0.1",false);
         } finally {roots.Remove(trustAnchor);}
         Console.WriteLine("TURN/TLS passthrough, untrusted-certificate rejection, hostname rejection and cleanup passed.");

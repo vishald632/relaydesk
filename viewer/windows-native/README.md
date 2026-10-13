@@ -45,10 +45,10 @@ protocol and loads the packaged native dependencies. Those checks do not substit
 the live GPU/SFU validation below. A local two-peer ICE/DTLS/SRTP test checks fragmented
 H.264 delivery and reopening without external accounts. Preview rebuilds can replace
 the same preview version.
-TLS integration tests use a temporary generated trust anchor on the disposable runner
-and remove it afterwards. They test successful byte transport, an untrusted certificate
-and a mismatched hostname. Local builds only run URL checks unless explicitly opted in
-with `RELAYDESK_CI_TLS_TEST=1`; do not enable that integration test on a customer computer.
+TLS integration tests use a temporary generated machine trust anchor on the disposable
+GitHub-hosted runner and remove it afterwards. They test successful byte transport, an
+untrusted certificate and a mismatched hostname. Local builds only run URL checks;
+certificate integration is guarded to run only on a GitHub-hosted CI machine.
 These artifacts are unsigned development packages. Existing unsigned/test-signing restrictions
 still apply. Do not disable security software to install them.
 
