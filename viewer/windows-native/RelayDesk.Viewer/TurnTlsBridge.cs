@@ -110,7 +110,7 @@ internal sealed class TurnTlsBridge : IDisposable
               catch(OperationCanceledException)when(token.IsCancellationRequested){}
               catch(Exception)when(token.IsCancellationRequested){}
               catch(OperationCanceledException){Volatile.Write(ref _error,"TURN/TLS connection timed out.");}
-              catch(Exception){Volatile.Write(ref _error,"TURN/TLS connection could not be established.");}
+              catch(Exception error){Volatile.Write(ref _error,"TURN/TLS connection could not be established ("+error.GetType().Name+").");}
             finally{if(active)Interlocked.Decrement(ref _active);}
         }
     }

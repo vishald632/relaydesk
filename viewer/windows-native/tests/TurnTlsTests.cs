@@ -56,7 +56,7 @@ internal static class TurnTlsTests
             } else {
                 if(received)throw new Exception("TURN/TLS accepted a certificate it must reject.");
                 for(int i=0;i<100&&bridge.Error is null;i++)await Task.Delay(10,deadline.Token);
-                if(bridge.Error is null||!bridge.Error.Contains("certificate"))throw new Exception("TLS rejection was not reported.");
+                if(bridge.Error is null||!bridge.Error.Contains("certificate"))throw new Exception("TLS rejection was not reported: "+bridge.Error+"; test server: "+server.Exception?.GetBaseException());
             }
         } finally {
             deadline.Cancel();listener.Stop();
