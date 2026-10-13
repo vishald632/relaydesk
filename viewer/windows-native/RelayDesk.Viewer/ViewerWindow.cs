@@ -123,7 +123,7 @@ internal sealed class ViewerWindow : Window
         try {while(await timer.WaitForNextTickAsync(token)) {
             var state=await _session.KeepAliveAsync(token);
             if(!_session.HasControl&&_video.ControlEnabled){_video.ReleaseHeld();_input.Clear();_privacy=false;_blocked=false;}
-            if(state.GetProperty("generation").GetInt64()!=_session.Generation){_status.Text="Video publication changed. Reconnecting…";_ = Dispatcher.InvokeAsync(()=>ReconnectAsync());return;}
+            if(state.GetProperty("generation").GetInt64()!=_session.Generation){_status.Text="Video publication changed. Reconnecting…";QueueReconnect();return;}
             if(_session.HasControl) {
                 if(_privacy)try{await _session.ConfirmedCommandAsync("privacy-screen",new{enabled=true,renewOnly=true,durationSec=30},token);}catch(Exception)when(!token.IsCancellationRequested){_privacy=false;_status.Text="Privacy renewal was not confirmed; enable it again explicitly if needed.";}
                 if(_blocked)try{await _session.ConfirmedCommandAsync("local-input",new{enabled=true,renewOnly=true,durationSec=30},token);}catch(Exception)when(!token.IsCancellationRequested){_blocked=false;_status.Text="Input-block renewal was not confirmed; local input will restore on expiry.";}
@@ -137,11 +137,22 @@ internal sealed class ViewerWindow : Window
             if(ex is ApiFailure{Status:HttpStatusCode.Conflict} && !token.IsCancellationRequested)try {
                 var fresh=await _session.CallAsync(_session.DevicePath+"/realtime/state?startup=1",null,token);
                 if(fresh.GetProperty("desiredActive").GetBoolean()&&!fresh.GetProperty("localPaused").GetBoolean()&&fresh.GetProperty("generation").GetInt64()!=_session.Generation){
-                    _status.Text="Video publication changed. Reconnecting…";_ = Dispatcher.InvokeAsync(()=>ReconnectAsync());return;
+                    _status.Text="Video publication changed. Reconnecting…";QueueReconnect();return;
                 }
             }catch(Exception)when(!token.IsCancellationRequested){}
             _status.Text="Session check failed: "+ex.Message;_video.ControlEnabled=false;_privacy=false;_blocked=false;_ = Dispatcher.InvokeAsync(async()=>{await TearDownAsync(false);SetControls();});
         }
+    }
+    private void QueueReconnect()
+    {
+        // A publisher may restart while the initial offer/answer is still pending.
+        // Finish cancelling that attempt before reconnecting, otherwise the
+        // _connecting guard discards the restart and leaves no keepalive loop.
+        var pending=_connectTask;_connection?.Cancel();
+        _ = Dispatcher.InvokeAsync(async()=>{
+            try{await pending;}catch(Exception){}
+            if(!_closing)await ReconnectAsync();
+        });
     }
     private async void Poll(object? sender,EventArgs args)
     {
