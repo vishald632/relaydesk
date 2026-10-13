@@ -27,14 +27,18 @@ internal static class TurnTlsTests
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true,false,0,true));
         request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature|X509KeyUsageFlags.KeyCertSign,true));
         var names=new SubjectAlternativeNameBuilder();names.AddDnsName("localhost");request.CertificateExtensions.Add(names.Build());
-        using var certificate=request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5),DateTimeOffset.UtcNow.AddHours(1));
+        using var generated=request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5),DateTimeOffset.UtcNow.AddHours(1));
+        // Windows SChannel cannot serve TLS with CreateSelfSigned's ephemeral
+        // key. Import to the user key provider; do not persist after disposal.
+        using var certificate=X509CertificateLoader.LoadPkcs12(generated.Export(X509ContentType.Pfx),null,X509KeyStorageFlags.UserKeySet);
+        using var trustAnchor=X509CertificateLoader.LoadCertificate(certificate.RawData);
         await RoundTripAsync(certificate,"localhost",false);
         using var roots=new X509Store(StoreName.Root,StoreLocation.CurrentUser);roots.Open(OpenFlags.ReadWrite);
         try {
-            roots.Add(certificate);
+            roots.Add(trustAnchor);
             await RoundTripAsync(certificate,"localhost",true);
             await RoundTripAsync(certificate,"127.0.0.1",false);
-        } finally {roots.Remove(certificate);}
+        } finally {roots.Remove(trustAnchor);}
         Console.WriteLine("TURN/TLS passthrough, untrusted-certificate rejection, hostname rejection and cleanup passed.");
     }
     private static async Task RoundTripAsync(X509Certificate2 certificate,string hostname,bool expected)
@@ -69,7 +73,7 @@ internal static class TurnTlsTests
         using var cancel=token.Register(client.Dispose);
         using var tls=new SslStream(client.GetStream(),false);
         await tls.AuthenticateAsServerAsync(new SslServerAuthenticationOptions{ServerCertificate=certificate,ClientCertificateRequired=false},token);
-        byte[] buffer=new byte[1024];int read=await tls.ReadAsync(buffer,token);
-        if(read>0)await tls.WriteAsync(buffer.AsMemory(0,read),token);
+        byte[] buffer=new byte[1024];int read;
+        while((read=await tls.ReadAsync(buffer,token))>0)await tls.WriteAsync(buffer.AsMemory(0,read),token);
     }
 }
