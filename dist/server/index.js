@@ -6,6 +6,7 @@ import { activeInstaller, installerAdmin, installerDownload } from "./installer-
 import { forbiddenPage, installPage, joinPage, notFoundPage, signInPage } from "./pages.js";
 import { agentReadme, agentScript, configExample, installScript, realtimeMain, realtimePackage, realtimePreload, realtimeRenderer } from "./agent-assets.js";
 import { adminUiAssets } from "./admin-ui-assets.js";
+import { describeSfuFailure } from "./sfu-errors.js";
 export { DeviceSignalHub } from "./signal-hub.js";
 
 const joinAttempts = new Map();
@@ -185,26 +186,40 @@ async function sfuRequest(env, pathname, options = {}) {
   const started = performance.now();
   const config = realtimeConfig(env);
   if (!config.configured) throw new HttpError(503, "Cloudflare Realtime is not configured yet.");
-  const response = await fetch(`https://rtc.live.cloudflare.com/v1/apps/${encodeURIComponent(config.appId)}${pathname}`, {
+  let response, data;
+  try {
+  response = await fetch(`https://rtc.live.cloudflare.com/v1/apps/${encodeURIComponent(config.appId)}${pathname}`, {
     method: options.method || "POST",
     headers: { authorization: `Bearer ${config.token}`, ...(options.body ? { "content-type": "application/json" } : {}) },
     body: options.body ? JSON.stringify(options.body) : undefined,
     signal: AbortSignal.timeout(12_000),
   });
-  addTiming(env, pathname.endsWith("/sessions/new") ? "sfu_session_create" : pathname.endsWith("/tracks/new") ? "sfu_track_create" : pathname.endsWith("/renegotiate") ? "sfu_answer" : "sfu_other", performance.now() - started);
-  const data = await response.json().catch(() => ({}));
+  data = await response.json().catch(() => ({ errorCode: "invalid_response" }));
+  } catch (error) {
+    throw sfuFailure(pathname, 0, ["AbortError", "TimeoutError"].includes(error?.name) ? "request_timeout" : "network_error");
+  } finally {
+    addTiming(env, pathname.endsWith("/sessions/new") ? "sfu_session_create" : pathname.endsWith("/tracks/new") ? "sfu_track_create" : pathname.endsWith("/renegotiate") ? "sfu_answer" : "sfu_other", performance.now() - started);
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) data = { errorCode: "invalid_response" };
+  const tracks = Array.isArray(data.tracks) ? data.tracks : [];
   const closing = pathname.endsWith("/tracks/close");
   if (closing && response.status === 410 && data.errorCode === "session_error") return { expired: true };
-  const failedTracks = (data.tracks || []).filter((track) => track.errorCode && !(closing && track.errorCode === "close_track_error"));
-  const missingCloseResult = closing && response.ok && (options.body?.tracks || []).some((requested) => !(data.tracks || []).some((track) => String(track.mid) === String(requested.mid)));
+  const failedTracks = tracks.filter((track) => track?.errorCode && !(closing && track.errorCode === "close_track_error"));
+  const missingCloseResult = closing && response.ok && (options.body?.tracks || []).some((requested) => !tracks.some((track) => String(track?.mid) === String(requested.mid)));
   if (!response.ok || data.errorCode || failedTracks.length || missingCloseResult) {
-    console.warn("SFU request failed", { operation: pathname.split("/").slice(-2).join("/"), status: response.status, code: data.errorCode || failedTracks[0]?.errorCode || "http_error" });
-    const failure = new HttpError(502, response.status === 401 || response.status === 403
-      ? "Cloudflare rejected the SFU credentials. Check the App ID and app token in Site settings."
-      : "Cloudflare could not complete the video connection. RelayDesk will retry automatically.");
-    failure.sfuStatus = response.status; failure.sfuCode = data.errorCode; throw failure;
+    throw sfuFailure(pathname, response.status, data.errorCode || failedTracks[0]?.errorCode || "http_error");
   }
   return data;
+}
+
+function sfuFailure(pathname, status, code) {
+  const detail = describeSfuFailure(pathname, status, code);
+  console.warn("SFU request failed", detail.sfu);
+  const failure = new HttpError(502, detail.message);
+  failure.sfu = detail.sfu;
+  failure.sfuStatus = detail.sfu.status;
+  failure.sfuCode = detail.sfu.code;
+  return failure;
 }
 
 function addTiming(env, name, ms) { if (env._timings) env._timings[name] = (env._timings[name] || 0) + ms; }
@@ -318,8 +333,32 @@ async function requireAdmin(request, env) {
   if (nativeToken) {
     const now = Date.now();
     const launch = await dbFirst(env, "SELECT * FROM native_launch_sessions WHERE session_hash = ? AND redeemed_at IS NOT NULL AND revoked_at IS NULL AND session_expires_at > ?", await hashToken(nativeToken), now);
-    if (!launch || launch.ip_hash !== await hashToken(requestIp(request))) throw new HttpError(401, "The native viewer session is invalid or expired.");
-    return { id: launch.user_id, technicianId: launch.technician_id, role: launch.role, securitySessionId: `native:${launch.id}`, nativeDeviceId: launch.device_id, nativeLaunchId: launch.id, reauthUntil: 0 };
+    if (!launch || launch.ip_hash !== await hashToken(requestIp(request))) throw new HttpError(401, "The native viewer session is invalid or expired. Reopen it from the dashboard.");
+    const parent = await dbFirst(env, "SELECT * FROM security_sessions WHERE id = ? AND user_id = ? AND revoked_at IS NULL AND expires_at > ?", launch.parent_session_id || "", launch.user_id, now);
+    const technician = await dbFirst(env, "SELECT * FROM technicians WHERE id = ? AND user_id = ? AND status = 'active'", launch.technician_id, launch.user_id);
+    if (!parent || !technician) throw new HttpError(401, "The technician login was revoked, expired or disabled.");
+    const settings = await securitySettings(env);
+    if (!ipAllowed(requestIp(request), settings.ip_allowlist)) throw new HttpError(403, "This network is not allowed by the RelayDesk IP policy.");
+    const path = new URL(request.url).pathname;
+    const devicePath = `/api/admin/devices/${encodeURIComponent(launch.device_id)}/`;
+    const action = path.startsWith(devicePath) ? path.slice(devicePath.length) : "";
+    const allowed = (request.method === "GET" && (path === "/api/admin/realtime/ice" || /^(viewer-bootstrap|frame|diagnostics|access-policy|realtime\/state|control\/state|files\/transfers)$/.test(action) || /^\/api\/admin\/commands\/[^/]+$/.test(path) || /^\/api\/admin\/transfers\/[^/]+\/download$/.test(path))) ||
+      (request.method === "POST" && (path === "/api/native/session/close" || /^(commands|realtime\/(start|subscribe|answer|keepalive|stop|close|switch)|control\/(acquire|keepalive|release)|files\/(upload|request))$/.test(action)));
+    if (!allowed) throw new HttpError(403, "Native viewer tokens can only access their device session.");
+    const viewOnly = Boolean(launch.view_only) || technician.role === "viewer";
+    if (viewOnly && (/^files\//.test(action) || /^\/api\/admin\/transfers\//.test(path))) throw new HttpError(403, "File transfers are not available in a view-only native session.");
+    if (viewOnly && /^\/api\/admin\/commands\//.test(path)) throw new HttpError(403, "Command results are not available in a view-only native session.");
+    if (viewOnly && request.method !== "GET" && /^(commands|control\/(acquire|keepalive)|files\/)/.test(action)) throw new HttpError(403, "This native session is view only.");
+    if (request.headers.get("x-relaydesk-user-active") === "1" && now - Number(launch.last_seen_at || 0) >= 5000) {
+      const expiry = now + Math.round(clamp(settings.session_timeout_minutes, 5, 720, 30)) * 60000;
+      await dbRun(env, "UPDATE native_launch_sessions SET last_seen_at = ?, session_expires_at = ? WHERE id = ?", now, expiry, launch.id);
+      await dbRun(env, "UPDATE security_sessions SET last_seen_at = ?, expires_at = ? WHERE id = ? AND revoked_at IS NULL", now, expiry, parent.id);
+    }
+    const accessRole = launch.role === "technician" && technician.role === "administrator" ? "technician" : technician.role;
+    const role = viewOnly ? "viewer" : accessRole;
+    const principal = { id: launch.user_id, technicianId: launch.technician_id, role, name: technician.name, securitySessionId: `native:${launch.id}`, nativeDeviceId: launch.device_id, nativeLaunchId: launch.id, nativeViewOnly: viewOnly, nativeAccessRole: accessRole, reauthUntil: 0 };
+    await ownedDevice(env, principal, launch.device_id);
+    return principal;
   }
   const local = await localPasswordSession(request, env);
   if (local) {
@@ -1458,7 +1497,7 @@ async function ownedDevice(env, user, deviceId, includeRevoked = false, capabili
   if (user.nativeDeviceId && user.nativeDeviceId !== deviceId) throw new HttpError(403, "This native viewer session is bound to another device.");
   const row = await dbFirst(env, `SELECT * FROM devices WHERE id = ?${includeRevoked ? "" : " AND revoked_at IS NULL"}`, deviceId);
   if (!row) throw new HttpError(404, "Device not found.");
-  if (user.role === "administrator") return row;
+  if (user.role === "administrator" || (capability === "view" && user.nativeViewOnly && user.nativeAccessRole === "administrator")) return row;
   if (capability === "control" && user.role === "viewer") throw new HttpError(403, "View-only technicians cannot control devices.");
   const column = capability === "control" ? "can_control" : "can_view";
   const permission = await dbFirst(env, `SELECT 1 AS allowed FROM device_permissions WHERE technician_id = ? AND device_id = ? AND ${column} = 1 UNION SELECT 1 AS allowed FROM group_permissions gp JOIN device_group_members gm ON gm.group_id = gp.group_id WHERE gp.technician_id = ? AND gm.device_id = ? AND gp.${column} = 1 LIMIT 1`, user.technicianId, deviceId, user.technicianId, deviceId);
@@ -1467,14 +1506,19 @@ async function ownedDevice(env, user, deviceId, includeRevoked = false, capabili
 }
 
 async function createNativeLaunch(request, env, user, deviceId) {
-  await ownedDevice(env, user, deviceId, false, "control");
+  if (user.nativeLaunchId) throw new HttpError(403, "Launch native viewers from the signed-in dashboard.");
+  const body = await parseBody(request);
+  const viewOnly = body.viewOnly === true || user.role === "viewer";
+  await ownedDevice(env, user, deviceId, false, viewOnly ? "view" : "control");
   const ticket = randomToken("launch", 32);
   const now = Date.now();
+  const settings = await securitySettings(env);
+  const expiresAt = now + Math.round(clamp(settings.session_timeout_minutes, 5, 720, 30)) * 60000;
   await dbRun(env, "DELETE FROM native_launch_sessions WHERE session_expires_at <= ? OR revoked_at IS NOT NULL", now);
-  await dbRun(env, "INSERT INTO native_launch_sessions (id, ticket_hash, device_id, user_id, technician_id, role, ip_hash, created_at, ticket_expires_at, session_expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", randomToken("nls", 12), await hashToken(ticket), deviceId, user.id, user.technicianId, user.role, await hashToken(requestIp(request)), now, now + 60_000, now + 4 * 60 * 60_000);
-  await writeAudit(env, { actorType: "admin", actorId: user.id, action: "native_viewer.ticket_created", targetType: "device", targetId: deviceId });
+  await dbRun(env, "INSERT INTO native_launch_sessions (id, ticket_hash, device_id, user_id, technician_id, role, ip_hash, created_at, ticket_expires_at, session_expires_at, parent_session_id, view_only, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", randomToken("nls", 12), await hashToken(ticket), deviceId, user.id, user.technicianId, user.role, await hashToken(requestIp(request)), now, now + 60000, expiresAt, user.securitySessionId, viewOnly ? 1 : 0, now);
+  await writeAudit(env, { actorType: "admin", actorId: user.id, action: "native_viewer.ticket_created", targetType: "device", targetId: deviceId, detail: {viewOnly} });
   const origin = new URL(request.url).origin;
-  return json({ uri: `relaydesk://connect?server=${encodeURIComponent(origin)}&ticket=${encodeURIComponent(ticket)}`, expiresAt: now + 60_000 });
+  return json({ uri: `relaydesk-native://connect?server=${encodeURIComponent(origin)}&ticket=${encodeURIComponent(ticket)}`, expiresAt: now + 60000 });
 }
 
 async function redeemNativeLaunch(request, env) {
@@ -1483,11 +1527,14 @@ async function redeemNativeLaunch(request, env) {
   const now = Date.now();
   const row = await dbFirst(env, "SELECT * FROM native_launch_sessions WHERE ticket_hash = ? AND redeemed_at IS NULL AND revoked_at IS NULL AND ticket_expires_at > ?", await hashToken(ticket), now);
   if (!row || row.ip_hash !== await hashToken(requestIp(request))) throw new HttpError(401, "This native viewer launch ticket is invalid or expired.");
+  const parent = await dbFirst(env, "SELECT id FROM security_sessions WHERE id = ? AND user_id = ? AND revoked_at IS NULL AND expires_at > ?", row.parent_session_id || "", row.user_id, now);
+  const technician = await dbFirst(env, "SELECT id, role FROM technicians WHERE id = ? AND status = 'active'", row.technician_id);
+  if (!parent || !technician) throw new HttpError(401, "Sign in again before launching the native viewer.");
   const sessionToken = randomToken("viewer", 32);
   const result = await dbRun(env, "UPDATE native_launch_sessions SET session_hash = ?, redeemed_at = ? WHERE id = ? AND redeemed_at IS NULL", await hashToken(sessionToken), now, row.id);
   if (!result.meta?.changes) throw new HttpError(409, "This native viewer launch ticket was already used.");
   await writeAudit(env, { actorType: "admin", actorId: row.user_id, action: "native_viewer.opened", targetType: "device", targetId: row.device_id });
-  return json({ sessionToken, deviceId: row.device_id, expiresAt: Number(row.session_expires_at) });
+  return json({ sessionToken, deviceId: row.device_id, viewOnly: Boolean(row.view_only) || technician.role === "viewer", expiresAt: Number(row.session_expires_at) });
 }
 
 async function ensureRealtimeRow(env, deviceId) {
@@ -1565,7 +1612,7 @@ async function currentControlLease(env, deviceId) {
 
 function controlLeaseJson(row, user) {
   if (!row) return { mode: "available", controller: null, isController: false };
-  const isController = row.session_id === user.securitySessionId;
+  const isController = row.session_id === user.securitySessionId && user.role !== "viewer" && !user.nativeViewOnly;
   return {
     mode: isController ? "controller" : "view-only",
     isController,
@@ -1864,14 +1911,15 @@ async function answerRealtime(request, env, user, deviceId) {
   const viewer = await requireRealtimeViewer(env, user, deviceId, body.viewerId);
   const subscriberSessionId = cleanText(body.subscriberSessionId, 200);
   const description = body.sessionDescription;
-  if (!subscriberSessionId || description?.type !== "answer" || !description?.sdp) throw new HttpError(400, "A valid realtime answer is required.");
+  if (!subscriberSessionId || description?.type !== "answer" || typeof description?.sdp !== "string" || !description.sdp) throw new HttpError(400, "A valid realtime answer is required.");
+  if (description.sdp.length > 60_000) throw new HttpError(413, "The video negotiation answer exceeds the size limit. Save viewer diagnostics.");
   const track = await dbFirst(env, "SELECT * FROM realtime_tracks WHERE session_id = ? AND device_id = ? AND owner_user_id = ? AND role = 'viewer' AND close_pending = 0", subscriberSessionId, deviceId, user.id);
   const stream = await ensureRealtimeRow(env, deviceId);
   if (!track || viewer.subscriber_session_id !== subscriberSessionId) throw new HttpError(403, "This subscriber session is not authorized for this viewer.");
   if (!realtimeActive(stream) || track.generation !== stream.generation) throw new HttpError(409, "This stream was replaced. Reconnect the viewer.");
   await sfuRequest(env, `/sessions/${encodeURIComponent(subscriberSessionId)}/renegotiate`, {
     method: "PUT",
-    body: { sessionDescription: { type: "answer", sdp: String(description.sdp).slice(0, 60_000) } },
+    body: { sessionDescription: { type: "answer", sdp: description.sdp } },
   });
   return json({ ok: true });
 }
@@ -2131,6 +2179,7 @@ async function queueSafetyRelease(env, {
 async function queueCommand(request, env, user, deviceId) {
   const body = await parseBody(request);
   const type = cleanText(body.type, 40);
+  if (user.nativeLaunchId && !["input", "privacy-screen", "local-input", "clipboard-set", "secure-attention", "system-restart", "system-shutdown", "stream-config", "screenshot-request"].includes(type)) throw new HttpError(403, "This command is outside the native viewer session scope.");
   if (["operation-run", "wake-on-lan"].includes(type)) throw new HttpError(400, "Use the dedicated operation or Wake-on-LAN action.");
   const payload = validateCommand(type, body.payload);
   const viewingOnly = ["screenshot-request", "stream-config"].includes(type);
@@ -3423,6 +3472,14 @@ async function router(request, env, ctx) {
   }
 
   if (pathname === "/api/security/session" && request.method === "POST") return createSecuritySession(request, env);
+  if (pathname === "/api/native/session/close" && request.method === "POST") {
+    const user = await requireAdmin(request, env);
+    if (!user.nativeLaunchId) throw new HttpError(403, "A native viewer session is required.");
+    const leases = await dbAll(env, "SELECT id, generation FROM realtime_viewer_leases WHERE security_session_id = ? AND device_id = ?", user.securitySessionId, user.nativeDeviceId);
+    for (const lease of leases) await stopRealtime(new Request(request.url, {method:"POST", body:JSON.stringify({viewerId:lease.id})}), env, user, user.nativeDeviceId, ctx);
+    await dbRun(env, "UPDATE native_launch_sessions SET revoked_at = ? WHERE id = ?", Date.now(), user.nativeLaunchId);
+    return json({ok:true});
+  }
   if (pathname === "/api/native/launch/redeem" && request.method === "POST") return redeemNativeLaunch(request, env);
 
   if (pathname.startsWith("/downloads/")) {
@@ -3586,7 +3643,12 @@ export default {
     } catch (error) {
       const status = error instanceof HttpError ? error.status : 500;
       if (status >= 500) console.error("RelayDesk request failed", error);
-      return json({ error: status === 500 ? "RelayDesk could not complete this request." : error.message }, { status });
+      const response = json({ error: status === 500 ? "RelayDesk could not complete this request." : error.message, ...(error.sfu ? { sfu: error.sfu } : {}) }, { status });
+      if (timed) {
+        addTiming(localEnv, "worker_total", performance.now() - started);
+        response.headers.set("server-timing", Object.entries(localEnv._timings).map(([name, ms]) => `${name};dur=${ms.toFixed(1)}`).join(", "));
+      }
+      return response;
     }
   },
 };

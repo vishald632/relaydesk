@@ -1,4 +1,5 @@
 node_modules/
+node_modules
 dist/admin-ui/
 frontend/admin/src/generated/
 dist/dashboard-tests/
@@ -20,3 +21,8 @@ agent/windows-native/**/obj/
 *.key
 *.pem
 .openai/
+
+viewer/windows-native/artifacts/
+viewer/windows-native/**/bin/
+viewer/windows-native/**/obj/
+viewer/windows-native/**/vcpkg_installed/
