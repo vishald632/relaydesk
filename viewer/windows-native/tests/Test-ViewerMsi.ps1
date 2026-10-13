@@ -11,8 +11,6 @@ if ((Test-Path $directory) -or (Test-Path $protocol)) {
 }
 $logDirectory = Split-Path $Msi
 
-Add-Type -Path (Join-Path $PSScriptRoot 'NativePackageSmoke.cs')
-
 $installed = $false
 try {
   $installLog = Join-Path $logDirectory 'native-viewer-install.log'
@@ -25,7 +23,10 @@ try {
   if ($command -ne ('"'+$exe+'" "%1"')) { throw 'The MSI registered an incorrect protocol command.' }
   $settings = Get-Content (Join-Path $directory 'viewer-settings.json') -Raw | ConvertFrom-Json
   if (([Uri]$settings.server).Scheme -ne 'https') { throw 'The installed server setting is not HTTPS.' }
-  [ViewerPackageSmoke]::Verify((Join-Path $directory 'RelayDesk.Viewer.Media.dll'))
+  # Native dependency modules can remain loaded after FreeLibrary. Let the
+  # checking process exit completely before MSI Restart Manager removes files.
+  & (Join-Path $PSHOME 'pwsh.exe') -NoLogo -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot 'Test-NativePackage.ps1') -Library (Join-Path $directory 'RelayDesk.Viewer.Media.dll')
+  if ($LASTEXITCODE -ne 0) { throw "Installed native package check failed ($LASTEXITCODE)." }
   Write-Host 'MSI install, protocol registration, media DLL loading and receiver lifecycle checks passed.'
 } finally {
   if ($installed) {
