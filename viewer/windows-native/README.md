@@ -108,6 +108,11 @@ migration must be reopened. No reinstall or re-enrollment of customer agents is 
 5. The native window should show first-frame timing and live video. Use **Save diagnostics**
    if it fails. Do not paste launch URLs or session credentials into reports.
 
+The on-screen first-frame time starts when this viewer's connection attempt begins and
+is observed by its one-second status poll. It is approximate and excludes the browser's
+launch request and ticket redemption. Saved diagnostics include the authorization and
+individual request timings for investigating a slow startup.
+
 The `relaydesk-native` protocol is deliberately separate from the older `relaydesk` protocol.
 The configured HTTPS origin is in `viewer-settings.json`. Build with `-Server https://...`
 for another deployment. The viewer rejects launch links for other origins and HTTP redirects.
