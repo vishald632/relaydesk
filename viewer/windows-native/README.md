@@ -33,6 +33,9 @@ GPU rendering still requires a usable D3D11 video processor.
 The `Native Windows viewer preview` workflow builds on this feature branch using a Windows
 runner. It does not deploy Cloudflare, publish a release, sign with your private key or update
 customer agents. Download `RelayDesk-Native-Viewer-Preview` from a successful Actions run.
+The workflow also installs/uninstalls the MSI on its disposable runner, verifies the launch
+protocol and loads the packaged native dependencies. Those checks do not substitute for
+the live GPU/SFU validation below. Preview rebuilds can replace the same preview version.
 These artifacts are unsigned development packages. Existing unsigned/test-signing restrictions
 still apply. Do not disable security software to install them.
 

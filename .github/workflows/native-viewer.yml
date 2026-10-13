@@ -34,6 +34,9 @@ jobs:
       - name: Build native viewer and MSI; run policy tests
         shell: pwsh
         run: ./viewer/windows-native/Build-NativeViewer.ps1
+      - name: Verify installed MSI and native dependencies
+        shell: pwsh
+        run: ./viewer/windows-native/tests/Test-ViewerMsi.ps1 -Msi ./viewer/windows-native/artifacts/RelayDesk-Viewer-0.1.0-win-x64.msi
       - uses: actions/upload-artifact@v4
         with:
           name: RelayDesk-Native-Viewer-Preview
@@ -49,6 +52,7 @@ jobs:
           path: |
             viewer/windows-native/artifacts/dependencies/vcpkg/buildtrees/**/*.log
             viewer/windows-native/artifacts/media-build/CMakeFiles/CMakeConfigureLog.yaml
+            viewer/windows-native/artifacts/native-viewer-*.log
           retention-days: 3
       - name: Preserve completed dependency builds
         if: always() && steps.native-cache.outputs.cache-hit != 'true'

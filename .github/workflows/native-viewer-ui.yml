@@ -24,3 +24,11 @@ jobs:
       - name: Validate launch origins and pointer coordinates
         shell: pwsh
         run: dotnet run --project viewer/windows-native/tests/RelayDesk.Viewer.Tests.csproj -c Release
+      - name: Validate installer script syntax
+        shell: pwsh
+        run: |
+          Get-ChildItem viewer/windows-native -Recurse -Filter '*.ps1' | ForEach-Object {
+            $tokens = $null; $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors) { throw ($errors | Out-String) }
+          }
