@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { adminUiDefinition } from '../worker/pages.js';
+import { capabilitiesFor, supportsCommand, supportsOperation, matchingWakeAdapter } from '../worker/device-capabilities.js';
+const old = {agent_version:'2.5.9'};
+assert.equal(supportsCommand(old,'wake-on-lan'),false);
+assert.equal(supportsOperation(old,'flush-dns'),false);
+assert.equal(supportsCommand(old,'input'),true);
+const modern = {agent_version:'2.6.0',diagnostics_json:JSON.stringify({capabilities:{commands:['input','wake-on-lan'],operations:['inventory-refresh'],networkAdapters:[{address:'10.0.0.2',broadcast:'10.0.0.255'}]}})};
+assert.equal(supportsOperation(modern,'inventory-refresh'),true);
+assert.equal(supportsOperation(modern,'flush-dns'),false);
+assert.equal(supportsCommand(modern,'file-upload'),false);
+assert.equal(matchingWakeAdapter(modern,'192.168.1.255'),undefined);
+assert.equal(matchingWakeAdapter(modern,'10.0.0.255').address,'10.0.0.2');
+assert.deepEqual(capabilitiesFor(old).networkAdapters,[]);
+
+// Execute actual shipped gesture handlers, with a minimal event surface and deterministic clock.
+const script=adminUiDefinition.controller;
+function extract(name,next){const start=script.indexOf('  function '+name+'(');const end=script.indexOf('  function '+next+'(',start);assert.ok(start>=0&&end>start);return script.slice(start,end);}
+class Surface {
+  handlers=new Map();hidden=false;
+  addEventListener(name,fn){const list=this.handlers.get(name)||[];list.push(fn);this.handlers.set(name,list);}
+  fire(name,props={}){for(const fn of this.handlers.get(name)||[])fn({pointerId:1,pointerType:'touch',clientX:100,clientY:100,button:0,preventDefault(){},...props});}
+  focus(){} setPointerCapture(){} getBoundingClientRect(){return {width:1000,height:600};}
+}
+const surface=new Surface(),win=new Surface(),doc=new Surface(),commands=[],timers=new Map();let id=0;
+const scroll={scrollLeft:100,scrollTop:100};
+const state={controlMode:'controller',inputMode:'trackpad',pointerButton:'left',remotePointer:{x:.5,y:.5},mobileModifiers:{},pointerSensitivity:1,scrollSensitivity:1};
+const context={state,window:win,document:Object.assign(doc,{querySelectorAll:()=>[],hidden:false}),navigator:{},Map,Set,Math,Date,Array,
+ setTimeout(fn){timers.set(++id,fn);return id;},clearTimeout(id){timers.delete(id);},
+ boundedPoint:x=>Math.min(1,Math.max(0,x)),surfacePoint:(_s,x,y)=>({x:x/1000,y:y/600}),isMobileViewer:()=>true,
+ sendPointerAt:(point,button,action)=>commands.push({point,button,action}),command:async(type,payload)=>commands.push({type,...payload}),toast(){},updateTouchCursor(){},setViewerZoom(){},
+ releaseTouchDrag(){if(state.touchDrag){state.touchDrag=false;commands.push({action:'up',button:'left'});}},
+ $:()=>scroll,
+};vm.createContext(context);vm.runInContext(extract('installSurfaceInput','installKeyboardCapture'),context);context.installSurfaceInput(surface);
+function flush(){const pending=[...timers.values()];timers.clear();pending.forEach(fn=>fn());}
+surface.fire('pointerdown');surface.fire('pointermove',{clientX:150});surface.fire('pointerup',{clientX:150});flush();
+assert.ok(commands.some(c=>c.action==='move'));assert.ok(!commands.some(c=>['down','click','double-click'].includes(c.action)),'Moving must never select or click');
+commands.length=0;state.touchPan=true;surface.fire('pointerdown');surface.fire('pointermove',{clientX:140,clientY:120});surface.fire('pointerup',{clientX:140,clientY:120});flush();assert.equal(scroll.scrollLeft,60);assert.equal(scroll.scrollTop,80);assert.equal(commands.length,0,'Pan must not send remote input');
+state.touchPan=false;state.touchDrag=true;surface.fire('pointerdown');surface.fire('pointercancel');assert.equal(state.touchDrag,false);assert.ok(commands.some(c=>c.action==='up'),'Cancelled drag releases mouse');
+commands.length=0;surface.fire('pointerdown');surface.fire('pointermove',{clientX:160});win.fire('blur');flush();assert.equal(commands.length,0,'Blur clears queued movement and clicks');
+state.controlMode='view-only';surface.fire('pointerdown');surface.fire('pointerup');flush();assert.equal(commands.length,0,'View-only touch sends no input');
+state.controlMode='controller';commands.length=0;
+surface.fire('pointerdown');surface.fire('pointerup');
+assert.equal(commands.length,1,'Touch tap must send immediately, without waiting for timers');
+assert.equal(commands[0].action,'click');
+surface.fire('pointerdown');surface.fire('pointerup');
+assert.deepEqual(commands.map(c=>c.action),['click','click'],'Two taps produce exactly two native clicks, not a third click');
+flush();assert.equal(commands.length,2,'No delayed duplicate click');
+commands.length=0;state.nextPointerAction='double-click';surface.fire('pointerdown');surface.fire('pointerup');assert.equal(commands[0].action,'double-click');
+commands.length=0;surface.fire('pointerdown',{pointerType:'mouse',clientX:250,clientY:120});surface.fire('pointerup',{pointerType:'mouse',clientX:250,clientY:120});assert.equal(commands.length,1);assert.equal(commands[0].point.x,.25,'A hardware mouse uses its own coordinates even with saved trackpad mode');
+commands.length=0;surface.fire('pointerdown',{pointerType:'mouse'});surface.fire('pointermove',{pointerType:'mouse',clientX:200});surface.fire('pointerup',{pointerType:'mouse',clientX:250});flush();assert.deepEqual(commands.map(c=>c.action),['down','up'],'No stale move after drag release');assert.equal(commands[1].point.x,.25);
+assert.ok(!adminUiDefinition.styles.includes('cursor:crosshair'));
+console.log('Viewer input checks passed: immediate mouse/touch clicks, no delayed duplicates, double-click tool, drag release coordinates, cancellation and capabilities.');

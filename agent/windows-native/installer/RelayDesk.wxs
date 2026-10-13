@@ -1,0 +1,31 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="RelayDesk Remote Support" Manufacturer="RelayDesk" Version="2.6.11" UpgradeCode="52A791B7-71F6-4D4A-A326-542729A670C2" Scope="perMachine">
+    <MajorUpgrade AllowDowngrades="yes" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="RelayDesk">
+        <Component Id="DesktopComponent" Guid="*">
+          <File Id="DesktopExe" Source="$(PayloadDir)\RelayDesk.Agent.Desktop.exe" KeyPath="yes" />
+        </Component>
+        <Component Id="WatchdogComponent" Guid="*">
+          <File Id="WatchdogExe" Source="$(PayloadDir)\RelayDesk.Agent.Watchdog.exe" KeyPath="yes" />
+        </Component>
+        <Component Id="NativeWebRtcComponent" Guid="*">
+          <File Id="NativeWebRtcDll" Source="$(PayloadDir)\mrwebrtc.dll" KeyPath="yes" />
+        </Component>
+        <Component Id="ServiceComponent" Guid="*">
+          <File Id="ServiceExe" Source="$(PayloadDir)\RelayDesk.Agent.Service.exe" KeyPath="yes" />
+          <ServiceInstall Id="ServiceInstaller" Name="RelayDeskAgent" DisplayName="RelayDesk Agent Health Service" Description="Maintains RelayDesk health, signed updates, and authenticated desktop-session coordination." Type="ownProcess" Start="auto" ErrorControl="normal" Account="LocalSystem" />
+          <ServiceControl Id="ServiceControl" Name="RelayDeskAgent" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+    <Feature Id="MainFeature" Title="RelayDesk Remote Support" Level="1">
+      <ComponentRef Id="DesktopComponent" />
+      <ComponentRef Id="WatchdogComponent" />
+      <ComponentRef Id="NativeWebRtcComponent" />
+      <ComponentRef Id="ServiceComponent" />
+      <ComponentGroupRef Id="SharedPayloadComponents" />
+    </Feature>
+  </Package>
+</Wix>

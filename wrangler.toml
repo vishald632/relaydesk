@@ -1,0 +1,29 @@
+name = "relaydesk-production"
+main = "dist/server/index.js"
+compatibility_date = "2026-10-05"
+account_id = "978d2a48cd9ed3c273dcec6ec04fc908"
+workers_dev = true
+preview_urls = false
+routes = [{ pattern = "support.printnexas.com", custom_domain = true }]
+
+[vars]
+AUTH_MODE = "password"
+REALTIME_WARM_IDLE_SECONDS = "60"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "relaydesk-production"
+database_id = "218502ec-d2cd-4fc5-90f0-1de61e8397bd"
+migrations_dir = "drizzle"
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "relaydesk-production"
+
+[[durable_objects.bindings]]
+name = "SIGNAL_HUB"
+class_name = "DeviceSignalHub"
+
+[[migrations]]
+tag = "v1-device-signal-hub"
+new_sqlite_classes = ["DeviceSignalHub"]

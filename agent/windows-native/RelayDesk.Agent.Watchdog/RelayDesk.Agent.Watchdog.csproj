@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>RelayDesk.Agent.Watchdog</AssemblyName>
+    <RootNamespace>RelayDesk.Agent.Watchdog</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Use the same private Windows desktop runtime as the supervised desktop worker. -->
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,25 @@
+name = "relaydesk-control-plane"
+main = "dist/server/index.js"
+compatibility_date = "2026-10-05"
+
+# Configure these as Worker secrets/variables rather than committing values:
+# REALTIME_SFU_APP_ID, REALTIME_SFU_BEARER_TOKEN
+# REALTIME_TURN_KEY_ID, REALTIME_TURN_API_TOKEN
+
+[[durable_objects.bindings]]
+name = "SIGNAL_HUB"
+class_name = "DeviceSignalHub"
+
+[[migrations]]
+tag = "v1-device-signal-hub"
+new_sqlite_classes = ["DeviceSignalHub"]
+
+# Copy the production D1 and R2 identifiers from your Cloudflare account.
+[[d1_databases]]
+binding = "DB"
+database_name = "relaydesk"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "relaydesk"

@@ -1,0 +1,25 @@
+{
+  "serverUrl": "https://relaydesk-remote-support.vishald632.chatgpt.site",
+  "agentId": "agent_replace_me",
+  "secret": "secret_replace_me",
+  "pollIntervalMs": 900,
+  "heartbeatIntervalMs": 10000,
+  "capabilities": {
+    "screenView": true,
+    "pointerAndKeyboard": true,
+    "privacyScreenWithLocalApproval": true,
+    "localInputPauseWithLocalApproval": true,
+    "unattendedPrivacyControls": true,
+    "secureFileTransfer": true,
+    "protectedPowerActions": true,
+    "systemInventory": true,
+    "multiMonitorCombined": true
+  },
+  "safety": {
+    "showConsole": false,
+    "privacyScreenMaximumSeconds": 300,
+    "localInputPauseMaximumSeconds": 30,
+    "localApprovalRequired": false,
+    "preauthorizedAtInstallation": true
+  }
+}

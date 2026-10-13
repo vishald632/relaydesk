@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>RelayDesk.Setup</AssemblyName>
+    <ApplicationManifest Condition="'$(RelayDeskMsiSetup)' == 'true'">app.manifest</ApplicationManifest>
+    <RootNamespace>RelayDesk.Setup</RootNamespace>
+    <RelayDeskServerUrl Condition="'$(RelayDeskServerUrl)' == ''">https://relaydesk-remote-support.vishald632.chatgpt.site</RelayDeskServerUrl>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="RelayDeskServerUrl" Value="$(RelayDeskServerUrl)" />
+    <AssemblyMetadata Include="RelayDeskMsiSetup" Value="$(RelayDeskMsiSetup)" />
+    <AssemblyMetadata Include="RelayDeskSigningProfile" Value="$(RelayDeskSigningProfile)" />
+    <EmbeddedResource Include="payload.zip" LogicalName="RelayDesk.Setup.payload.zip" Condition="Exists('payload.zip')" />
+  </ItemGroup>
+</Project>

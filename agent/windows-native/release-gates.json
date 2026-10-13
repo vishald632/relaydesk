@@ -1,0 +1,10 @@
+{
+  "windowsGraphicsCapture": false,
+  "hardwareH264Encoding": false,
+  "signedMsi": false,
+  "windows10Vm": false,
+  "windows11Vm": false,
+  "durableObjectBinding": false,
+  "nativeRealtimeTransport": false,
+  "electronRemovalApproved": false
+}

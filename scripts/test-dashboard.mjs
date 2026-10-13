@@ -1,0 +1,67 @@
+import assert from "node:assert/strict";
+import { build } from "vite";
+import react from "@vitejs/plugin-react";
+import { adminUiDefinition } from "../worker/pages.js";
+import { recordingClientScript } from "../worker/recording-client.js";
+import { viewerLifecycleScript } from "../worker/viewer-lifecycle.js";
+
+await build({ configFile: false, logLevel: "error", plugins: [react()], build: { ssr: "scripts/dashboard-fixture.tsx", outDir: "dist/dashboard-tests", emptyOutDir: true, rollupOptions: { output: { entryFileNames: "fixture.js" } } } });
+const { renderDashboard, renderSelect, renderEventDetails, renderReadiness } = await import("../dist/dashboard-tests/fixture.js");
+const snapshot = { devices: [], disabledDevices: [], selectedId: "", currentView: "devices", overview: null, loading: false, error: "", role: "administrator", ready: true };
+const main = renderDashboard(snapshot);
+const popup = renderDashboard(snapshot, true);
+const ids = (markup) => [...markup.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]);
+for (const [name, markup] of [["main", main], ["popup", popup]]) {
+  const names = ids(markup);
+  assert.equal(names.length, new Set(names).size, `${name} has duplicate control IDs`);
+  for (const id of ["closeViewerWindow", "realtimeScreen", "viewerToolbar", "popupDetailsPanel", "technicianForm", "enrollDialog", "toasts", "diagnosticsView", "recordingsView"]) assert.ok(names.includes(id), `${name} is missing ${id}`);
+}
+const literalControls = [...adminUiDefinition.controller.matchAll(/\$\("([^"]+)"\)/g)].map((match) => match[1]);
+const dynamic = [
+  ...adminUiDefinition.controller.matchAll(/\bid="([^"]+)"/g),
+  ...adminUiDefinition.controller.matchAll(/\.id="([^"]+)"/g),
+].map((match) => match[1]);
+const available = new Set([...ids(main), ...dynamic]);
+const missing = [...new Set(literalControls)].filter((id) => !available.has(id));
+assert.deepEqual(missing, [], "Session controller references controls absent from the React page");
+const select = renderSelect();
+assert.match(select, /<option value="auto" selected="">Automatic quality<\/option>/);
+assert.match(select, /<option value="sharp">Sharp text<\/option>/);
+const sample = { ...snapshot, devices: [{ id: "test-device", name: '<script>alert("unsafe")</script>', online: true, hostname: "TEST-PC", agentVersion: "2.5.5", groups: [{ id: "grp", name: "Office" }] }] };
+const fleet = renderDashboard(sample);
+assert.ok(fleet.includes("&lt;script&gt;") && !fleet.includes('<script>alert("unsafe")'));
+for (const label of ["Managed devices", "Office", "2.5.5", "Connect", "Devices", "Diagnostics", "Recordings", "Automation", "Audit history"]) assert.ok(fleet.includes(label), `Missing dashboard feature: ${label}`);
+for (const view of ["devices", "sessions", "diagnostics", "recordings", "automation", "security", "audit"]) assert.ok(renderDashboard({ ...snapshot, currentView: view }).includes(`aria-current="page"`));
+assert.ok(!main.includes("Signal Grid"), "The old decorative dashboard shell is still mounted");
+// No executable string injection is used to attach the session controller.
+assert.ok(!/\beval\s*\(/.test(adminUiDefinition.controller));
+for (const script of [adminUiDefinition.controller, recordingClientScript, viewerLifecycleScript]) new Function(script);
+console.log(`Dashboard checks passed: both React layouts, ${new Set(literalControls).size} controller references, selects, escaping, and navigation.`);
+
+// Historical connection data survives refreshes and repeat viewer openings.
+const incident = { id: "history-1", viewerId: "viewer-1", generation: 1, code: "first_frame", detail: { startupMs: 3000, warmResume: true, startupStages: { security_session: 100, viewer_bootstrap: 150, start_requested: 190, start_accepted: 200, publisher_ready: 1200, first_frame: 3000 } } };
+for (let reopen = 0; reopen < 20; reopen++) {
+  const rendered = renderEventDetails(incident);
+  assert.match(rendered, /First screen/);
+  assert.match(rendered, /Security session/);
+  assert.match(rendered, /Start requested/);
+  assert.match(rendered, /3\.00/);
+  assert.match(rendered, /Warm reconnect/);
+  assert.match(rendered, /Yes/);
+}
+const futureDetail = renderEventDetails({ ...incident, detail: { nested: { safe: '<script>alert(1)</script>' }, array: [1, { note: 'value' }], flag: false, empty: null } });
+assert.ok(futureDetail.includes('&lt;script&gt;') && !futureDetail.includes('<script>'));
+assert.match(futureDetail, /No/);
+assert.doesNotThrow(() => renderEventDetails({ ...incident, detail: null }));
+console.log('Connection timeline render checks passed: repeated historical timings, booleans, nested details, escaping and missing details.');
+
+assert.match(renderDashboard(sample), /View only/);
+assert.match(renderDashboard(sample), /Thumbnails/);
+assert.match(renderDashboard({...sample, selectedId:"test-device"}), /Refresh preview/);
+
+const readyDevice = {id:'ready-test',name:'Windows test',online:true,readiness:{serviceOnline:true,desktopOnline:true,desktopState:'ready',privilegedReady:true,videoState:'capturing',videoDetail:'DXGI · H.264',serviceVersion:'2.6.10'},capabilities:{commands:['system-restart','file-upload'],operations:[]}};
+const readinessAdmin = renderReadiness(readyDevice,'administrator');
+for (const label of ['Device readiness','Service ready','Desktop ready','Unattended device policy','File transfer','Save device policy']) assert.ok(readinessAdmin.includes(label));
+assert.ok(!renderReadiness(readyDevice,'viewer').includes('Save device policy'),'View-only users cannot edit unattended policy');
+assert.ok(renderReadiness({...readyDevice,readiness:{...readyDevice.readiness,desktopState:'no-user-signed-in'}},'administrator').includes('No user signed in'));
+console.log('Readiness and administrator-only policy rendering passed.');

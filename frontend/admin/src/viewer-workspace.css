@@ -1,0 +1,60 @@
+/* Session-first layout. Panels stay above the toolbar and respect the visual viewport. */
+.viewer-tool-tabs { display:flex; gap:.35rem; overflow-x:auto; padding:.5rem 0; flex:none; }
+.viewer-tool-tabs .button { font-size:.875rem; min-height:44px; flex-shrink:0; }
+.viewer-tool-tabs [aria-selected=true] { background:#253e60; border-color:#70aaff; color:#fff; }
+.viewer-tool-panel { display:flex; flex-wrap:wrap; align-content:flex-start; gap:.65rem; padding:.75rem 0; min-width:0; }
+.viewer-tool-panel[hidden],.viewer-tools-drawer > [hidden] { display:none!important; }
+.viewer-tool-panel > label,.viewer-tool-panel > p,.viewer-tool-panel > pre { flex:1 1 100%; min-width:0; }
+.viewer-tool-panel > label { display:grid; gap:.4rem; }
+.viewer-tool-panel input,.viewer-tool-panel select { width:100%; min-width:0; }
+.viewer-tool-panel .toolbar-entry { display:flex; gap:.5rem; min-width:0; }
+.viewer-tool-panel p,.capability-notice { color:#aebed0; font-size:.875rem; line-height:1.5; }
+.viewer-tool-panel .operation-output { white-space:pre-wrap; overflow-wrap:anywhere; max-height:260px; overflow:auto; }
+.viewer-tools-drawer { width:min(620px,calc(100% - 24px))!important; max-height:calc(100% - 110px)!important; overflow:auto; overscroll-behavior:contain; }
+.touch-actions { display:none; }
+body.viewer-window .viewer-head { flex-wrap:wrap; gap:.5rem; }
+body.viewer-window .viewer-head-actions { flex-wrap:wrap; }
+body.viewer-window #closeViewerWindow { border-color:#fb9ca4; color:#ffd7dc; }
+body.viewer-window #viewerToolbar { flex-wrap:nowrap; overflow-x:auto; overscroll-behavior:contain; }
+body.viewer-window #viewerToolbar .button { flex-shrink:0; min-height:44px; }
+body.viewer-window #openNativeFallback { display:none; }
+body.viewer-window .mobile-keyboard-drawer,body.viewer-window .mobile-view-settings { max-height:calc(100% - 100px); overflow:auto; overscroll-behavior:contain; }
+body.viewer-window .mobile-setting-grid input { min-height:44px; }
+body.viewer-window .viewer-toolbar #stopStream { position:sticky; right:0; background:#382631; color:#ffd5d9; z-index:2; }
+body.viewer-window .monitor-strip { max-width:calc(100% - 24px); overflow-x:auto; }
+body.viewer-window .monitor-strip:has(.monitor-tile:only-child) { display:none; }
+.wake-settings label { display:grid; gap:.4rem; margin:.8rem 0; font-size:.875rem; }
+.wake-settings input,.wake-settings select { width:100%; min-width:0; padding:.65rem; color:inherit; background:#111c29; border:1px solid #33475b; border-radius:.5rem; }
+.wake-settings > .button { margin:0 .4rem .4rem 0; }
+.wake-history { padding-left:1.2rem; font-size:.875rem; }
+.wake-history li { padding:.5rem 0; }
+.wake-history span { display:block; color:#aebed0; margin-top:.2rem; }
+@media (pointer:coarse), (max-width:760px) {
+ body.viewer-window .touch-actions { display:flex; position:absolute; bottom:calc(var(--mobile-toolbar-height,120px) + env(safe-area-inset-bottom,0px) + 8px); left:8px; right:8px; gap:6px; z-index:12; justify-content:center; pointer-events:none; }
+ body.viewer-window .touch-actions button { min-height:44px; padding:.45rem .7rem; pointer-events:auto; background:#17283c; }
+ body.viewer-window .touch-actions [aria-pressed=true] { border-color:#63f5ce; color:#63f5ce; }
+ body.viewer-window .viewer-tools-drawer { left:8px!important; right:8px!important; top:8px!important; bottom:calc(var(--mobile-toolbar-height,120px) + 65px)!important; width:auto!important; max-height:none!important; padding:.75rem!important; z-index:30; }
+ body.viewer-window .mobile-keyboard-drawer,body.viewer-window .mobile-view-settings { left:8px!important; right:8px!important; top:8px!important; bottom:calc(var(--mobile-toolbar-height,120px) + 65px)!important; max-height:none!important; z-index:30; }
+ body.viewer-window .viewer-head h2 { font-size:1rem; }
+ body.viewer-window .viewer-head-actions .pill { font-size:.75rem; }
+ body.viewer-window .viewer-head-actions #headerFullscreen,body.viewer-window #viewerClientMode { display:none; }
+ body.viewer-window #viewerToolbar { display:flex!important; flex-wrap:wrap!important; gap:6px; padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px)); }
+ body.viewer-window #viewerToolbar > .button { flex:1 1 20%; min-width:0; padding:.55rem .35rem; font-size:.875rem; }
+ body.viewer-window #viewerToolbar #stopStream { position:static; }
+ body.viewer-window .toolbar-drawer-head { position:sticky; top:0; background:#101a28; z-index:1; }
+ body.viewer-window .viewer-tools-drawer input,body.viewer-window .mobile-type-input,body.viewer-window select { font-size:16px; }
+ body.viewer-window #screenScroll { touch-action:none; }
+ body.viewer-window .viewer-head { padding:.5rem; }
+}
+@media (max-height:500px) and (orientation:landscape) {
+ body.viewer-window #viewerToolbar { flex-wrap:nowrap!important; }
+ body.viewer-window #viewerToolbar > .button { flex:0 0 auto; min-width:70px; }
+ body.viewer-window .viewer-head #deviceMeta,body.viewer-window #deviceStatus { display:none; }
+ body.viewer-window .touch-actions { justify-content:flex-end; }
+}
+
+/* Collapsing is shared by desktop and mobile, including fine-pointer desktops. */
+body.viewer-window #viewerToolbar.compact { display:flex; width:max-content; max-width:calc(100% - 1.5rem); left:auto; right:max(.5rem,env(safe-area-inset-right)); transform:none; }
+body.viewer-window #viewerToolbar.compact > :not(#mobileToolbarExpand) { display:none!important; }
+body.viewer-window #viewerToolbar.compact > #mobileToolbarExpand { display:inline-flex!important; }
+body.viewer-window #viewerToolbar:not(.compact) > #mobileToolbarExpand { display:none!important; }

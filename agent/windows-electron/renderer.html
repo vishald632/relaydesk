@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https:;">
+  <title>RelayDesk Remote Support</title>
+  <style>body{font:16px system-ui;background:#101c2d;color:#f4f7ff;padding:24px;margin:0}h1{font-size:23px;margin:0 0 16px}p{line-height:1.5;color:#ccd6e5}button{font:inherit;border:0;border-radius:8px;padding:11px 18px;background:#8cb9ff;color:#101c2d;cursor:pointer}#status{min-height:48px;color:#fff}</style>
+</head>
+<body>
+  <h1>RelayDesk Remote Support</h1>
+  <p>Your authorized technician can view and control this computer while support is enabled.</p>
+  <p id="status" role="status">Connecting to RelayDesk…</p>
+  <button id="pause" type="button">Pause remote support</button>
+  <p>You can close this window. RelayDesk stays available in the notification area; use its tray icon to pause or exit.</p>
+<script>
+  let active = null;
+  let starting = false;
+  let epoch = 0;
+  let retryAt = 0;
+  let localPaused = false;
+  let lastAuthorization = 0;
+  let desired = null;
+  let lastReport = "";
+  function report(state, detail) {
+    document.getElementById("status").textContent = detail;
+    const key = state + "\n" + detail;
+    if (key === lastReport) return;
+    lastReport = key;
+    window.relaydesk.report(state, detail);
+  }
+  function stopCapture(message) {
+    epoch += 1;
+    const previous = active;
+    active = null;
+    if (previous) {
+      clearTimeout(previous.timeout);
+      clearInterval(previous.adaptiveTimer);
+      clearInterval(previous.compositionTimer);
+      previous.pc.onconnectionstatechange = null;
+      previous.track.onended = null;
+      previous.capture.getTracks().forEach((track) => track.stop());
+      (previous.sourceCaptures || []).forEach((stream) => stream.getTracks().forEach((track) => track.stop()));
+      previous.pc.close();
+      if (previous.sessionId) window.relaydesk.connected({ generation: previous.generation, sessionId: previous.sessionId, connected: false }).catch(() => {});
+    }
+    if (message) report("ready", message);
+  }
+  function desktopMedia(sourceId, state) {
+    return navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: {
+      chromeMediaSource: "desktop", chromeMediaSourceId: sourceId, maxFrameRate: state.targetFps,
+      ...(state.maxWidth > 0 ? { maxWidth: state.maxWidth } : {}),
+    } } });
+  }
+  async function combinedMedia(ticket, state, prepared) {
+    const captures = await Promise.all(prepared.sources.map((source) => desktopMedia(source.sourceId, state)));
+    if (ticket !== epoch) { captures.forEach((stream) => stream.getTracks().forEach((track) => track.stop())); throw new Error("Combined display capture was replaced."); }
+    const videos = captures.map((stream) => { const video = document.createElement("video"); video.muted = true; video.playsInline = true; video.srcObject = stream; return video; });
+    await Promise.all(videos.map((video) => video.play()));
+    const scale = state.maxWidth > 0 && prepared.width > state.maxWidth ? state.maxWidth / prepared.width : 1;
+    const canvas = document.createElement("canvas"); canvas.width = Math.max(1, Math.round(prepared.width * scale)); canvas.height = Math.max(1, Math.round(prepared.height * scale));
+    const context = canvas.getContext("2d", { alpha: false });
+    const draw = () => { context.fillStyle = "#000"; context.fillRect(0, 0, canvas.width, canvas.height); prepared.sources.forEach((source, index) => context.drawImage(videos[index], Math.round(source.x * scale), Math.round(source.y * scale), Math.round(source.width * scale), Math.round(source.height * scale))); };
+    draw(); const compositionTimer = setInterval(draw, Math.max(16, Math.round(1000 / state.targetFps)));
+    const media = canvas.captureStream(state.targetFps);
+    return { media, captures, compositionTimer };
+  }
+  function waitForIce(pc) {
+    if (pc.iceGatheringState === "complete") return Promise.resolve();
+    return new Promise((resolve) => {
+      const timer = setTimeout(done, 5000);
+      function done() { clearTimeout(timer); pc.removeEventListener("icegatheringstatechange", changed); resolve(); }
+      function changed() { if (pc.iceGatheringState === "complete") done(); }
+      pc.addEventListener("icegatheringstatechange", changed);
+    });
+  }
+  async function tuneAdaptive(connection, sender) {
+    if (active !== connection || connection.pc.connectionState !== "connected") return;
+    try {
+      const stats = await connection.pc.getStats();
+      let pair;
+      let outbound;
+      let remoteInbound;
+      stats.forEach((report) => {
+        if (report.type === "candidate-pair" && report.state === "succeeded" && (report.nominated || report.selected)) pair = report;
+        if (report.type === "outbound-rtp" && (report.kind === "video" || report.mediaType === "video")) outbound = report;
+        if (report.type === "remote-inbound-rtp" && (report.kind === "video" || report.mediaType === "video")) remoteInbound = report;
+      });
+      const available = Number(pair?.availableOutgoingBitrate || 0);
+      const rtt = Number(remoteInbound?.roundTripTime ?? pair?.currentRoundTripTime ?? 0);
+      const loss = Number(remoteInbound?.fractionLost || 0);
+      let measured = 0;
+      if (outbound && connection.lastOutbound && outbound.timestamp > connection.lastOutbound.timestamp) {
+        measured = Math.max(0, (outbound.bytesSent - connection.lastOutbound.bytesSent) * 8000 / (outbound.timestamp - connection.lastOutbound.timestamp));
+      }
+      if (outbound && connection.lastOutbound) {
+        const frozen = outbound.framesEncoded === connection.lastOutbound.framesEncoded && outbound.bytesSent === connection.lastOutbound.bytesSent;
+        connection.stalledSamples = frozen ? connection.stalledSamples + 1 : 0;
+        connection.unstableSamples = loss > .22 || rtt > .9 ? connection.unstableSamples + 1 : Math.max(0, connection.unstableSamples - 1);
+        if (connection.stalledSamples >= 3 || connection.unstableSamples >= 4) {
+          retryAt = Date.now() + 1500;
+          stopCapture(connection.stalledSamples >= 3 ? "Video froze. RelayDesk is rebuilding the stream automatically…" : "Network quality became unstable. RelayDesk is rebuilding the video path…");
+          return;
+        }
+      }
+      if (outbound) connection.lastOutbound = { bytesSent: outbound.bytesSent, framesEncoded: outbound.framesEncoded, timestamp: outbound.timestamp };
+      const capacity = available || Math.max(measured * 1.35, 10_000_000);
+      let name = "high";
+      if (loss > .08 || rtt > .5 || capacity < 4_500_000) name = "constrained";
+      else if (loss > .035 || rtt > .3 || capacity < 7_000_000) name = "balanced";
+      else if (loss < .015 && rtt < .18 && capacity >= 13_000_000) name = "ultra";
+      const profiles = {
+        ultra: { bitrate: 16_000_000, fps: 60, scale: 1, label: "Auto HD · maximum quality" },
+        high: { bitrate: 10_000_000, fps: 45, scale: 1, label: "Auto HD · high quality" },
+        balanced: { bitrate: 6_000_000, fps: 30, scale: 1.15, label: "Auto HD · adapting to network" },
+        constrained: { bitrate: 3_500_000, fps: 24, scale: 1.5, label: "Auto HD · network constrained" },
+      };
+      if (connection.adaptiveProfile === name) return;
+      const profile = profiles[name];
+      const parameters = sender.getParameters();
+      if (!parameters.encodings?.length) parameters.encodings = [{}];
+      parameters.degradationPreference = "maintain-resolution";
+      parameters.encodings[0].maxBitrate = profile.bitrate;
+      parameters.encodings[0].maxFramerate = profile.fps;
+      parameters.encodings[0].scaleResolutionDownBy = profile.scale;
+      await sender.setParameters(parameters);
+      connection.adaptiveProfile = name;
+      report("streaming", profile.label);
+    } catch {}
+  }
+  async function startCapture(state) {
+    if (starting) return;
+    starting = true;
+    stopCapture();
+    const ticket = epoch;
+    let media;
+    let sourceCaptures = [];
+    let compositionTimer = null;
+    const current = () => ticket === epoch && !localPaused && desired?.desiredActive && desired.generation === state.generation;
+    try {
+      report("connecting", "Connecting the technician to your selected screen…");
+      const source = await window.relaydesk.prepareCapture(state);
+      if (!current()) return;
+      // Installed unattended support uses Electron's desktop capture source; local controls remain visible.
+      if (source.combined) { const combined = await combinedMedia(ticket, state, source); media = combined.media; sourceCaptures = combined.captures; compositionTimer = combined.compositionTimer; }
+      else media = await desktopMedia(source.sourceId, state);
+      if (!current()) { media.getTracks().forEach((track) => track.stop()); return; }
+      const track = media.getVideoTracks()[0];
+      track.contentHint = "detail";
+      await track.applyConstraints({ frameRate: { ideal: state.targetFps, max: state.targetFps }, ...(state.maxWidth > 0 ? { width: { max: state.maxWidth } } : {}) });
+      if (!current()) { media.getTracks().forEach((track) => track.stop()); return; }
+      const pc = new RTCPeerConnection({ iceServers: Array.isArray(state.iceServers) && state.iceServers.length ? state.iceServers : [{ urls: ["stun:stun.cloudflare.com:3478"] }], bundlePolicy: "max-bundle" });
+      const connection = { pc, track, sender: null, capture: media, sourceCaptures, compositionTimer, generation: state.generation, monitorId: state.monitorId, iceExpiresAt: state.iceExpiresAt, sessionId: "", reported: false, adaptiveProfile: "", adaptiveTimer: null, lastOutbound: null, stalledSamples: 0, unstableSamples: 0 };
+      active = connection;
+      const transceiver = pc.addTransceiver(track, { direction: "sendonly", streams: [media] });
+      connection.sender = transceiver.sender;
+      const codecs = RTCRtpSender.getCapabilities("video");
+      if (codecs && transceiver.setCodecPreferences) transceiver.setCodecPreferences(codecs.codecs.slice().sort((a, b) => Number(b.mimeType === "video/H264") - Number(a.mimeType === "video/H264")));
+      async function connected() {
+        if (active !== connection || !connection.sessionId || connection.reported || pc.connectionState !== "connected") return;
+        connection.reported = true;
+        try {
+          await window.relaydesk.connected({ generation: state.generation, sessionId: connection.sessionId, connected: true });
+          if (active === connection) { clearTimeout(connection.timeout); report("streaming", "Your screen is being shared with your technician."); }
+        } catch (error) { if (active === connection) stopCapture(error.message); }
+      }
+      pc.onconnectionstatechange = () => {
+        if (active !== connection) return;
+        if (pc.connectionState === "connected") connected();
+        else if (["failed", "disconnected"].includes(pc.connectionState)) { retryAt = Date.now() + 2000; stopCapture("Video disconnected. Reconnecting while support is enabled…"); }
+      };
+      track.onended = () => {
+        if (active !== connection) return;
+        retryAt = Date.now() + 1500;
+        stopCapture("Windows interrupted screen capture. RelayDesk is restarting it automatically…");
+      };
+      connection.timeout = setTimeout(() => { if (active === connection) { retryAt = Date.now() + 5000; stopCapture("Video connection timed out. Checking the connection…"); } }, 20_000);
+      await pc.setLocalDescription(await pc.createOffer());
+      await waitForIce(pc);
+      if (!current()) return;
+      // RTCSessionDescription uses prototype accessors that are not preserved
+      // reliably across Electron IPC. Send a plain serializable offer instead.
+      const localDescription = { type: pc.localDescription.type, sdp: pc.localDescription.sdp };
+      const sdpMid = localDescription.sdp.match(/^a=mid:([^\r\n]+)/m)?.[1]?.trim();
+      const publicationMid = transceiver.mid || sdpMid;
+      if (localDescription.type !== "offer" || !localDescription.sdp || !publicationMid) throw new Error("Windows could not prepare the realtime publication offer.");
+      const result = await window.relaydesk.publish({ generation: state.generation, mid: publicationMid, sessionDescription: localDescription });
+      if (!current()) return;
+      connection.sessionId = result.sessionId;
+      await pc.setRemoteDescription(result.sessionDescription);
+      const parameters = transceiver.sender.getParameters();
+      if (parameters.encodings?.length) {
+        parameters.encodings[0].maxFramerate = state.targetFps;
+        parameters.encodings[0].maxBitrate = state.maxWidth === 0 || state.maxWidth >= 1920 ? 16000000 : 9000000;
+        parameters.encodings[0].scaleResolutionDownBy = 1;
+        parameters.degradationPreference = "maintain-resolution";
+        await transceiver.sender.setParameters(parameters);
+      }
+      await connected();
+      await tuneAdaptive(connection, transceiver.sender);
+      connection.adaptiveTimer = setInterval(() => tuneAdaptive(connection, transceiver.sender), 2500);
+    } catch (error) {
+      if (ticket === epoch) { retryAt = Date.now() + 4000; stopCapture(); report("error", error.message || "Video connection failed."); }
+      if (media && active?.capture !== media) media.getTracks().forEach((track) => track.stop());
+      if (!active || active.capture !== media) { clearInterval(compositionTimer); sourceCaptures.forEach((stream) => stream.getTracks().forEach((track) => track.stop())); }
+    } finally { starting = false; }
+  }
+  async function switchCapture(state) {
+    const connection = active;
+    if (!connection || starting || connection.monitorId === state.monitorId) return;
+    starting = true;
+    let media; let sourceCaptures = []; let compositionTimer = null;
+    try {
+      report("streaming", "Switching monitor without reconnecting the session…");
+      const source = await window.relaydesk.prepareCapture(state);
+      if (active !== connection || connection.generation !== state.generation) return;
+      if (source.combined) { const combined = await combinedMedia(epoch, state, source); media = combined.media; sourceCaptures = combined.captures; compositionTimer = combined.compositionTimer; }
+      else media = await desktopMedia(source.sourceId, state);
+      const track = media.getVideoTracks()[0];
+      track.contentHint = "detail";
+      await track.applyConstraints({ frameRate: { ideal: state.targetFps, max: state.targetFps }, ...(state.maxWidth > 0 ? { width: { max: state.maxWidth } } : {}) });
+      if (active !== connection || connection.generation !== state.generation) { media.getTracks().forEach((item) => item.stop()); return; }
+      await connection.sender.replaceTrack(track);
+      const previousCapture = connection.capture; const previousSources = connection.sourceCaptures; const previousTimer = connection.compositionTimer;
+      connection.track = track; connection.capture = media; connection.sourceCaptures = sourceCaptures; connection.compositionTimer = compositionTimer; connection.monitorId = state.monitorId;
+      clearInterval(previousTimer); previousCapture?.getTracks().forEach((item) => item.stop()); previousSources?.forEach((stream) => stream.getTracks().forEach((item) => item.stop()));
+      track.onended = () => { if (active === connection) { retryAt = Date.now() + 1500; stopCapture("Windows interrupted screen capture. RelayDesk is restarting it automatically…"); } };
+      report("streaming", `Monitor switched · ${state.monitor?.name || state.monitorId}`);
+    } catch (error) {
+      clearInterval(compositionTimer); sourceCaptures.forEach((stream) => stream.getTracks().forEach((track) => track.stop())); media?.getTracks().forEach((track) => track.stop());
+      report("error", error.message || "Monitor switching failed.");
+    } finally { starting = false; }
+  }
+  function localState(state) {
+    localPaused = state.paused || !state.nodeOnline;
+    document.getElementById("pause").textContent = state.paused ? "Resume remote support" : "Pause remote support";
+    document.getElementById("pause").dataset.paused = String(state.paused);
+    if (localPaused) stopCapture(state.paused ? "Remote support is paused on this computer." : "Open RelayDesk Agent to enable remote support.");
+  }
+  window.relaydesk.onLocalState(localState);
+  document.getElementById("pause").onclick = async () => {
+    const pause = document.getElementById("pause").dataset.paused !== "true";
+    if (pause) { localPaused = true; stopCapture("Remote support paused."); }
+    try { await window.relaydesk.pause(pause); } catch (error) { report("error", error.message); }
+  };
+  setInterval(() => { if (active && Date.now() - lastAuthorization > 35_000) stopCapture("RelayDesk could not verify the session. Screen sharing stopped securely while it reconnects."); }, 500);
+  async function poll() {
+    let nextPoll = 1500;
+    try {
+      const state = await window.relaydesk.state();
+      localState(state);
+      if (state.reachable === false) {
+        nextPoll = 3000;
+        if (state.authorizationFailed) {
+          desired = null;
+          stopCapture(state.temporaryError || "RelayDesk authorization was revoked.");
+        } else if (!active || Date.now() - lastAuthorization <= 35_000) {
+          report("connecting", "Network interrupted. RelayDesk is retrying in the background…");
+        }
+        return;
+      }
+      lastAuthorization = Date.now();
+      desired = state;
+      if (localPaused) return;
+      if (active && state.iceExpiresAt && state.iceExpiresAt !== active.iceExpiresAt && Array.isArray(state.iceServers)) { active.pc.setConfiguration({ iceServers: state.iceServers, bundlePolicy: "max-bundle" }); active.iceExpiresAt = state.iceExpiresAt; }
+      if (!state.configured || !state.desiredActive) {
+        stopCapture(state.configured ? "Ready. Waiting for your technician to start viewing." : "Waiting for the server's video configuration.");
+      } else if (active && active.generation === state.generation && active.monitorId !== state.monitorId) {
+        switchCapture(state);
+      } else if ((!active || active.generation !== state.generation) && Date.now() >= retryAt) {
+        startCapture(state);
+      }
+    } catch (error) {
+      desired = null;
+      stopCapture();
+      report("error", error.message || "Server connection lost. Screen sharing stopped.");
+    } finally { setTimeout(poll, nextPoll); }
+  }
+  window.addEventListener("beforeunload", () => stopCapture());
+  poll();
+</script>
+</body>
+</html>

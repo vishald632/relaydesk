@@ -1,0 +1,111 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1790663400000,
+      "tag": "0000_relaydesk_core",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1790664910000,
+      "tag": "0001_durable_signaling",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1790672400000,
+      "tag": "0002_one_file_install",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1790685600000,
+      "tag": "0003_realtime_streaming",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1791113270058,
+      "tag": "0004_reliability_center",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1791135100000,
+      "tag": "0005_security_center",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1791137300000,
+      "tag": "0006_device_operations",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1791140000000,
+      "tag": "0007_native_host_viewer",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1791142000000,
+      "tag": "0008_connectivity_operations_recording_wol",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1791312000000,
+      "tag": "0009_session_control_and_automation",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1791369000000,
+      "tag": "0010_native_media_pipeline",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1791439200000,
+      "tag": "0011_viewer_lifecycle",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1791450000000,
+      "tag": "0012_connection_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1791539762459,
+      "tag": "0013_email_password_login",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1791626400000,
+      "tag": "0014_native_update_rollout",
+      "breakpoints": true
+    }
+  ]
+}

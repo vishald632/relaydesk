@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RelayDesk Remote Support</title>
+    <meta
+      name="description"
+      content="A secure remote support console prototype with sessions, devices, chat, commands, transfers, and audit activity."
+    />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <aside class="sidebar" aria-label="Main navigation">
+        <div class="brand">
+          <span class="brand-mark">RD</span>
+          <div>
+            <strong>RelayDesk</strong>
+            <small>Remote support</small>
+          </div>
+        </div>
+
+        <nav class="nav-list">
+          <button class="nav-item active" type="button">Support</button>
+          <button class="nav-item" type="button">Access</button>
+          <button class="nav-item" type="button">Audit</button>
+          <button class="nav-item" type="button">Toolbox</button>
+          <button class="nav-item" type="button">Admin</button>
+        </nav>
+
+        <section class="agent-card">
+          <p class="eyebrow">Current technician</p>
+          <h2>Priya Sharma</h2>
+          <p>Tier 2 support • 6 active sessions</p>
+          <button type="button" class="ghost-button">Set availability</button>
+        </section>
+      </aside>
+
+      <main class="workspace">
+        <header class="topbar">
+          <div>
+            <p class="eyebrow">Operations console</p>
+            <h1>Remote support sessions</h1>
+          </div>
+          <div class="top-actions">
+            <button type="button" class="secondary-button" id="copyJoinLink">Copy join link</button>
+            <button type="button" class="primary-button" id="newSession">Start support code</button>
+          </div>
+        </header>
+
+        <section class="metrics" aria-label="Support metrics">
+          <article>
+            <span>Waiting</span>
+            <strong id="waitingCount">4</strong>
+            <small>2 urgent</small>
+          </article>
+          <article>
+            <span>Connected</span>
+            <strong id="connectedCount">9</strong>
+            <small>avg 18 min</small>
+          </article>
+          <article>
+            <span>Unattended</span>
+            <strong>128</strong>
+            <small>94 online</small>
+          </article>
+          <article>
+            <span>Risk holds</span>
+            <strong>3</strong>
+            <small>needs approval</small>
+          </article>
+        </section>
+
+        <section class="support-grid">
+          <section class="panel sessions-panel">
+            <div class="panel-header">
+              <div>
+                <p class="eyebrow">Live queue</p>
+                <h2>Sessions</h2>
+              </div>
+              <label class="search">
+                <span>Search</span>
+                <input id="sessionSearch" type="search" placeholder="User, host, issue..." />
+              </label>
+            </div>
+            <div class="tabs" role="tablist" aria-label="Session filters">
+              <button type="button" class="tab active" data-filter="all">All</button>
+              <button type="button" class="tab" data-filter="waiting">Waiting</button>
+              <button type="button" class="tab" data-filter="connected">Connected</button>
+              <button type="button" class="tab" data-filter="unattended">Unattended</button>
+            </div>
+            <div class="session-list" id="sessionList" aria-live="polite"></div>
+          </section>
+
+          <section class="panel detail-panel" aria-live="polite">
+            <div class="screen-preview">
+              <div class="screen-toolbar">
+                <span id="remoteHost">BLR-LAP-204</span>
+                <span id="remoteState">Connected</span>
+              </div>
+              <div class="desktop-mock">
+                <div class="window large">
+                  <span></span>
+                  <span></span>
+                  <span></span>
+                </div>
+                <div class="window small"></div>
+                <div class="taskbar"></div>
+              </div>
+            </div>
+
+            <div class="detail-content">
+              <div>
+                <p class="eyebrow" id="selectedStatus">Connected session</p>
+                <h2 id="selectedTitle">Ravi Kumar • VPN certificate error</h2>
+                <p id="selectedMeta">Windows 11 • Bengaluru • Consent granted 7 min ago</p>
+              </div>
+              <div class="permission-strip">
+                <span>View screen</span>
+                <span>Control mouse</span>
+                <span>Elevated tools pending</span>
+              </div>
+              <div class="tool-row">
+                <button type="button" class="tool active" data-tool="chat">Chat</button>
+                <button type="button" class="tool" data-tool="commands">Commands</button>
+                <button type="button" class="tool" data-tool="files">Files</button>
+                <button type="button" class="tool" data-tool="notes">Notes</button>
+              </div>
+              <div class="tool-panel" id="toolPanel"></div>
+            </div>
+          </section>
+
+          <section class="panel devices-panel">
+            <div class="panel-header">
+              <div>
+                <p class="eyebrow">Unattended access</p>
+                <h2>Device groups</h2>
+              </div>
+            </div>
+            <div class="device-groups">
+              <button type="button" class="device-row active">
+                <span>Finance laptops</span>
+                <strong>31 online</strong>
+              </button>
+              <button type="button" class="device-row">
+                <span>Retail kiosks</span>
+                <strong>18 online</strong>
+              </button>
+              <button type="button" class="device-row">
+                <span>Executive Macs</span>
+                <strong>7 online</strong>
+              </button>
+              <button type="button" class="device-row">
+                <span>Server room</span>
+                <strong>12 online</strong>
+              </button>
+            </div>
+          </section>
+
+          <section class="panel audit-panel">
+            <div class="panel-header">
+              <div>
+                <p class="eyebrow">Security trail</p>
+                <h2>Recent activity</h2>
+              </div>
+            </div>
+            <ol class="timeline" id="timeline"></ol>
+          </section>
+        </section>
+      </main>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="./app.js"></script>
+  </body>
+</html>

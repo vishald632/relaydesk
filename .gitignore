@@ -1,0 +1,22 @@
+node_modules/
+dist/admin-ui/
+frontend/admin/src/generated/
+dist/dashboard-tests/
+agent/windows-native/artifacts/
+agent/windows-native/**/bin/
+agent/windows-native/**/obj/
+
+.dev.vars*
+.env*
+.wrangler/
+*.sql.backup
+
+# Local archives, signing secrets, and hosting workspace metadata
+*.zip
+*.tar.gz
+*.msi
+*.pfx
+*.p12
+*.key
+*.pem
+.openai/

@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>RelayDesk.Host.Viewer</AssemblyName>
+    <RootNamespace>RelayDesk.Host.Viewer</RootNamespace>
+  </PropertyGroup>
+</Project>

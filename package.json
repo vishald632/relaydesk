@@ -1,0 +1,26 @@
+{
+  "name": "relaydesk-remote-support",
+  "version": "2.4.11",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:admin": "node scripts/prepare-admin.mjs && vite build --config frontend/admin/vite.config.ts",
+    "typecheck": "node scripts/prepare-admin.mjs && tsc -p frontend/admin/tsconfig.json --noEmit",
+    "build": "npm run build:admin && node scripts/build.mjs",
+    "check": "npm run typecheck && npm run build && node scripts/test-dashboard.mjs && node scripts/test-recording-client.mjs && node scripts/test-operation-reports.mjs && node scripts/validate-worker.mjs && node scripts/test-worker-api.mjs && node scripts/test-viewer-lifecycle.mjs && node scripts/test-viewer-workspace.mjs && node scripts/test-safety-controls.mjs && node scripts/test-installer-package.mjs && node scripts/test-realtime-agent.mjs && node scripts/validate-native-agent.mjs && node scripts/check-native-release-gates.mjs && node --check agent/windows-node/relaydesk-agent.js && node --check agent/windows-electron/main.cjs && node --check agent/windows-electron/preload.cjs"
+  },
+  "dependencies": {
+    "@vitejs/plugin-react": "6.1.1",
+    "bcryptjs": "^3.0.3",
+    "drizzle-orm": "0.45.2",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "typescript": "7.0.2",
+    "vite": "8.3.2"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.4",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0"
+  }
+}

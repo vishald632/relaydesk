@@ -1,0 +1,234 @@
+import assert from "node:assert/strict";
+import vm from "node:vm";
+import { webcrypto } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { viewerLifecycleScript } from "../worker/viewer-lifecycle.js";
+
+let assertions = 0;
+function check(condition, message) { assert.ok(condition, message); assertions++; }
+function problem(status, message = "temporary failure") { const e = new Error(message); e.status = status; return e; }
+function harness() {
+  let now = 100_000; let timerId = 0;
+  const timers = new Map(), elements = new Map(), requests = [], peers = [];
+  const ctx = { deviceId: "device-1", viewerId: "viewer-1", generation: 1, closed: false, subscriberSessionId: "subscriber-1", publisherSessionId: "publisher-1", reconnecting: false, requestedSettings: { fps: 60, maxWidth: 1920 }, lastDecodedAt: now };
+  const state = { realtimeContext: ctx, selected: { id: ctx.deviceId }, controlMode: "controller", streaming: true, autoConnect: true, streamAction: 1 };
+  const h = { ctx, state, requests, peers, ended: 0, samples: new Map(),
+    api: async path => path.endsWith("/subscribe") ? { subscriberSessionId: "subscriber-2", publisherSessionId: "publisher-1", sessionDescription: { type: "offer", sdp: "offer" } } : path.endsWith("/start") ? { generation: 1, viewerId: ctx.viewerId, control: { mode: "controller", isController: true } } : { generation: 1, desiredActive: true, publisherReady: true, publisherSessionId: "publisher-1", control: { mode: "controller", isController: true } },
+    advance(ms) { now += ms; for (const [id, timer] of [...timers]) if (timer.at <= now) { timers.delete(id); timer.callback(); } },
+    element(id) { if (!elements.has(id)) elements.set(id, { hidden: false, textContent: "unchanged", innerHTML: "", className: "", videoWidth: 1920, videoHeight: 1080, readyState: 4, play: async () => {} }); return elements.get(id); },
+    get timerCount() { return timers.size; },
+  };
+  class FakePeer {
+    constructor() { this.connectionState = "connected"; this.iceGatheringState = "complete"; this.closed = 0; this.listeners=new Map(); peers.push(this); }
+    getStats() { return Promise.resolve(h.samples); }
+    async setRemoteDescription() {}
+    async createAnswer() { return { type: "answer", sdp: "answer" }; }
+    async setLocalDescription(value) { this.localDescription = value; }
+    close() { this.closed++; this.connectionState = "closed"; }
+    addEventListener(name, callback) { if(!this.listeners.has(name))this.listeners.set(name,new Set());this.listeners.get(name).add(callback); }
+    removeEventListener(name, callback) { this.listeners.get(name)?.delete(callback); }
+    emit(name, value) { for(const callback of this.listeners.get(name)||[])callback(value); }
+  }
+  ctx.pc = new FakePeer();
+  h.context = vm.createContext({
+    state, $: h.element, crypto: webcrypto, AbortSignal, RTCPeerConnection: FakePeer, MediaStream: class {}, rtcConfig: {}, Date: class extends Date { static now() { return now; } },
+    setTimeout(callback, ms) { const id = ++timerId; timers.set(id, { callback, at: now + ms }); return id; }, clearTimeout(id) { timers.delete(id); }, setInterval() { return ++timerId; }, clearInterval() {},
+    api: async (path, options) => { requests.push({ path, body: options?.body ? JSON.parse(options.body) : null }); return h.api(path, options); }, fetch: async () => ({ ok: true }), loadIceConfiguration: async () => {},
+    updateControlState(value) { if (value) state.controlMode = value.mode; }, closeRealtimeViewer() { h.ended++; ctx.closed = true; ctx.pc?.close(); },
+    releaseViewerWakeLock() {}, requestViewerWakeLock() {}, showViewerFailure() {}, syncViewerActionButtons() {}, updateMonitorPreview() {}, applyViewerScale() {}, toast() {}, stopFrameLoop() {},
+  });
+  vm.runInContext(viewerLifecycleScript, h.context);
+  return h;
+}
+
+for (const type of ['srflx', 'relay']) {
+  const h=harness(),pc=h.ctx.pc;pc.iceGatheringState='gathering';let done=false;
+  const pending=h.context.waitForIce(pc,5000).then(()=>{done=true});
+  pc.emit('icecandidate',{candidate:{type}});h.advance(151);await pending;
+  check(done&&h.timerCount===0, `${type} candidate ends gathering wait early and cleans timers`);
+  check([...pc.listeners.values()].every(list=>list.size===0),'ICE listeners are removed after resolution');
+}
+{
+  const h=harness(),pc=h.ctx.pc;pc.iceGatheringState='gathering';let done=false;
+  const pending=h.context.waitForIce(pc,5000).then(()=>{done=true});
+  pc.emit('icecandidate',{candidate:{type:'host'}});h.advance(1000);await Promise.resolve();
+  check(!done,'Host-only candidates retain the bounded wait for TURN/public candidates');
+  h.advance(4000);await pending;check(done,'ICE gathering keeps its timeout fallback');
+}
+{
+  const h=harness();let done=false;
+  const pending=h.context.waitRealtimeState(h.ctx,250).then(()=>{done=true});
+  h.ctx.wakeWait();await pending;check(done&&h.timerCount===0,'Push notification wakes readiness polling immediately');
+  h.ctx.startedAt=100000;h.advance(1250);h.context.startupTiming(h.ctx,'first_frame');
+  check(h.element('streamStartup').textContent==='1.25 s','Startup display measures elapsed time rather than showing a target');
+}
+
+for (const status of [500, 502, 503, undefined]) {
+  const h = harness(), pc = h.ctx.pc; h.api = async () => { throw problem(status); };
+  await h.context.renewRealtimeLease(h.ctx);
+  check(h.ctx.pc === pc && pc.closed === 0 && !h.ctx.reconnecting, `HTTP ${status ?? "network error"} must preserve the media peer`);
+}
+{
+  const h = harness(), pc = h.ctx.pc; h.ctx.hadControl = true;
+  h.api = async path => { if (path.includes("/control/")) throw problem(503); return { publisherSessionId: "publisher-1", control: { mode: "available" } }; };
+  await h.context.renewRealtimeLease(h.ctx);
+  check(h.ctx.pc === pc && pc.closed === 0, "Control-acquisition failure is independent of video health");
+}
+{
+  const h = harness(); h.api = async () => ({ publisherSessionId: null, control: { mode: "controller" } });
+  await h.context.renewRealtimeLease(h.ctx);
+  check(h.ctx.pc.closed === 0, "Transient null publisher status must not clear a working peer");
+}
+{
+  const h = harness(); h.api = async path => { if (path.endsWith("/keepalive")) throw problem(409); return { generation: 2, desiredActive: true }; };
+  await h.context.renewRealtimeLease(h.ctx);
+  check(h.ctx.generation === 2 && h.ctx.reconnecting, "Recovery follows the new generation rather than retrying the old one forever");
+}
+{
+  const h = harness(); h.api = async path => { if (path.endsWith("/keepalive")) throw problem(409); return { desiredActive: false }; };
+  await h.context.renewRealtimeLease(h.ctx);
+  check(h.ended === 1 && h.state.autoConnect === false, "A deliberately ended stream must not be silently restarted");
+}
+{
+  const h = harness(); h.api = async () => { throw problem(401, "Session revoked"); };
+  await h.context.renewRealtimeLease(h.ctx);
+  check(h.ended === 1 && !h.state.streaming, "Revoked authentication disconnects rather than recreating a security session");
+}
+{
+  const h = harness();
+  h.samples = new Map([["video", { type: "inbound-rtp", kind: "video", timestamp: 1000, framesDecoded: 10, framesPerSecond: 0, bytesReceived: 1000, packetsLost: 0, packetsReceived: 50, frameWidth: 1920, frameHeight: 1080 }]]);
+  await h.context.updateRealtimeStats(h.ctx); h.advance(60_000); h.samples.get("video").timestamp += 60_000; await h.context.updateRealtimeStats(h.ctx);
+  check(h.ctx.pc.closed === 0 && !h.ctx.reconnecting, "Static desktop stays connected even when RTP/frame counters do not advance");
+  check(h.element("adaptiveState").textContent === "Stable", "Static content has a stable status, not a false freeze error");
+}
+{
+  const h = harness(); h.element("realtimeScreen").videoWidth = 0; h.element("realtimeScreen").readyState = 0;
+  await h.context.updateRealtimeStats(h.ctx); h.advance(16_000); await h.context.updateRealtimeStats(h.ctx);
+  check(h.ctx.reconnecting && h.ctx.subscriberRecoveryCount === 1, "No first video frame triggers bounded subscriber recovery");
+}
+{
+  const h = harness(), pc = h.ctx.pc; let resolveStats;
+  pc.getStats = () => new Promise(resolve => { resolveStats = resolve; });
+  const pending = h.context.updateRealtimeStats(h.ctx); h.ctx.pc = { connectionState: "connected" };
+  resolveStats(new Map([["old", { type: "inbound-rtp", kind: "video", framesDecoded: 999 }]])); await pending;
+  check(h.element("streamFps").textContent === "unchanged", "Late statistics from a retired peer cannot overwrite the new viewer");
+}
+{
+  const h = harness(); for (let i = 0; i < 3; i++) await h.context.adaptRealtimeQuality(h.ctx, .3, 900);
+  const mutation = h.requests.find(r => r.path.endsWith("keepalive"));
+  check(mutation?.body.fps === 30 && mutation.body.maxWidth === 1920 && h.ctx.pc.closed === 0, "Loss first reduces FPS in place while retaining HD");
+  check(mutation.body.viewerId === h.ctx.viewerId, "Quality feedback is scoped to the authenticated viewer");
+  h.ctx.requestedSettings = { fps: 30, maxWidth: 960 };
+  check(h.context.adaptiveSettings(h.ctx, 3).maxWidth === 960, "Adaptation never increases width beyond the requested cap");
+}
+{
+  const h = harness(); h.state.controlMode = "view-only";
+  for (let i = 0; i < 5; i++) await h.context.adaptRealtimeQuality(h.ctx, .8, 2000);
+  check(h.requests.length === 0, "View-only technicians cannot change publisher quality");
+}
+{
+  const h = harness(); await h.context.connectRealtime(h.ctx); const pc = h.ctx.pc;
+  pc.connectionState = "disconnected"; pc.onconnectionstatechange();
+  check(pc.closed === 0 && !h.ctx.reconnecting, "A brief ICE disconnection gets grace rather than immediate teardown");
+  h.advance(5_000); pc.connectionState = "connected"; pc.onconnectionstatechange(); h.advance(20_000);
+  check(pc.closed === 0, "Recovery cancels the pending disconnect timer");
+  pc.connectionState = "disconnected"; pc.onconnectionstatechange(); h.advance(16_000);
+  check(pc.closed === 1 && h.ctx.reconnecting, "Persistent disconnection triggers one serialized reconnect");
+  const timers = h.timerCount; h.context.reconnectRealtime(h.ctx);
+  check(h.timerCount === timers, "Duplicate events cannot create overlapping reconnect loops");
+}
+{
+  const h = harness(); await h.context.restartRealtimePublisher(h.ctx, "confirmed failure");
+  const start = h.requests.find(r => r.path.endsWith("/start"));
+  check(start?.body.restartPublisher === true && start.body.viewerId === h.ctx.viewerId, "Publisher replacement is explicit; ordinary Start only attaches");
+}
+const pageSource = await readFile(new URL("../worker/pages.js", import.meta.url), "utf8");
+function dashboardFunction(name) {
+  const line = pageSource.split("\n").find(line => line.startsWith(`  function ${name}(`));
+  assert.ok(line, `Missing dashboard function ${name}`);
+  return line;
+}
+{
+  const h = harness(); h.context.setHealth = () => {};
+  h.context.updateControlState = control => { h.state.controlMode = control?.mode || "available"; };
+  vm.runInContext(dashboardFunction("renderHealth"), h.context);
+  h.context.renderHealth({ controllerOnline: true, agentOnline: true, configured: true, updateAvailable: false });
+  check(h.state.controlMode === "controller", "Partial overview health cannot reset authoritative control ownership");
+  vm.runInContext(dashboardFunction("selectDevice"), h.context);
+  const streamAction = h.state.streamAction; h.context.selectDevice(h.ctx.deviceId);
+  check(h.state.streamAction === streamAction && h.ctx.pc.closed === 0, "Selecting the same device does not reset its active viewer");
+}
+{
+  const h = harness(); let pushes = 0;
+  Object.assign(h.context, { popupMode: false, URL, location: { href: "https://example.test/admin" }, document: { querySelectorAll: () => [] }, loadSecurity() {}, loadAudit() {}, loadAutomations() {}, publishDashboard() {} });
+  h.context.history = { pushState(_state, _title, url) { pushes++; h.context.location.href = url.href; } };
+  vm.runInContext(dashboardFunction("setView"), h.context);
+  h.context.setView("security");
+  check(h.context.location.href === "https://example.test/admin?view=security" && h.state.currentView === "security", "Navigation keeps one canonical interface and records the selected view in its URL");
+  h.context.setView("devices");
+  check(h.context.location.href === "https://example.test/admin" && h.state.currentView === "devices", "Devices returns to the same dashboard, not another application");
+  const before = pushes; h.context.location.href = "https://example.test/admin?view=audit"; h.context.setView("audit", true);
+  check(pushes === before && h.state.currentView === "audit", "Back/Forward updates the view without adding another history entry");
+  h.context.setView("unknown-view");
+  check(h.state.currentView === "devices", "Unknown view identifiers cannot leave every dashboard panel hidden");
+  for (const view of ["recordings", "diagnostics"]) { h.context.setView(view); check(h.state.currentView === view && h.context.location.href.endsWith("?view=" + view), "New workspace navigation stays on the canonical dashboard"); }
+}
+{
+  const h = harness(), calls = [];
+  Object.assign(h.context, { popupMode: true, popupDeviceId: 'device-1', URL, location: { href: 'https://example.test/admin?viewer=device-1' }, navigator: {},
+    syncMobileViewport() {}, installBrowserViewerControls() {}, publishDashboard() {}, toast() {}, markPopupStartup() {},
+    openSecuritySession: async () => { calls.push('authenticate'); }, loadIceConfiguration() {},
+    loadViewerDevice: async () => { calls.push('device'); h.state.devices=[{id:'device-1',online:true}];h.state.selected=h.state.devices[0]; },
+    loadOverview: async () => { calls.push('fleet'); }, loadSecurity: async () => { calls.push('security-management'); },
+    selectDevice() {}, startStream: async () => { calls.push('start'); }, refreshDeviceHealth() {},
+  });
+  const bootLine=pageSource.split('\n').find(line=>line.startsWith('  async function boot()'));
+  vm.runInContext(bootLine.replace(/boot\(\);$/, ''), h.context);
+  await h.context.boot();
+  check(calls.join(',')==='device,start','Popup starts using scoped device data without waiting for fleet/security management');
+}
+{
+  const h=harness();let launched='',prepared=null;
+  h.state.devices=[{id:'device-1',online:true,selectedMonitorId:'display-0'}];
+  Object.assign(h.context,{ screen:{availWidth:1440,availHeight:900},localStorage:{getItem:()=>null},networkProfile:()=>({fps:30,maxWidth:960}),isMobileViewer:()=>false,location:{},
+    window:{open(url){launched=url;return {focus(){}}}},api:async(path,options)=>{prepared={path,body:JSON.parse(options.body)};return {ok:true}},toast(){},encodeURIComponent });
+  const start=pageSource.indexOf('  function openViewerWindow('),end=pageSource.indexOf('\n${viewerLifecycleScript}',start);
+  vm.runInContext(pageSource.slice(start,end),h.context);h.context.openViewerWindow('device-1');
+  const launch=new URL(launched,'https://example.test');
+  check(prepared.body.viewerId===launch.searchParams.get('launchViewer'),'Launch request and popup share the same viewer identifier');
+  check(!!h.context.window.relaydeskLaunches[launch.searchParams.get('launchViewer')],'Popup can reuse the pending launch result');
+  check(prepared.body.fps===30&&prepared.body.maxWidth===960,'Early preparation respects the network quality profile');
+  prepared=null;h.state.devices[0].online=false;h.context.openViewerWindow('device-1');
+  check(prepared===null,'Opening an offline device cannot create a background publisher');
+}
+{
+  const h=harness();h.ctx.startedAt=100000;h.advance(5000);h.context.startupProgress(h.ctx,'SFU subscription');
+  check(h.element('viewerMode').textContent.includes('5.0 s · SFU subscription'),'Startup shows real elapsed time and the pending stage');
+  h.context.startupTiming(h.ctx,'first_frame');const measured=h.element('streamStartup').textContent;h.advance(1000);h.context.startupProgress(h.ctx,'Waiting for video');
+  check(h.element('streamStartup').textContent===measured,'A later progress tick cannot overwrite the completed first-frame measurement');
+}
+{
+  const h=harness();h.state.viewerReadOnly=true;h.state.launchStart=Promise.resolve({generation:1,viewerId:'viewer-launch',control:{mode:'view-only',isController:false}});
+  await h.context.startRealtimeStream('device-1',{fps:60,maxWidth:1920},1);
+  check(!h.requests.some(r=>r.path.endsWith('/start')),'A successful dashboard launch is adopted without a duplicate Start');
+  check(h.state.realtimeContext.viewerId==='viewer-launch','Adopted launch retains its exact viewer lease');
+}
+{
+  const h=harness();h.state.viewerReadOnly=true;
+  await h.context.startRealtimeStream('device-1',{fps:60,maxWidth:1920},1);
+  check(h.requests.find(r=>r.path.endsWith('/start')).body.viewOnly===true,'View-only intent reaches the server on standalone/mobile starts');
+}
+{
+  const h=harness();let resolveReady;
+  h.api=async(path,options)=>{
+    if(path.includes('/state'))return new Promise(resolve=>{resolveReady=resolve});
+    if(path.endsWith('/subscribe')&&JSON.parse(options.body).prepareOnly)return {preparedSessionId:'prepared-one'};
+    return {subscriberSessionId:'prepared-one',publisherSessionId:'publisher-1',sessionDescription:{type:'offer',sdp:'offer'}};
+  };
+  const pending=h.context.connectRealtime(h.ctx);
+  check(h.requests.some(r=>r.body?.prepareOnly),'Receiver preparation starts before publisher readiness finishes');
+  resolveReady({generation:1,desiredActive:true,publisherReady:true,control:{mode:'controller'}});
+  await pending;
+  check(h.requests.some(r=>r.body?.preparedSessionId==='prepared-one'),'The subscription consumes the prepared receiving session');
+}
+console.log(`Viewer/dashboard lifecycle: ${assertions} behavioral regression assertions passed`);

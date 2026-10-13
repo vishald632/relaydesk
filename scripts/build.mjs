@@ -1,0 +1,65 @@
+import { build as viteBuild } from "vite";
+import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+
+const root = resolve(import.meta.dirname, "..");
+const output = resolve(root, "dist/server");
+const worker = resolve(root, "worker");
+const agent = resolve(root, "agent/windows-node");
+const realtimeAgent = resolve(root, "agent/windows-electron");
+const adminUi = resolve(root, "dist/admin-ui");
+
+await rm(output, { recursive: true, force: true });
+await mkdir(output, { recursive: true });
+await cp(resolve(worker, "installer-package.js"), resolve(output, "installer-package.js"));
+await cp(resolve(worker, "device-capabilities.js"), resolve(output, "device-capabilities.js"));
+await viteBuild({ configFile: false, logLevel: "error", resolve: { alias: { crypto: resolve(root,"scripts/webcrypto-random.js") } }, build: { target:"es2022", outDir:output, emptyOutDir:false, minify:false, lib:{entry:resolve(worker,"password-hash.js"),formats:["es"],fileName:()=>"password-hash.js"} } });
+await cp(resolve(worker, "bootstrap-page.js"), resolve(output,"bootstrap-page.js"));
+await cp(resolve(worker, "auth-pages.js"), resolve(output,"auth-pages.js"));
+await cp(resolve(worker, "index.js"), resolve(output, "index.js"));
+await cp(resolve(worker, "pages.js"), resolve(output, "pages.js"));
+await cp(resolve(worker, "viewer-lifecycle.js"), resolve(output, "viewer-lifecycle.js"));
+await cp(resolve(worker, "operation-reports.js"), resolve(output, "operation-reports.js"));
+await cp(resolve(worker, "recording-client.js"), resolve(output, "recording-client.js"));
+await cp(resolve(worker, "signal-hub.js"), resolve(output, "signal-hub.js"));
+
+const assets = {
+  agentScript: await readFile(resolve(agent, "relaydesk-agent.js"), "utf8"),
+  configExample: await readFile(resolve(agent, "config.example.json"), "utf8"),
+  agentReadme: await readFile(resolve(agent, "README.md"), "utf8"),
+  installScript: await readFile(resolve(agent, "install-relaydesk.ps1"), "utf8"),
+  realtimePackage: await readFile(resolve(realtimeAgent, "package.json"), "utf8"),
+  realtimeMain: await readFile(resolve(realtimeAgent, "main.cjs"), "utf8"),
+  realtimePreload: await readFile(resolve(realtimeAgent, "preload.cjs"), "utf8"),
+  realtimeRenderer: await readFile(resolve(realtimeAgent, "renderer.html"), "utf8"),
+};
+
+await writeFile(
+  resolve(output, "agent-assets.js"),
+  Object.entries(assets)
+    .map(([name, value]) => `export const ${name} = ${JSON.stringify(value)};`)
+    .join("\n") + "\n",
+);
+
+const adminAssets = {};
+async function embedDirectory(directory, prefix = "") {
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
+    const absolute = resolve(directory, entry.name);
+    if (entry.isDirectory()) await embedDirectory(absolute, relative);
+    else if (!entry.name.endsWith(".map")) {
+      const extension = entry.name.split(".").pop();
+      const contentType = extension === "js" ? "text/javascript; charset=utf-8"
+        : extension === "css" ? "text/css; charset=utf-8"
+          : extension === "svg" ? "image/svg+xml"
+            : "application/octet-stream";
+      adminAssets[`/console-assets/${relative}`] = { contentType, body: await readFile(absolute, "utf8") };
+    }
+  }
+}
+await embedDirectory(adminUi);
+const adminIndex = await readFile(resolve(adminUi, "index.html"), "utf8");
+adminAssets["/console"] = { contentType: "text/html; charset=utf-8", body: adminIndex };
+adminAssets["/console/"] = adminAssets["/console"];
+adminAssets["/admin"] = adminAssets["/console"];
+await writeFile(resolve(output, "admin-ui-assets.js"), `export const adminUiAssets = ${JSON.stringify(adminAssets)};\n`);

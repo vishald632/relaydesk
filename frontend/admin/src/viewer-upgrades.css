@@ -1,0 +1,23 @@
+.connect-selected {
+  position: relative;
+  z-index: 1;
+  flex: 0 0 auto;
+  min-height: 2.9rem;
+  padding: .7rem 1rem;
+  border: 1px solid rgba(99, 245, 206, .35);
+  border-radius: .72rem;
+  background: #63f5ce;
+  color: #04151a;
+  font-weight: 850;
+}
+
+.connect-selected:disabled {
+  cursor: not-allowed;
+  opacity: .45;
+}
+
+@media (max-width: 760px) {
+  .connect-selected {
+    width: 100%;
+  }
+}

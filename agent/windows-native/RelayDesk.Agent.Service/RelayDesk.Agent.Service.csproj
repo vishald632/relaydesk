@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>RelayDesk.Agent.Service</AssemblyName>
+    <RootNamespace>RelayDesk.Agent.Service</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\RelayDesk.Agent.Desktop\RemoteUninstall.cs" Link="RemoteUninstall.cs" />
+    <!-- Match the desktop worker's runtime pack so shared runtime facades are byte-identical. -->
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" />
+    <ProjectReference Include="..\RelayDesk.Agent.Core\RelayDesk.Agent.Core.csproj" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.0" />
+  </ItemGroup>
+</Project>
