@@ -22,6 +22,7 @@ extern "C" {
 #include <stdexcept>
 #include <thread>
 #include "h264_config.hpp"
+#include "media_chain.hpp"
 
 using Microsoft::WRL::ComPtr;
 using json = nlohmann::json;
@@ -276,8 +277,7 @@ public:
             }
             if(media.payloadTypes().empty()) throw std::runtime_error("This publisher is not sending H.264. Use the browser viewer for this device.");
             track=peer->addTrack(media);
-            track->setMediaHandler(std::make_shared<rtc::H264RtpDepacketizer>());
-            track->chainMediaHandler(std::make_shared<rtc::RtcpReceivingSession>());
+            track->setMediaHandler(createH264ReceivingHandler());
             std::weak_ptr<Receiver> weak=shared_from_this();
             track->onOpen([weak]{if(auto self=weak.lock()) self->requestKeyframe();});
             track->onFrame([weak](rtc::binary bytes,rtc::FrameInfo){

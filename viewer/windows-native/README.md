@@ -35,7 +35,9 @@ runner. It does not deploy Cloudflare, publish a release, sign with your private
 customer agents. Download `RelayDesk-Native-Viewer-Preview` from a successful Actions run.
 The workflow also installs/uninstalls the MSI on its disposable runner, verifies the launch
 protocol and loads the packaged native dependencies. Those checks do not substitute for
-the live GPU/SFU validation below. Preview rebuilds can replace the same preview version.
+the live GPU/SFU validation below. A local two-peer ICE/DTLS/SRTP test checks fragmented
+H.264 delivery and reopening without external accounts. Preview rebuilds can replace
+the same preview version.
 These artifacts are unsigned development packages. Existing unsigned/test-signing restrictions
 still apply. Do not disable security software to install them.
 
