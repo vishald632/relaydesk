@@ -1,0 +1,49 @@
+# RelayDesk
+
+Private source repository for RelayDesk on support.printnexas.com.
+
+Current snapshot: dashboard 2.4.11, Windows native agent 2.6.11.
+
+## Development
+
+Keep one checkout and use Git commits instead of extracting a fresh ZIP for every update.
+
+```powershell
+git clone https://github.com/vishald632/relaydesk.git
+cd relaydesk
+npm ci
+npm run check
+```
+
+For subsequent updates, commit or stash your own changes first, then run `git pull --ff-only`.
+
+## Windows installer
+
+Build on Windows with the required .NET SDK and packaging tools described in
+[the native agent README](agent/windows-native/README.md).
+
+```powershell
+cd agent/windows-native
+.\Build-RelayDeskTestMsi.ps1
+```
+
+See [the latest fix notes](FIX-2.4.11.md) and [upgrade instructions](UPGRADE-2.4.10.md).
+Keep your existing test-signing certificate and private key backed up securely outside Git;
+changing the signing identity can prevent installed agents from accepting updates.
+
+## Hosting and releases
+
+Cloudflare deployment remains in your account. See [Cloudflare setup](CLOUDFLARE-START-HERE.md)
+and [production migration](PRODUCTION-MIGRATION.md). The checked-in wrangler.toml targets
+support.printnexas.com; other environments must supply their own resource identifiers.
+
+Pushing source to GitHub does not deploy Cloudflare or update installed agents.
+Build and validate a release, then publish the installer and release manifest through
+RelayDesk's existing release workflow. Automatic CI deployment is not configured here.
+
+Do not commit API tokens, passwords, enrollment credentials, private signing keys,
+installed-agent configuration, recordings, node_modules, or generated installer packages.
+Store installers as release assets or in your configured R2 distribution storage.
+
+The web validation suite passed for this snapshot. Native builds and desktop/session
+behavior require Windows testing; they cannot be validated by the web suite alone.
