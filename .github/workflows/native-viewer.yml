@@ -33,6 +33,7 @@ jobs:
         with:
           path: ~/AppData/Local/vcpkg/archives
           key: native-viewer-vcpkg-${{ runner.os }}-${{ hashFiles('viewer/windows-native/media/vcpkg.json', 'viewer/windows-native/media/overlays/**', 'viewer/windows-native/media/triplets/**') }}
+          restore-keys: native-viewer-vcpkg-${{ runner.os }}-
       - name: Build native viewer and MSI; run policy tests
         shell: pwsh
         run: ./viewer/windows-native/Build-NativeViewer.ps1

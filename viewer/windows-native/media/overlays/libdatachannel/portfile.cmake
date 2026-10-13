@@ -22,6 +22,10 @@ vcpkg_cmake_configure(
     OPTIONS
         ${FEATURE_OPTIONS}
         -DPREFER_SYSTEM_LIB=ON
+        # Upstream otherwise changes BUILD_SHARED_LIBS to OFF for its bundled
+        # dependencies before generating the installed package configuration.
+        # Our dependencies are the shared vcpkg libraries, not bundled sources.
+        -DBUILD_SHARED_DEPS_LIBS=ON
         -DUSE_NICE=ON
         -DNO_EXAMPLES=ON
         -DNO_TESTS=ON
