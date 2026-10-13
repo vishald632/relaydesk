@@ -131,7 +131,17 @@ internal sealed class ViewerWindow : Window
             SetControls();
         }}
         catch(OperationCanceledException)when(token.IsCancellationRequested){}
-        catch(Exception ex){_status.Text="Session check failed: "+ex.Message;_video.ControlEnabled=false;_privacy=false;_blocked=false;_ = Dispatcher.InvokeAsync(async()=>{await TearDownAsync(false);SetControls();});}
+        catch(Exception ex){
+            // A publisher replacement invalidates the old generation. Reconnect
+            // only when it is still active; a pause or explicit stop must stay stopped.
+            if(ex is ApiFailure{Status:HttpStatusCode.Conflict} && !token.IsCancellationRequested)try {
+                var fresh=await _session.CallAsync(_session.DevicePath+"/realtime/state?startup=1",null,token);
+                if(fresh.GetProperty("desiredActive").GetBoolean()&&!fresh.GetProperty("localPaused").GetBoolean()&&fresh.GetProperty("generation").GetInt64()!=_session.Generation){
+                    _status.Text="Video publication changed. Reconnecting…";_ = Dispatcher.InvokeAsync(()=>ReconnectAsync());return;
+                }
+            }catch(Exception)when(!token.IsCancellationRequested){}
+            _status.Text="Session check failed: "+ex.Message;_video.ControlEnabled=false;_privacy=false;_blocked=false;_ = Dispatcher.InvokeAsync(async()=>{await TearDownAsync(false);SetControls();});
+        }
     }
     private async void Poll(object? sender,EventArgs args)
     {

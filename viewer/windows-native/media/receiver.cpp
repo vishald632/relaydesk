@@ -317,7 +317,7 @@ public:
             // libdatachannel's RTT counter is SCTP RTT, not video latency. Do not report it as media latency.
             rtc::Candidate local,remote;
             if(peer->getSelectedCandidatePair(&local,&remote) && local.type()==rtc::Candidate::Type::Relayed)
-                data["path"]="TURN relay → Cloudflare SFU"; // Candidate protocol does not identify TURN transport.
+                data["path"]="TURN relay / Cloudflare SFU"; // Candidate protocol does not identify TURN transport.
             if(includeSdp && peer->gatheringState()==rtc::PeerConnection::GatheringState::Complete)
                 if(auto desc=peer->localDescription()) data["sdp"]=std::string(*desc);
         }
