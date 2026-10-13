@@ -61,14 +61,24 @@ if (-not $SkipMsi) {
   $wixDir=Join-Path $artifacts 'wix'
   if(-not(Test-Path "$wixDir/wix.exe")){Run dotnet @('tool','install','wix','--version','6.0.2','--tool-path',$wixDir)}
   function Escape([string]$Value){[Security.SecurityElement]::Escape($Value)}
-  $components=[Collections.Generic.List[string]]::new();$counter=0
+  $components=[Collections.Generic.List[string]]::new()
+  function StableId([string]$Path) {
+    # Identity follows the installed relative path, never file enumeration order
+    # or the machine-specific build directory. Hashes here are identifiers.
+    $relative=$Path.Substring($out.Length).TrimStart([char[]]'\/').Replace('\','/').ToLowerInvariant()
+    $hash=[Security.Cryptography.SHA256]::Create()
+    try {$bytes=$hash.ComputeHash([Text.Encoding]::UTF8.GetBytes('RelayDesk.NativeViewer/x64/'+$relative))}
+    finally {$hash.Dispose()}
+    return ([BitConverter]::ToString($bytes).Replace('-','')).Substring(0,32)
+  }
   function DirectoryXml([string]$Path) {
     $xml=''
-    foreach($file in Get-ChildItem $Path -File){
-      $script:counter++;$id='C'+$script:counter;$fileId=if($file.Name -eq 'RelayDesk.Viewer.exe'){'ViewerExe'}else{'F'+$script:counter};$components.Add($id)
-      $xml+='<Component Id="'+$id+'" Guid="*"><RemoveFolder Id="R'+$id+'" On="uninstall"/><File Id="'+$fileId+'" Source="'+(Escape $file.FullName)+'"/><RegistryValue Root="HKCU" Key="Software\RelayDesk\NativeViewer\Files" Name="'+$id+'" Value="1" Type="integer" KeyPath="yes"/></Component>'
+    foreach($file in Get-ChildItem $Path -File | Sort-Object Name){
+      $stable=StableId $file.FullName;$id='C'+$stable;$guid=([Guid]$stable).ToString('D').ToUpperInvariant()
+      $fileId=if($file.Name -eq 'RelayDesk.Viewer.exe'){'ViewerExe'}else{'F'+$stable};$components.Add($id)
+      $xml+='<Component Id="'+$id+'" Guid="'+$guid+'"><RemoveFolder Id="R'+$id+'" On="uninstall"/><File Id="'+$fileId+'" Source="'+(Escape $file.FullName)+'"/><RegistryValue Root="HKCU" Key="Software\RelayDesk\NativeViewer\Files" Name="'+$id+'" Value="1" Type="integer" KeyPath="yes"/></Component>'
     }
-    foreach($directory in Get-ChildItem $Path -Directory){$script:counter++;$xml+='<Directory Id="D'+$script:counter+'" Name="'+(Escape $directory.Name)+'">'+(DirectoryXml $directory.FullName)+'</Directory>'}
+    foreach($directory in Get-ChildItem $Path -Directory | Sort-Object Name){$xml+='<Directory Id="D'+(StableId $directory.FullName)+'" Name="'+(Escape $directory.Name)+'">'+(DirectoryXml $directory.FullName)+'</Directory>'}
     return $xml
   }
   $files=DirectoryXml $out
