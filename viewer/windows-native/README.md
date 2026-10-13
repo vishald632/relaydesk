@@ -19,7 +19,7 @@ privacy/input leases; restart/shutdown commands; reconnect; timing diagnostics;
 separate per-user ZIP and MSI packaging. The customer agent remains version 2.6.11.
 
 This preview accepts H.264 publishers. VP8-only endpoints must use the browser viewer.
-Rendering is aspect-fit (up to 4096 pixels per dimension). Audio, native recording,
+Rendering is aspect-fit (up to 4096 pixels per dimension). Audio, native recording, a file-transfer UI,
 all-monitors compositing, automatic bidirectional clipboard synchronization and capture
 of Windows-reserved shortcuts are not implemented in this milestone. Use the explicit
 Alt+Tab / Windows-key / Ctrl+Alt+Delete toolbar commands. Input still traverses the existing
@@ -41,7 +41,8 @@ still apply. Do not disable security software to install them.
 Install .NET 10 SDK, Git, CMake 3.25+, and Visual Studio 2022 Build Tools with **Desktop
 development with C++**, the Windows SDK and x64 build tools. WiX 6.0.2 and pinned native
 dependencies are restored by the script. The first native build downloads and compiles several
-libraries and can consume multiple GB of local disk and significant time. Reuse the dependency
+libraries and can consume multiple GB of local disk and significant time. Dependencies are built
+in Release only; no duplicate Debug libraries are needed for these packages. Reuse the dependency
 cache on subsequent builds; this is not an additional download on every customer device.
 
 From repository root in PowerShell:

@@ -21,7 +21,7 @@ if ($current -ne $baseline) { Run git @('-C',$vcpkg,'fetch','origin',$baseline);
 if (-not (Test-Path "$vcpkg\vcpkg.exe")) { Run "$vcpkg\bootstrap-vcpkg.bat" @('-disableMetrics') }
 $media = Join-Path $PSScriptRoot 'media'
 $build = Join-Path $artifacts 'media-build'
-Run cmake @('-S',$media,'-B',$build,'-A','x64',"-DCMAKE_TOOLCHAIN_FILE=$vcpkg/scripts/buildsystems/vcpkg.cmake",'-DVCPKG_TARGET_TRIPLET=x64-windows',"-DVCPKG_OVERLAY_PORTS=$media/overlays")
+Run cmake @('-S',$media,'-B',$build,'-A','x64',"-DCMAKE_TOOLCHAIN_FILE=$vcpkg/scripts/buildsystems/vcpkg.cmake",'-DVCPKG_TARGET_TRIPLET=x64-windows-viewer','-DVCPKG_HOST_TRIPLET=x64-windows-viewer',"-DVCPKG_OVERLAY_PORTS=$media/overlays", "-DVCPKG_OVERLAY_TRIPLETS=$media/triplets")
 Run cmake @('--build',$build,'--config','Release','--parallel','2')
 Run ctest @('--test-dir',$build,'-C','Release','--output-on-failure')
 $out = Join-Path $artifacts 'RelayDesk-Viewer-0.1.0-win-x64'
@@ -30,7 +30,7 @@ if (Test-Path $out) { Remove-Item $out -Recurse -Force }
 New-Item -ItemType Directory $out | Out-Null
 Run dotnet @('publish',"$PSScriptRoot/RelayDesk.Viewer/RelayDesk.Viewer.csproj",'-c','Release','-r','win-x64','--self-contained','true','-p:PublishSingleFile=false','-p:DebugType=None','-o',$out)
 Run cmake @('--install',$build,'--config','Release','--prefix',$out)
-$installed = Join-Path $build 'vcpkg_installed/x64-windows'
+$installed = Join-Path $build 'vcpkg_installed/x64-windows-viewer'
 Get-ChildItem "$installed/bin" -Filter '*.dll' | Copy-Item -Destination $out
 $licenses=Join-Path $out 'third-party';New-Item -ItemType Directory $licenses | Out-Null
 Get-ChildItem "$installed/share" -Directory | ForEach-Object {
