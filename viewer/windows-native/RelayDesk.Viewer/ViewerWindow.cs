@@ -47,7 +47,7 @@ internal sealed class ViewerWindow : Window
     public ViewerWindow(LaunchRequest launch)
     {
         _launch=launch;_session=new SessionClient(launch.Server);_input=new InputPump(_session,InputFailed);
-        Title="RelayDesk Native Viewer · preview";Width=1440;Height=900;MinWidth=820;MinHeight=550;
+        Title="RelayDesk Native Viewer 0.1.1 · preview";Width=1440;Height=900;MinWidth=820;MinHeight=550;
         Background=new SolidColorBrush(Color.FromRgb(10,18,28));Foreground=Brushes.Gainsboro;
         var root=new DockPanel();var top=new StackPanel();DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);
         var toolbar=new WrapPanel{Margin=new Thickness(8)};top.Children.Add(toolbar);
@@ -99,7 +99,7 @@ internal sealed class ViewerWindow : Window
         SetControls();_status.Text="Preparing native video…";
         try {
             var ice=await _session.BootstrapAsync(token);
-            Title=$"{_session.Device.GetProperty("name").GetString()} · RelayDesk Native Viewer";
+            Title=$"{_session.Device.GetProperty("name").GetString()} · RelayDesk Native Viewer 0.1.1";
             _loadingMonitors=true;_monitors.Items.Clear();
             if(_session.Device.TryGetProperty("monitors",out var monitors))foreach(var monitor in monitors.EnumerateArray())_monitors.Items.Add(new MonitorItem(monitor.GetProperty("id").GetString()!,monitor.TryGetProperty("name",out var name)?name.GetString()??"Display":"Display"));
             var selected=_session.Device.TryGetProperty("selectedMonitorId",out var selectedId)?selectedId.GetString():null;

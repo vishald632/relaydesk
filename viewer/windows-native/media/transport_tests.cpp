@@ -1,4 +1,5 @@
 #include "media_chain.hpp"
+#include "receive_description.hpp"
 #include <chrono>
 #include <condition_variable>
 #include <iostream>
@@ -22,16 +23,18 @@ static void transfer() {
     auto sender=std::make_shared<rtc::PeerConnection>(config);
     auto receiver=std::make_shared<rtc::PeerConnection>(config);
     rtc::Description::Video video("video",rtc::Description::Direction::SendOnly);
-    video.addH264Codec(96);video.addSSRC(42,"relaydesk-test","stream","video");
+    video.addVP8Codec(96);video.addRtxCodec(97,96,90000);
+    video.addVP9Codec(98);video.addRtxCodec(99,98,90000);
+    video.addH264Codec(100);video.addRtxCodec(101,100,90000);
+    video.addSSRC(42,"relaydesk-test","stream","video");
     auto output=sender->addTrack(video);
-    auto rtp=std::make_shared<rtc::RtpPacketizationConfig>(42,"relaydesk-test",96,90000);
+    auto rtp=std::make_shared<rtc::RtpPacketizationConfig>(42,"relaydesk-test",100,90000);
     rtp->sequenceNumber=65532; // The fragmented frame crosses the 16-bit sequence boundary.
     output->setMediaHandler(std::make_shared<rtc::H264RtpPacketizer>(rtc::NalUnit::Separator::StartSequence,rtp,500));
     sender->setLocalDescription(rtc::Description::Type::Offer);
     waitFor([&]{return sender->gatheringState()==rtc::PeerConnection::GatheringState::Complete;},"Sender ICE gathering timed out");
     auto offer=sender->localDescription().value();
-    auto media=std::get<rtc::Description::Media*>(offer.media(0))->reciprocate();
-    media.setDirection(rtc::Description::Direction::RecvOnly);
+    auto media=h264ReceiveDescription(*std::get<rtc::Description::Media*>(offer.media(0)));
     auto input=receiver->addTrack(media);input->setMediaHandler(createH264ReceivingHandler());
     struct Result {std::mutex mutex;std::condition_variable ready;rtc::binary bytes;};
     auto result=std::make_shared<Result>();

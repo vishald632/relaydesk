@@ -14,8 +14,10 @@ public static class ViewerPackageSmoke {
   delegate IntPtr Create(IntPtr window, [MarshalAs(UnmanagedType.LPUTF8Str)] string settings, StringBuilder error, int capacity);
   [UnmanagedFunctionPointer(CallingConvention.Cdecl, CharSet=CharSet.Ansi)]
   delegate int Status(IntPtr receiver, int includeSdp, StringBuilder buffer, int capacity);
+  [UnmanagedFunctionPointer(CallingConvention.Cdecl, CharSet=CharSet.Ansi)]
+  delegate int Offer(IntPtr receiver, [MarshalAs(UnmanagedType.LPUTF8Str)] string sdp, StringBuilder error, int capacity);
   [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate void Destroy(IntPtr receiver);
-  public static void Verify(string file) {
+  public static void Verify(string file, string mixedCodecOffer) {
     // Resolve dependencies from the installed DLL directory, not the build tool's PATH.
     var library = LoadLibraryEx(file, IntPtr.Zero, 0x1100);
     if (library == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "The installed media DLL or a dependency could not load.");
@@ -26,14 +28,18 @@ public static class ViewerPackageSmoke {
       var create = Marshal.GetDelegateForFunctionPointer<Create>(GetProcAddress(library, "rdv_create"));
       var status = Marshal.GetDelegateForFunctionPointer<Status>(GetProcAddress(library, "rdv_status"));
       var destroy = Marshal.GetDelegateForFunctionPointer<Destroy>(GetProcAddress(library, "rdv_destroy"));
+      var offer = Marshal.GetDelegateForFunctionPointer<Offer>(GetProcAddress(library, "rdv_offer"));
       window = CreateWindowEx(0, "STATIC", "Viewer package smoke test", 0, 0, 0, 64, 64, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
       if (window == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
       for (int i=0; i<3; i++) {
         var error = new StringBuilder(2048);
-        // No SDP or remote ICE server: validates native creation/poll/disposal without a live session.
+        // No remote ICE server or live peer. The fixture verifies SDP handling
+        // in the installed DLL without claiming a live SFU/decoder test.
         var receiver = create(window, "{\"iceServers\":[],\"softwareOnly\":true}", error, error.Capacity);
         if (receiver == IntPtr.Zero) throw new InvalidOperationException("Receiver initialization failed: " + error);
         try {
+          if (i > 0 && offer(receiver, mixedCodecOffer, error, error.Capacity) != 0)
+            throw new InvalidOperationException("Installed receiver rejected mixed-codec offer: " + error);
           var result = new StringBuilder(8192);
           if (status(receiver, 0, result, result.Capacity) != 0 || !result.ToString().Contains("\"state\""))
             throw new InvalidOperationException("Native receiver status failed.");

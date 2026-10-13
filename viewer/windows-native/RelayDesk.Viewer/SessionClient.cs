@@ -28,7 +28,7 @@ internal sealed class SessionClient : IDisposable
     public SessionClient(Uri server)
     {
         _http=new HttpClient(new HttpClientHandler {AllowAutoRedirect=false,UseCookies=false}){BaseAddress=server,Timeout=TimeSpan.FromSeconds(20),MaxResponseContentBufferSize=2*1024*1024};
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("RelayDesk-Native-Viewer/0.1.0");
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("RelayDesk-Native-Viewer/0.1.1");
     }
     public void Mark(string stage){lock(_timings)_timings.Add(new {stage,elapsedMs=_clock.ElapsedMilliseconds});}
     public async Task<JsonElement> CallAsync(string path,object? body,CancellationToken token)
@@ -133,7 +133,7 @@ internal sealed class SessionClient : IDisposable
     public void SaveDiagnostics(string path,JsonElement? media)
     {
         object[] timings;lock(_timings)timings=_timings.ToArray();
-        File.WriteAllText(path,JsonSerializer.Serialize(new {viewerVersion="0.1.0",generatedAt=DateTimeOffset.UtcNow,stages=timings,media},new JsonSerializerOptions{WriteIndented=true}));
+        File.WriteAllText(path,JsonSerializer.Serialize(new {viewerVersion="0.1.1",generatedAt=DateTimeOffset.UtcNow,stages=timings,media},new JsonSerializerOptions{WriteIndented=true}));
     }
     public void Dispose()=>_http.Dispose();
 }

@@ -1,10 +1,23 @@
-# RelayDesk Native Viewer preview 0.1.0
+# RelayDesk Native Viewer preview 0.1.1
 
 This is a separate **technician-side Windows application**, not a customer agent upgrade.
 It uses WPF, native libdatachannel/libnice WebRTC, FFmpeg H.264 decoding with D3D11VA,
 and a Direct3D 11 video processor/swap chain. There is no WebView2, browser process,
 or JPEG polling in this viewer. The older `agent/windows-native/RelayDesk.Host.Viewer`
 remains separate and is not this application.
+
+### 0.1.1 connection fix
+
+Fixes `rtpmap not found` before the first frame when an offer contains VP8/VP9,
+their RTX payloads, and H.264. Codec inspection now finishes before removal,
+because libdatachannel also removes RTX entries that depend on a removed codec.
+H.264 payload IDs, profiles and feedback remain unchanged. Regression coverage
+includes mixed-codec SDP, an encrypted local two-peer transfer, and offer handling
+through the installed media DLL. These tests do not replace a live Cloudflare test.
+
+Close all native viewer windows and install the 0.1.1 MSI on the technician PC to
+replace 0.1.0. If the native viewer buttons are already present and migration 0016
+has been applied, this fix needs no Worker deployment or customer agent reinstall.
 
 ## Status and limits
 
@@ -74,8 +87,8 @@ If the branch already exists locally, use `git switch feature/native-viewer` and
 
 Outputs:
 
-- `viewer/windows-native/artifacts/RelayDesk-Viewer-0.1.0-win-x64.msi`
-- `viewer/windows-native/artifacts/RelayDesk-Viewer-0.1.0-win-x64.zip`
+- `viewer/windows-native/artifacts/RelayDesk-Viewer-0.1.1-win-x64.msi`
+- `viewer/windows-native/artifacts/RelayDesk-Viewer-0.1.1-win-x64.zip`
 
 Optional signing uses an existing certificate from the Windows certificate store:
 `-CertificateThumbprint YOUR_CERTIFICATE_THUMBPRINT`. No certificate/private key belongs

@@ -23,6 +23,7 @@ extern "C" {
 #include <thread>
 #include "h264_config.hpp"
 #include "media_chain.hpp"
+#include "receive_description.hpp"
 
 using Microsoft::WRL::ComPtr;
 using json = nlohmann::json;
@@ -269,13 +270,7 @@ public:
             if(!std::holds_alternative<rtc::Description::Media*>(entry)) continue;
             auto remote=std::get<rtc::Description::Media*>(entry);
             if(remote->type()!="video") continue;
-            auto media=remote->reciprocate();
-            media.setDirection(rtc::Description::Direction::RecvOnly);
-            for(auto pt:media.payloadTypes()) {
-                auto map=media.rtpMap(pt);
-                if(!map || (map->format!="H264" && map->format!="h264")) media.removeRtpMap(pt);
-            }
-            if(media.payloadTypes().empty()) throw std::runtime_error("This publisher is not sending H.264. Use the browser viewer for this device.");
+            auto media=h264ReceiveDescription(*remote);
             track=peer->addTrack(media);
             track->setMediaHandler(createH264ReceivingHandler());
             std::weak_ptr<Receiver> weak=shared_from_this();

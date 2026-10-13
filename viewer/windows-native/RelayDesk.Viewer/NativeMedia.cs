@@ -20,7 +20,7 @@ internal sealed class NativeMedia : IDisposable
     }
     public async Task<string> AnswerAsync(string offer,CancellationToken cancellationToken)
     {
-        await Task.Run(()=> { lock(_gate) { ObjectDisposedException.ThrowIf(_handle==0,this);var error=new StringBuilder(2048);if(Offer(_handle,offer,error,error.Capacity)!=0)throw new InvalidOperationException(error.ToString()); } },cancellationToken);
+        await Task.Run(()=> { lock(_gate) { ObjectDisposedException.ThrowIf(_handle==0,this);var error=new StringBuilder(2048);if(Offer(_handle,offer,error,error.Capacity)!=0)throw new InvalidOperationException("Video negotiation failed: "+error); } },cancellationToken);
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(cancellationToken); timeout.CancelAfter(TimeSpan.FromSeconds(15));
         while(true)
         {
