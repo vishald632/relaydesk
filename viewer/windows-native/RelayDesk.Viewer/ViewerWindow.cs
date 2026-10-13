@@ -21,8 +21,8 @@ internal sealed class ViewerWindow : Window
     private readonly TextBlock _safetyStatus=new(){Margin=new Thickness(12,4,12,8),Text="Privacy: Off · Local input: Allowed"};
     private readonly ComboBox _monitors=new(){MinWidth=160,Margin=new Thickness(4)};
     private readonly ComboBox _quality=new(){MinWidth=140,Margin=new Thickness(4)};
-    private readonly CheckBox _relayOnly=new(){Content="Force TURN (test)",Margin=new Thickness(8)};
-    private readonly CheckBox _software=new(){Content="Software decode (test)",Margin=new Thickness(8)};
+    private readonly CheckBox _relayOnly=new(){Content="Force TURN on reconnect (test)",Margin=new Thickness(8)};
+    private readonly CheckBox _software=new(){Content="Software decode on reconnect (test)",Margin=new Thickness(8)};
     private readonly Button _control=new(){Content="Acquire control",Margin=new Thickness(4)};
     private readonly List<Button> _controlButtons=[];
     private readonly CancellationTokenSource _lifetime=new();
@@ -102,7 +102,7 @@ internal sealed class ViewerWindow : Window
             if(_session.Device.TryGetProperty("monitors",out var monitors))foreach(var monitor in monitors.EnumerateArray())_monitors.Items.Add(new MonitorItem(monitor.GetProperty("id").GetString()!,monitor.TryGetProperty("name",out var name)?name.GetString()??"Display":"Display"));
             var selected=_session.Device.TryGetProperty("selectedMonitorId",out var selectedId)?selectedId.GetString():null;
             _monitors.SelectedItem=_monitors.Items.Cast<MonitorItem>().FirstOrDefault(m=>m.Id==selected)??_monitors.Items.Cast<MonitorItem>().FirstOrDefault();_loadingMonitors=false;
-            await _session.StartAsync(token);
+            await _session.StartAsync(token,_quality.SelectedIndex==0?60:30,_quality.SelectedIndex==2?1280:1920);
             _keepAlive=KeepAliveAsync(token);
             nint hwnd=_video.Window;bool relay=_relayOnly.IsChecked==true,software=_software.IsChecked==true;
             _media=await Task.Run(()=>new NativeMedia(hwnd,ice,relay,software),token);
@@ -194,7 +194,7 @@ internal sealed class ViewerWindow : Window
         _control.IsEnabled=_connected&&!_session.ViewOnly&&!_session.HasControl;
         _control.Content=_session.ViewOnly?"View-only session":_session.HasControl?"Control active":"Acquire control";
         _monitors.IsEnabled=control;_quality.IsEnabled=control;
-        _relayOnly.IsEnabled=!_connecting&&!_connected;_software.IsEnabled=!_connecting&&!_connected;
+        _relayOnly.IsEnabled=!_connecting&&!_closing;_software.IsEnabled=!_connecting&&!_closing;
         _safetyStatus.Text=$"Privacy: {(_privacy?"On (leased)":"Off")} · Local input: {(_blocked?"Blocked (leased)":"Allowed")}";
     }
     private void InputFailed(string message){_lostControl=true;_video.ControlEnabled=false;_status.Text=message;SetControls();_ = Dispatcher.InvokeAsync(async()=>{await TearDownAsync(false);SetControls();});}

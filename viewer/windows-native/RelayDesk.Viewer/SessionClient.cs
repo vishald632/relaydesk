@@ -67,11 +67,11 @@ internal sealed class SessionClient : IDisposable
         Device=bootstrapTask.Result.GetProperty("device").Clone();
         Mark("bootstrap_ready");return iceTask.Result.GetProperty("iceServers").Clone();
     }
-    public async Task StartAsync(CancellationToken token)
+    public async Task StartAsync(CancellationToken token,int fps,int maxWidth)
     {
         ViewerId="native_"+Guid.NewGuid().ToString("N");
         var monitor=Device.TryGetProperty("selectedMonitorId",out var selected)?selected.GetString():"display-0";
-        var state=await CallAsync(DevicePath+"/realtime/start",new {viewerId=ViewerId,viewOnly=ViewOnly,monitorId=monitor,fps=60,maxWidth=1920},token);
+        var state=await CallAsync(DevicePath+"/realtime/start",new {viewerId=ViewerId,viewOnly=ViewOnly,monitorId=monitor,fps,maxWidth},token);
         Generation=state.GetProperty("generation").GetInt64();UpdateControl(state);Mark("start_accepted");
     }
     public void UpdateControl(JsonElement state)
