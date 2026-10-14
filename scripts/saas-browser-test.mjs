@@ -2,6 +2,14 @@ import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 await mkdir('test-results',{recursive:true});
 import {chromium} from 'playwright';
+function renderedContrast(selectors){
+  const rgb=v=>[...v.matchAll(/[\d.]+/g)].slice(0,3).map(x=>Number(x[0])/255);
+  const luminance=v=>{const c=rgb(v).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4);return .2126*c[0]+.7152*c[1]+.0722*c[2];};
+  return [...document.querySelectorAll(selectors)].map(el=>{
+   let parent=el,bg='';while(parent){const color=getComputedStyle(parent).backgroundColor;if(color!=='rgba(0, 0, 0, 0)'&&color!=='transparent'){bg=color;break;}parent=parent.parentElement;}
+   const fg=luminance(getComputedStyle(el).color),back=luminance(bg);return {text:el.textContent.slice(0,60),contrast:(Math.max(fg,back)+.05)/(Math.min(fg,back)+.05)};
+  });
+}
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
 const page=await browser.newPage({viewport:{width:1440,height:1000}});
 const errors=[];page.on('pageerror',error=>errors.push(error.message));
@@ -83,6 +91,8 @@ assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
 await page.reload();
 await page.getByRole('heading',{name:'Customer companies',exact:true}).waitFor();
 assert.equal(await page.locator('html').getAttribute('data-theme'),'light','Theme selection was not retained');
+const statusContrast=await page.evaluate(renderedContrast,'.state-badge.good,.identity-state strong,.fleet-table th');
+assert.ok(statusContrast.length>0);for(const sample of statusContrast)assert.ok(sample.contrast>=4.5,`Owner light: ${sample.text} contrast ${sample.contrast}`);
 await page.screenshot({path:'test-results/relaydesk-owner-light.png',fullPage:true});
 await page.getByRole('button',{name:'Toggle navigation',exact:true}).click();
 const nav=page.getByRole('dialog',{name:'Workspace navigation',exact:true});await nav.waitFor();
@@ -121,14 +131,7 @@ await page.screenshot({path:'test-results/relaydesk-login-light.png',fullPage:tr
 for(const route of ['join','install'])for(const theme of ['light','dark'])for(const width of [390,1440]){
  await page.setViewportSize({width,height:900});await page.goto('http://127.0.0.1:4178/'+route);
  await page.getByLabel('Theme',{exact:true}).selectOption(theme);
- const checks=await page.evaluate(()=>{
-  const rgb=v=>[...v.matchAll(/[\d.]+/g)].slice(0,3).map(x=>Number(x[0])/255);
-  const luminance=v=>{const c=rgb(v).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4);return .2126*c[0]+.7152*c[1]+.0722*c[2];};
-  return [...document.querySelectorAll('.check-row label,.check-row .field-help,.consent-box strong,.consent-box .field-help,.join-head strong,.join-head small,.install-head strong,.install-head small,.secure-label')].map(el=>{
-   let parent=el,bg='';while(parent){const color=getComputedStyle(parent).backgroundColor;if(color!=='rgba(0, 0, 0, 0)'&&color!=='transparent'){bg=color;break;}parent=parent.parentElement;}
-   const fg=luminance(getComputedStyle(el).color),back=luminance(bg);return {text:el.textContent.slice(0,60),contrast:(Math.max(fg,back)+.05)/(Math.min(fg,back)+.05)};
-  });
- });
+ const checks=await page.evaluate(renderedContrast,'.check-row label,.check-row .field-help,.consent-box strong,.consent-box .field-help,.join-head strong,.join-head small,.install-head strong,.install-head small,.secure-label');
  assert.ok(checks.length>=5,`${route}: no consent/header contrast samples were collected`);
  for(const check of checks)assert.ok(check.contrast>=4.5,`${route} ${theme} ${width}: ${check.text} contrast ${check.contrast}`);
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),`${route} overflows at ${width}`);

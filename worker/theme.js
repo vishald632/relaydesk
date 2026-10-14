@@ -27,6 +27,12 @@ html[data-theme="light"] .join-head,html[data-theme="light"] .install-head{backg
 html[data-theme="light"] .consent,html[data-theme="light"] .consent-box,html[data-theme="light"] .command{background:var(--panel2);color:var(--text);border-color:var(--line)}
 html[data-theme="light"] .field-help,html[data-theme="light"] .secure-label{color:var(--muted)}
 html[data-theme="light"] .pill.good{background:#ddf4e8;color:#17633c}html[data-theme="light"] .pill.warn{background:#fff0ce;color:#765000}
+html[data-theme="light"] .state-badge.good{background:#ddf4e8;color:#17633c;border-color:#a7d7bf}
+html[data-theme="light"] .state-badge.warning{background:#fff0ce;color:#765000;border-color:#dcc38b}
+html[data-theme="light"] .state-badge.danger{background:#fde3e7;color:#a32239;border-color:#e4a5b0}
+html[data-theme="light"] .state-badge.neutral{background:var(--panel2);color:var(--muted);border-color:var(--line)}
+html[data-theme="light"] .identity-state strong{color:var(--text)}html[data-theme="light"] .identity-state span,html[data-theme="light"] .sidebar-label,html[data-theme="light"] .dashboard-version{color:var(--muted)}
+html[data-theme="light"] .fleet-table th{background:var(--panel2);color:var(--muted)}
 html[data-theme="light"] .viewer-safety-banner{background:#fff0ce;color:#573b00;border-color:#b58b34}
 [data-plan-disabled]{opacity:.55;cursor:not-allowed}
 :focus-visible{outline:3px solid var(--accent,#a99aff);outline-offset:3px}
