@@ -5,7 +5,7 @@ import worker from '../dist/server/index.js';
 // Verify the additive migration preserves existing agents and grants one platform operator.
 const legacy=new DatabaseSync(':memory:');
 const migrations=(await readdir(new URL('../drizzle/',import.meta.url))).filter(name=>name.endsWith('.sql')).sort();
-for(const name of migrations.filter(name=>name!=='0017_saas_beta.sql'))legacy.exec((await readFile(new URL('../drizzle/'+name,import.meta.url),'utf8')).replaceAll('--> statement-breakpoint',''));
+for(const name of migrations.filter(name=>name<'0017_saas_beta.sql'))legacy.exec((await readFile(new URL('../drizzle/'+name,import.meta.url),'utf8')).replaceAll('--> statement-breakpoint',''));
 legacy.prepare("INSERT INTO technicians(id,user_id,email,name,role,status,created_at) VALUES('old-owner','old-user','old@example.test','Old owner','administrator','active',1),('old-admin','old-user-two','old-two@example.test','Old admin','administrator','active',2)").run();
 legacy.prepare("INSERT INTO devices(id,owner_user_id,name,secret_hash,status,created_at) VALUES('old-device','old-user','Existing PC','existing-secret-hash','online',1)").run();
 legacy.exec((await readFile(new URL('../drizzle/0017_saas_beta.sql',import.meta.url),'utf8')).replaceAll('--> statement-breakpoint',''));
@@ -115,7 +115,8 @@ await ok('/api/admin/saas/subscriptions/'+a.workspaceId,{cookie:owner,method:'PA
 assert.equal((await request('/api/admin/saas/subscriptions/'+a.workspaceId,{cookie:owner,method:'PATCH',body:{...change,workspaceStatus:'suspended'}})).status,409,'Stale billing edit accepted');
 assert.equal(sqlite.prepare('SELECT status FROM workspaces WHERE id=?').get(a.workspaceId).status,'active','Stale billing edit changed workspace');
 assert.equal((await ok('/api/admin/subscription',{cookie:a.cookie})).subscription.active,true);
-assert.ok((await ok('/api/admin/subscription',{cookie:a.cookie})).events.some(event=>event.detail.reason===change.reason));
+assert.ok(!(await ok('/api/admin/subscription',{cookie:a.cookie})).events.some(event=>event.detail.reason));
+assert.ok((await ok('/api/admin/subscription',{cookie:a.cookie})).events.some(event=>event.detail.status==='active'));
 assert.equal((await request('/api/admin/saas/subscriptions/global',{cookie:owner,method:'PATCH',body:change})).status,409);
 assert.equal((await request('/api/admin/saas/workspaces/'+a.workspaceId+'/setup-link',{cookie:owner,method:'POST',body:{}})).status,409,'Onboarding link reset an existing password');
 // A renewed onboarding link invalidates the old one and cannot reset configured accounts.
@@ -134,4 +135,4 @@ const winner=competing[0].status===200?'active':'suspended';assert.equal(sqlite.
 console.log('SaaS beta integration passed: atomic limits, company isolation across devices/security/groups/reports/recordings/automation, scoped policies, trials/expiry, safe releases, agent health, manual renewal and stale-edit protection.');
 
 // Reused by the temporary browser verification server, never by the production Worker.
-export {sqlite,env,request,owner,a,b};
+export {sqlite,env,request,owner,a,b,alphaDevice,bravoDevice};

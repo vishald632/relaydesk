@@ -1,4 +1,5 @@
 import { mkdir, writeFile } from "node:fs/promises";
+import {themeStyle} from "../worker/theme.js";
 import { adminUiDefinition } from "../worker/pages.js";
 
 // Compile the retained feature forms and session controller; no eval, injected
@@ -48,3 +49,5 @@ if (!payload.viewer || payload.sections.some((node) => !node)) throw new Error("
 await writeFile(new URL("feature-tree.ts", directory), `// Generated from the versioned dashboard forms.\nimport type { FeatureNode } from '../types';\nexport const featureTree = ${JSON.stringify(payload)} as unknown as {viewer:FeatureNode;sections:FeatureNode[];dialogs:FeatureNode[]};\n`);
 await writeFile(new URL("controller.ts", directory), `// Generated session controller. Type-checking remains in its executable regression harness.\n// @ts-nocheck\nexport function initializeController() {\n${adminUiDefinition.controller}\nreturn { request:api, refresh:loadOverview, select:selectDevice, navigate:setView, openViewer:openViewerWindow, notify:toast, repair:diagnoseRepair, restore:function(id){var d=state.disabledDevices.find(function(item){return item.id===id});if(d)return restoreDisabledDevice(d)}, disable:revoke, wake:wakeSelectedDevice, enroll:openEnroll, createSession:createSession, clearSelection:function(){if(!popupMode){state.selected=null;renderSelected();publishDashboard()}}, role:function(){return state.security&&state.security.current&&state.security.current.role||'viewer'} };\n}\n`);
 await writeFile(new URL("feature-styles.css", directory), adminUiDefinition.styles);
+
+await writeFile(new URL("theme.css",directory),themeStyle);

@@ -7,6 +7,8 @@ import { forbiddenPage, installPage, joinPage, notFoundPage, signInPage } from "
 import { agentReadme, agentScript, configExample, installScript, realtimeMain, realtimePackage, realtimePreload, realtimeRenderer } from "./agent-assets.js";
 import { adminUiAssets } from "./admin-ui-assets.js";
 import { describeSfuFailure } from "./sfu-errors.js";
+import {themeScript} from "./theme.js";
+import {commandFeature,planFeatures} from "./plan-features.js";
 import { saasService } from "./saas.js";
 export { DeviceSignalHub } from "./signal-hub.js";
 
@@ -388,6 +390,7 @@ async function authenticateAdministrator(request, env) {
 
 function saas(env, request = null, user = null) {
   return saasService(env, { HttpError, json, parseBody, cleanText, randomToken, hashToken,
+    reconcile: workspaceId => reconcileWorkspaceAccess(env,workspaceId),
     audit: (action, detail) => request && user ? securityEvent(env, user, request, action, detail) : Promise.resolve() });
 }
 async function requireAdmin(request, env) {
@@ -398,6 +401,19 @@ async function requireAdmin(request, env) {
   user.platformAdmin = Boolean(tech.platform_admin) && !user.nativeLaunchId;
   env._workspaceId = user.workspaceId;
   return user;
+}
+async function reconcileWorkspaceAccess(env, workspaceId) {
+  const license = await saas(env).license(workspaceId), active=saas(env).entitled(license), features=planFeatures(license.features_json);
+  const devices=await dbAll(env,"SELECT id,name FROM devices WHERE workspace_id=? AND revoked_at IS NULL",workspaceId);
+  for(const device of devices) {
+    const pending=await dbAll(env,"SELECT id,type,payload_json FROM commands WHERE device_id=? AND status IN ('pending','delivered')",device.id);
+    for(const command of pending){const feature=commandFeature(command.type,safeParse(command.payload_json,{}));if(feature && (!active||!features[feature]))await dbRun(env,"UPDATE commands SET status='expired',completed_at=? WHERE id=?",Date.now(),command.id);}
+    if(!active || !features.remoteView || !features.nativeViewer)await dbRun(env,"UPDATE native_launch_sessions SET revoked_at=? WHERE device_id=? AND revoked_at IS NULL",Date.now(),device.id);
+    if(!active || !features.remoteView){const stream=await ensureRealtimeRow(env,device.id);await deactivateRealtime(env,device.id,stream.generation,null);}
+    if(!active || !features.remoteView || !features.remoteControl)await dbRun(env,"DELETE FROM device_control_leases WHERE device_id=?",device.id);
+    const types=[];if(!active||!features.remoteView||!features.remoteControl||!features.screenBlank)types.push('privacy-screen');if(!active||!features.remoteView||!features.remoteControl||!features.localInputBlock)types.push('local-input');
+    if(types.length)await queueSafetyRelease(env,{deviceId:device.id,deviceName:device.name,actorId:'system',actorType:'system',reason:'subscription_features_changed',types});
+  }
 }
 function requirePlatform(user) {
   if (!user.platformAdmin || user.role !== "administrator" || user.nativeLaunchId) throw new HttpError(403, "This action requires the RelayDesk platform administrator.");
@@ -525,6 +541,8 @@ async function authorizeServiceCommand(request, env, agentId) {
   if (!["system-restart", "system-shutdown", "agent-uninstall", "secure-attention", "rotate-secret"].includes(command.type) && !(command.type === "operation-run" && ["flush-dns", "repair-relaydesk"].includes(payload.operationType))) throw new HttpError(403, "This command cannot run in the privileged service.");
   const actor = await dbFirst(env, "SELECT * FROM technicians WHERE user_id = ?", command.actor_user_id);
   if (!actor || actor.status !== "active") throw new HttpError(403, "The requesting technician is no longer active.");
+  const feature=commandFeature(command.type,payload);
+  if(feature)await saas(env).requireFeature(actor.workspace_id,feature);
   const principal = { id: actor.user_id, technicianId: actor.id, role: actor.role };
   await ownedDevice(env, principal, agentId, false, "control");
   if (["agent-uninstall", "rotate-secret", "operation-run"].includes(command.type)) requireRole(principal, ["administrator"]);
@@ -989,6 +1007,7 @@ exit 0
 }
 
 async function createInstallInvite(request, env, user) {
+  await saas(env).requireFeature(user.workspaceId,"enrollment");
   await saas(env).requireAccess(user.workspaceId);
   const body = await parseBody(request);
   const deviceName = cleanText(body.name || "Customer PC", 80) || "Customer PC";
@@ -1038,7 +1057,7 @@ async function provisionInstallInvite(request, env, enrollment) {
   const now = Date.now();
   const invite = await dbFirst(env, "SELECT * FROM install_invites WHERE code_hash = ? AND status = 'open' AND expires_at > ?", await hashToken(code), now);
   if (!invite) throw new HttpError(404, "This installation code is invalid, expired, or already used.");
-  await saas(env).requireAccess(invite.workspace_id);
+  await saas(env).requireFeature(invite.workspace_id,"enrollment");
   const claim = await dbRun(env, "UPDATE install_invites SET status = 'redeeming' WHERE id = ? AND status = 'open' AND expires_at > ?", invite.id, now);
   if (!claim.success || Number(claim.meta?.changes || 0) !== 1) throw new HttpError(409, "This installation code was already used. Ask the administrator for a new code.");
 
@@ -1114,11 +1133,12 @@ async function nativeInstallerRequest(request, env) {
   if (!/^[A-Z0-9]{8}$/.test(code)) throw new HttpError(400, "Enter the complete eight-character installation code.");
   const release = await activeInstaller(env);
   if (!release) throw new HttpError(503, "The administrator has not uploaded the Windows installer yet. Your code has not been used.");
-  const invite = await dbFirst(env, "SELECT id FROM install_invites WHERE code_hash = ? AND status = 'open' AND expires_at > ?", await hashToken(code), Date.now());
+  const invite = await dbFirst(env, "SELECT id,workspace_id,device_name,expires_at FROM install_invites WHERE code_hash = ? AND status = 'open' AND expires_at > ?", await hashToken(code), Date.now());
   if (!invite) throw new HttpError(404, "This installation code is invalid, expired, or already used.");
+  await saas(env).requireFeature(invite.workspace_id,"enrollment");
   const bootstrap = await activeInstaller(env, "bootstrap");
   const chosen = url.searchParams.get("full") === "1" ? release : bootstrap && bootstrap.fullSha256 === release.sha256 ? bootstrap : release;
-  if (request.method === "POST") return json({ version: release.version, signingProfile: release.signingProfile, size: chosen.size, bootstrap: chosen.kind === "bootstrap", downloadUrl: "/api/install/native/download?code=" + code });
+  if (request.method === "POST") return json({ companyName:(await saas(env).license(invite.workspace_id)).workspace_name,deviceName:invite.device_name,expiresAt:invite.expires_at,version: release.version, signingProfile: release.signingProfile, size: chosen.size, bootstrap: chosen.kind === "bootstrap", downloadUrl: "/api/install/native/download?code=" + code });
   return installerDownload(env, chosen, code, request);
 }
 
@@ -1127,13 +1147,14 @@ async function bootstrapManifest(request, env) {
   const body = await parseBody(request), code = String(body.code || "").toUpperCase();
   if (!/^[A-Z0-9]{8}$/.test(code)) throw new HttpError(400, "Enter a valid installation code.");
   const codeHash = await hashToken(code);
-  const invite = await dbFirst(env, "SELECT id FROM install_invites WHERE code_hash = ? AND status = 'open' AND expires_at > ?", codeHash, Date.now());
+  const invite = await dbFirst(env, "SELECT id,workspace_id,device_name,expires_at FROM install_invites WHERE code_hash = ? AND status = 'open' AND expires_at > ?", codeHash, Date.now());
   if (!invite) throw new HttpError(404, "Installation code expired or already used. Request a fresh code.");
+  await saas(env).requireFeature(invite.workspace_id,"enrollment");
   const release = await activeInstaller(env);
   if (!release) throw new HttpError(503, "Installer is not published.");
   const token = randomToken("progress", 32);
   await bucket(env).put("install-progress/" + codeHash, JSON.stringify({ tokenHash: await hashToken(token), expiresAt: Date.now() + 3600000, stage: "downloading", updatedAt: Date.now() }));
-  return json({ sha256: release.sha256, size: release.size, progressToken: token, downloadUrl: "/api/install/native/download?full=1&code=" + code });
+  return json({ deviceName:invite.device_name,companyName:(await saas(env).license(invite.workspace_id)).workspace_name,expiresAt:invite.expires_at,sha256: release.sha256, size: release.size, progressToken: token, downloadUrl: "/api/install/native/download?full=1&code=" + code });
 }
 async function installationProgress(request, env, user = null) {
   const body = request.method === "GET" ? { code: new URL(request.url).searchParams.get("code") } : await parseBody(request);
@@ -1309,6 +1330,7 @@ async function agentUpdateState(request, env, agentId) {
 }
 
 async function createEnrollment(request, env, user) {
+  await saas(env).requireFeature(user.workspaceId,"enrollment");
   await saas(env).requireAccess(user.workspaceId);
   const body = await parseBody(request);
   const name = cleanText(body.name || "Windows device", 80);
@@ -1342,10 +1364,11 @@ async function createEnrollment(request, env, user) {
 async function viewerBootstrap(env, user, deviceId) {
   const device = await ownedDevice(env, user, deviceId);
   const realtime = await ensureRealtimeRow(env, deviceId);
-  return json({ device: summarizeDevice(device, env), current: { role: user.role, userId: user.id, name: user.name || "Technician" }, readiness: { configured: realtimeConfig(env).configured, agentOnline: Date.now() - Number(realtime.agent_seen_at) < AGENT_ONLINE_MS, localPaused: Boolean(realtime.local_paused), nativeFallbackAvailable: Number(String(device.agent_version || "").split(".")[0]) >= 2 } });
+  return json({ device: summarizeDevice(device, env), current: { role: user.role, userId: user.id, name: user.name || "Technician", features:planFeatures((await saas(env).license(user.workspaceId)).features_json) }, readiness: { configured: realtimeConfig(env).configured, agentOnline: Date.now() - Number(realtime.agent_seen_at) < AGENT_ONLINE_MS, localPaused: Boolean(realtime.local_paused), nativeFallbackAvailable: Number(String(device.agent_version || "").split(".")[0]) >= 2 } });
 }
 
 async function adminOverview(env, user) {
+  const subscription = await saas(env).license(user.workspaceId);
   const deviceQuery = user.role === "administrator"
     ? dbAll(env, "SELECT * FROM devices WHERE workspace_id = ? AND revoked_at IS NULL ORDER BY name COLLATE NOCASE", user.workspaceId)
     : dbAll(env, "SELECT DISTINCT d.* FROM devices d LEFT JOIN device_permissions dp ON dp.device_id = d.id AND dp.technician_id = ? LEFT JOIN device_group_members gm ON gm.device_id = d.id LEFT JOIN group_permissions gp ON gp.group_id = gm.group_id AND gp.technician_id = ? WHERE d.workspace_id = ? AND d.revoked_at IS NULL AND (dp.can_view = 1 OR gp.can_view = 1) ORDER BY d.name COLLATE NOCASE", user.technicianId, user.technicianId, user.workspaceId);
@@ -1476,7 +1499,7 @@ async function securityOverview(request, env, user) {
     administrator ? dbAll(env, "SELECT * FROM group_permissions WHERE technician_id IN (SELECT id FROM technicians WHERE workspace_id=?)",user.workspaceId) : [],
     administrator ? dbAll(env, "SELECT * FROM security_events WHERE workspace_id=? ORDER BY created_at DESC LIMIT 100",user.workspaceId) : dbAll(env, "SELECT * FROM security_events WHERE user_id = ? ORDER BY created_at DESC LIMIT 100", user.id),
   ]);
-  return json({ current: { userId: user.id, technicianId: user.technicianId, email: user.email, name: user.name, role: user.role, workspaceId: user.workspaceId, platformAdmin: Boolean(user.platformAdmin), twoFactorEnabled: user.totpEnabled, sessionId: user.securitySessionId, reauthUntil: user.reauthUntil }, settings: administrator ? { sessionTimeoutMinutes: Number(settings.session_timeout_minutes), privilegedReauthentication: "disabled", ipAllowlist: settings.ip_allowlist, currentIp: requestIp(request) } : null, technicians: technicians.map((row) => ({ ...row, totpEnabled: Boolean(row.totp_enabled) })), sessions: sessions.map((row) => ({ ...row, current: row.id === user.securitySessionId })), groups: groups.map((group) => ({ ...group, deviceIds: groupMembers.filter((row) => row.group_id === group.id).map((row) => row.device_id) })), devicePermissions, groupPermissions, events: events.map((row) => ({ id: row.id, userId: row.user_id, email: row.email, type: row.event_type, detail: safeParse(row.detail_json, {}), createdAt: Number(row.created_at) })) });
+  return json({ current: { userId: user.id, technicianId: user.technicianId, email: user.email, name: user.name, role: user.role, workspaceId: user.workspaceId, platformAdmin: Boolean(user.platformAdmin), features:planFeatures((await saas(env).license(user.workspaceId)).features_json), subscriptionActive:saas(env).entitled(await saas(env).license(user.workspaceId)), twoFactorEnabled: user.totpEnabled, sessionId: user.securitySessionId, reauthUntil: user.reauthUntil }, settings: administrator ? { sessionTimeoutMinutes: Number(settings.session_timeout_minutes), privilegedReauthentication: "disabled", ipAllowlist: settings.ip_allowlist, currentIp: requestIp(request) } : null, technicians: technicians.map((row) => ({ ...row, totpEnabled: Boolean(row.totp_enabled) })), sessions: sessions.map((row) => ({ ...row, current: row.id === user.securitySessionId })), groups: groups.map((group) => ({ ...group, deviceIds: groupMembers.filter((row) => row.group_id === group.id).map((row) => row.device_id) })), devicePermissions, groupPermissions, events: events.map((row) => ({ id: row.id, userId: row.user_id, email: row.email, type: row.event_type, detail: safeParse(row.detail_json, {}), createdAt: Number(row.created_at) })) });
 }
 
 async function setupTotp(env, user) {
@@ -1601,9 +1624,12 @@ async function ownedDevice(env, user, deviceId, includeRevoked = false, capabili
 }
 
 async function createNativeLaunch(request, env, user, deviceId) {
+  await saas(env).requireFeature(user.workspaceId,"nativeViewer");
   if (user.nativeLaunchId) throw new HttpError(403, "Launch native viewers from the signed-in dashboard.");
   const body = await parseBody(request);
   const viewOnly = body.viewOnly === true || user.role === "viewer";
+  await saas(env).requireFeature(user.workspaceId,"remoteView");
+  if(!viewOnly)await saas(env).requireFeature(user.workspaceId,"remoteControl");
   await ownedDevice(env, user, deviceId, false, viewOnly ? "view" : "control");
   const ticket = randomToken("launch", 32);
   const now = Date.now();
@@ -1731,10 +1757,12 @@ async function controlLease(request, env, user, deviceId, action) {
   await ownedDevice(env,user,deviceId);
   if (action === "state") return json(controlLeaseJson(await currentControlLease(env, deviceId), user));
   if (action === "acquire") {
+    await saas(env).requireFeature(user.workspaceId,"remoteControl");
     const body = await request.json().catch(() => ({}));
     return json(await acquireControlLease(env, user, deviceId, Boolean(body.force)));
   }
   if (action === "keepalive") {
+    await saas(env).requireFeature(user.workspaceId,"remoteControl");
     await saas(env).requireAccess(user.workspaceId);
     const changed = await dbRun(env, "UPDATE device_control_leases SET last_seen_at = ?, expires_at = ? WHERE device_id = ? AND session_id = ? AND expires_at > ?", Date.now(), Date.now() + CONTROL_LEASE_MS, deviceId, user.securitySessionId, Date.now());
     if (!changed.meta?.changes) throw new HttpError(409, "Control belongs to another technician. Request or take control before sending input.");
@@ -1788,6 +1816,7 @@ async function requireRealtimeViewer(env, user, deviceId, viewerId) {
 }
 
 async function startRealtime(request, env, user, deviceId, ctx) {
+  await saas(env).requireFeature(user.workspaceId,"remoteView");
   await saas(env).requireAccess(user.workspaceId);
   const device = await ownedDevice(env, user, deviceId);
   if (!realtimeConfig(env).configured) throw new HttpError(503, "Cloudflare Realtime credentials must be configured before 60 FPS mode can start.");
@@ -1955,6 +1984,7 @@ async function adminRealtimeState(env, user, deviceId, startupOnly = false) {
 }
 
 async function subscribeRealtime(request, env, user, deviceId, ctx) {
+  await saas(env).requireFeature(user.workspaceId,"remoteView");
   await saas(env).requireAccess(user.workspaceId);
   await ownedDevice(env, user, deviceId);
   const body = await parseBody(request);
@@ -2026,6 +2056,7 @@ async function answerRealtime(request, env, user, deviceId) {
 }
 
 async function keepRealtimeAlive(request, env, user, deviceId) {
+  await saas(env).requireFeature(user.workspaceId,"remoteView");
   await saas(env).requireAccess(user.workspaceId);
   await ownedDevice(env, user, deviceId);
   const body = await parseBody(request);
@@ -2287,6 +2318,9 @@ async function queueCommand(request, env, user, deviceId) {
   const payload = validateCommand(type, body.payload);
   const viewingOnly = ["screenshot-request", "stream-config"].includes(type);
   const device = await ownedDevice(env, user, deviceId, false, viewingOnly ? "view" : "control");
+  const planFeature=commandFeature(type,payload);
+  if(planFeature)await saas(env).requireFeature(user.workspaceId,planFeature);
+  if(!viewingOnly && planFeature && ["input","privacy-screen","local-input","clipboard-set","secure-attention"].includes(type))await saas(env).requireFeature(user.workspaceId,"remoteControl");
   if (type === "clipboard-set" && deviceAccessPolicy(device).clipboardMode === "disabled") throw new HttpError(403, "Clipboard is disabled by device policy.");
   const safetyRelease = (type === "privacy-screen" || type === "local-input") && payload.enabled === false;
   if (!safetyRelease && !(type === "stream-config" && payload.active === false)) await saas(env).requireAccess(user.workspaceId);
@@ -2373,6 +2407,7 @@ const APPROVED_OPERATIONS = {
 };
 
 async function deviceOperations(request, env, user, deviceId) {
+  if(request.method!=="GET")await saas(env).requireFeature(user.workspaceId,"operations");
   const device = await ownedDevice(env, user, deviceId, false, request.method === "GET" ? "view" : "control");
   if (request.method === "GET") {
     await dbRun(env, "UPDATE operation_jobs SET status = 'expired', completed_at = ? WHERE device_id = ? AND status IN ('pending','running') AND expires_at < ?", Date.now(), deviceId, Date.now());
@@ -2401,6 +2436,7 @@ async function deviceOperations(request, env, user, deviceId) {
 }
 
 async function fleetAutomations(request, env, user) {
+  if(request.method!=="GET")await saas(env).requireFeature(user.workspaceId,"automation");
   requireRole(user, ["administrator"]);
   if (request.method === "GET") {
     await dbRun(env, "UPDATE automation_job_results SET status = COALESCE((SELECT status FROM operation_jobs WHERE operation_jobs.id = automation_job_results.operation_job_id), status), result_json = COALESCE((SELECT result_json FROM operation_jobs WHERE operation_jobs.id = automation_job_results.operation_job_id), result_json), updated_at = ? WHERE operation_job_id IS NOT NULL", Date.now());
@@ -2467,6 +2503,7 @@ async function wakeHistory(env, user, deviceId) {
 }
 
 async function wakeDevice(env, user, deviceId) {
+  await saas(env).requireFeature(user.workspaceId,"wakeOnLan");
   await saas(env).requireAccess(user.workspaceId);
   requireRole(requireReauth(user), ["administrator", "technician"]);
   const target = await ownedDevice(env, user, deviceId, false, "control");
@@ -2517,6 +2554,7 @@ async function cleanupExpiredRecordings(env) {
 }
 
 async function recordings(request, env, user) {
+  if(request.method!=="GET")await saas(env).requireFeature(user.workspaceId,"recording");
   await cleanupExpiredRecordings(env);
   if (request.method === "GET") {
     const conditions = ["d.revoked_at IS NULL", "d.workspace_id = ?"], values = [user.workspaceId];
@@ -2561,6 +2599,7 @@ async function recordingUploadState(request, env, user, recordingId) {
 }
 
 async function recordingContent(request, env, user, recordingId) {
+  await saas(env).requireFeature(user.workspaceId,request.method==="GET" ? "recordingDownload" : "recording");
   const row = await dbFirst(env, "SELECT * FROM session_recordings WHERE id = ?", recordingId);
   if (!row) throw new HttpError(404, "Recording not found.");
   await ownedDevice(env, user, row.device_id, false, "view");
@@ -2703,6 +2742,7 @@ async function queueFileTransferCommand(env, user, deviceId, type, payload) {
 }
 
 async function uploadFileToDevice(request, env, user, deviceId) {
+  await saas(env).requireFeature(user.workspaceId,"fileTransfer");
   await saas(env).requireAccess(user.workspaceId);
   requireReauth(user);
   const device = await ownedDevice(env, user, deviceId, false, "control");
@@ -2725,6 +2765,7 @@ async function uploadFileToDevice(request, env, user, deviceId) {
 }
 
 async function requestFileFromDevice(request, env, user, deviceId) {
+  await saas(env).requireFeature(user.workspaceId,"fileTransfer");
   await saas(env).requireAccess(user.workspaceId);
   requireReauth(user);
   const device = await ownedDevice(env, user, deviceId, false, "control");
@@ -2749,6 +2790,7 @@ async function listDeviceTransfers(env, user, deviceId) {
 }
 
 async function downloadTransferredFile(env, user, transferId) {
+  await saas(env).requireFeature(user.workspaceId,"fileTransfer");
   requireReauth(user);
   const transfer = await dbFirst(env, "SELECT * FROM file_transfers WHERE id = ? AND direction = 'from_device' AND status = 'ready' AND expires_at > ?", transferId, Date.now());
   if (!transfer) throw new HttpError(404, "This transferred file is unavailable or expired.");
@@ -2782,6 +2824,7 @@ async function agentFileUpload(request, env, agentId) {
 }
 
 async function refreshPreview(request, env, user, deviceId) {
+  await saas(env).requireFeature(user.workspaceId,"remoteView");
   await saas(env).requireAccess(user.workspaceId);
   const device = await ownedDevice(env, user, deviceId);
   const row = await ensureRealtimeRow(env, deviceId);
@@ -2797,6 +2840,7 @@ async function refreshPreview(request, env, user, deviceId) {
 }
 
 async function getFrame(request, env, user, deviceId) {
+  await saas(env).requireFeature(user.workspaceId,"remoteView");
   await ownedDevice(env, user, deviceId);
   const object = await bucket(env).get(`devices/${deviceId}/latest.jpg`);
   if (!object) throw new HttpError(404, "No screen frame is available yet.");
@@ -3061,12 +3105,16 @@ async function agentCommands(request, env, agentId) {
     now - 5 * 60_000,
   );
   await dbRun(env, "UPDATE commands SET status = 'expired', completed_at = ? WHERE device_id = ? AND type = 'agent-uninstall' AND status IN ('pending','delivered') AND created_at < ?", now, agentId, now - 7 * 86400000);
-  const rows = await dbAll(
+  let rows = await dbAll(
     env,
     "SELECT id, type, payload_json, created_at, attempts FROM commands WHERE device_id = ? AND attempts < 5 AND (status = 'pending' OR (status = 'delivered' AND delivered_at < ?)) ORDER BY created_at LIMIT 10",
     agentId,
     retryBefore,
   );
+  const license=await saas(env).license(env._workspaceId), active=saas(env).entitled(license), features=planFeatures(license.features_json);
+  const allowed=[];
+  for(const row of rows){const payload=safeParse(row.payload_json,{}),feature=commandFeature(row.type,payload);if(feature && (!active||!features[feature] || (["input","privacy-screen","local-input","clipboard-set","secure-attention"].includes(row.type)&&!features.remoteControl))){await dbRun(env,"UPDATE commands SET status='expired',completed_at=? WHERE id=?",now,row.id);}else allowed.push(row);}
+  rows=allowed;
   for (const row of rows) if (row.type === "operation-run") {
     const id = safeParse(row.payload_json, {}).operationId;
     if (id) await dbRun(env, "UPDATE operation_jobs SET status = 'running', started_at = COALESCE(started_at, ?) WHERE id = ? AND device_id = ? AND status = 'pending'", now, id, agentId);
@@ -3624,6 +3672,8 @@ async function router(request, env, ctx) {
   const companySetupRoute = pathname.match(/^\/api\/admin\/saas\/workspaces\/([^/]+)\/setup-link$/);
   if(companySetupRoute && request.method === "POST") { const user=await requireAdmin(request,env); return saas(env,request,user).setupLink(request,user,decodeURIComponent(companySetupRoute[1])); }
 
+  if (pathname === "/theme.js" && request.method === "GET") return new Response(themeScript,{headers:securityHeaders({"content-type":"text/javascript; charset=utf-8"})});
+  if (pathname === "/api/admin/release-readiness" && request.method === "GET") {const user=await requireAdmin(request,env);requirePlatform(user);const release=await activeInstaller(env),bootstrap=await activeInstaller(env,"bootstrap");return json({expectedAgentVersion:CURRENT_NATIVE_AGENT_VERSION,publishedVersion:release?.version||null,productionSigned:release?.signingProfile==='production',bootstrapReady:!!(release&&bootstrap?.fullSha256===release.sha256),realtimeConfigured:realtimeConfig(env).configured,durableSignaling:!!env.SIGNAL_HUB,onlinePayments:false,billingMode:'manual',retentionSchedule:'hourly'});}
   if (pathname === "/api/admin/overview" && request.method === "GET") return adminOverview(env, await requireAdmin(request, env));
   if (pathname === "/api/admin/connection-events" && request.method === "GET") return connectionEvents(env, await requireAdmin(request, env), url);
   const connectionEventRoute = pathname.match(/^\/api\/admin\/devices\/([^/]+)\/connection-events$/);
@@ -3759,6 +3809,9 @@ async function router(request, env, ctx) {
 }
 
 export default {
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil((async()=>{await cleanupExpiredRecordings(env);await cleanupExpiredTransfers(env);await dbRun(env,"DELETE FROM password_tokens WHERE expires_at < ?",Date.now()-86400000);await dbRun(env,"DELETE FROM security_events WHERE event_type='password.attempt' AND created_at < ?",Date.now()-86400000);const expired=await dbAll(env,"SELECT workspace_id FROM workspace_subscriptions WHERE expires_at<=? OR status NOT IN ('active','trialing')",Date.now());for(const row of expired)await reconcileWorkspaceAccess(env,row.workspace_id);})());
+  },
   async fetch(request, env, ctx) {
     const timed = /\/(realtime\/(start|state|subscribe|answer)|viewer-bootstrap)$/.test(new URL(request.url).pathname);
     const localEnv = Object.assign(Object.create(env || null), { _timings: timed ? {} : null });

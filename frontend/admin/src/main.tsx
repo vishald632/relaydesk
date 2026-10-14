@@ -9,3 +9,5 @@ document.body.classList.add("react-dashboard");
 createRoot(document.getElementById("root")!).render(<App popup={popup}/>);
 
 import "./viewer-workspace.css";
+
+import "./generated/theme.css";
