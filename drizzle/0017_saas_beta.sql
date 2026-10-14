@@ -1,3 +1,5 @@
+-- D1 remote parsing requires parentheses around CASE expressions in trigger bodies.
+-- Keep uppercase BEGIN and LF line endings. See cloudflare/workers-sdk issue #4727.
 -- Existing resources stay in the original workspace. Tenant administrators do
 -- not receive platform privileges; only the earliest existing administrator does.
 CREATE TABLE workspaces (
@@ -69,50 +71,50 @@ UPDATE technicians SET platform_admin = 1 WHERE id = (SELECT id FROM technicians
 --> statement-breakpoint
 CREATE TRIGGER saas_devices_insert BEFORE INSERT ON devices WHEN NEW.revoked_at IS NULL
 BEGIN
- SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM workspaces WHERE id=NEW.workspace_id) THEN RAISE(ABORT,'SAAS_WORKSPACE_NOT_FOUND') END;
- SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM workspace_subscriptions s JOIN workspaces w ON w.id=s.workspace_id WHERE s.workspace_id=NEW.workspace_id AND w.status='active' AND s.status IN ('active','trialing') AND s.expires_at>unixepoch()*1000) THEN RAISE(ABORT,'SAAS_SUBSCRIPTION_INACTIVE') END;
- SELECT CASE WHEN (SELECT COUNT(*) FROM devices WHERE workspace_id=NEW.workspace_id AND revoked_at IS NULL) >= (SELECT p.device_limit FROM workspace_subscriptions s JOIN subscription_plans p ON p.id=s.plan_id WHERE s.workspace_id=NEW.workspace_id) THEN RAISE(ABORT,'SAAS_DEVICE_LIMIT') END;
+ SELECT (CASE WHEN NOT EXISTS (SELECT 1 FROM workspaces WHERE id=NEW.workspace_id) THEN RAISE(ABORT,'SAAS_WORKSPACE_NOT_FOUND') END);
+ SELECT (CASE WHEN NOT EXISTS (SELECT 1 FROM workspace_subscriptions s JOIN workspaces w ON w.id=s.workspace_id WHERE s.workspace_id=NEW.workspace_id AND w.status='active' AND s.status IN ('active','trialing') AND s.expires_at>unixepoch()*1000) THEN RAISE(ABORT,'SAAS_SUBSCRIPTION_INACTIVE') END);
+ SELECT (CASE WHEN (SELECT COUNT(*) FROM devices WHERE workspace_id=NEW.workspace_id AND revoked_at IS NULL) >= (SELECT p.device_limit FROM workspace_subscriptions s JOIN subscription_plans p ON p.id=s.plan_id WHERE s.workspace_id=NEW.workspace_id) THEN RAISE(ABORT,'SAAS_DEVICE_LIMIT') END);
 END;
 --> statement-breakpoint
 CREATE TRIGGER saas_devices_update BEFORE UPDATE ON devices WHEN OLD.revoked_at IS NOT NULL AND NEW.revoked_at IS NULL
 BEGIN
- SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM workspaces WHERE id=NEW.workspace_id) THEN RAISE(ABORT,'SAAS_WORKSPACE_NOT_FOUND') END;
- SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM workspace_subscriptions s JOIN workspaces w ON w.id=s.workspace_id WHERE s.workspace_id=NEW.workspace_id AND w.status='active' AND s.status IN ('active','trialing') AND s.expires_at>unixepoch()*1000) THEN RAISE(ABORT,'SAAS_SUBSCRIPTION_INACTIVE') END;
- SELECT CASE WHEN (SELECT COUNT(*) FROM devices WHERE workspace_id=NEW.workspace_id AND revoked_at IS NULL) >= (SELECT p.device_limit FROM workspace_subscriptions s JOIN subscription_plans p ON p.id=s.plan_id WHERE s.workspace_id=NEW.workspace_id) THEN RAISE(ABORT,'SAAS_DEVICE_LIMIT') END;
+ SELECT (CASE WHEN NOT EXISTS (SELECT 1 FROM workspaces WHERE id=NEW.workspace_id) THEN RAISE(ABORT,'SAAS_WORKSPACE_NOT_FOUND') END);
+ SELECT (CASE WHEN NOT EXISTS (SELECT 1 FROM workspace_subscriptions s JOIN workspaces w ON w.id=s.workspace_id WHERE s.workspace_id=NEW.workspace_id AND w.status='active' AND s.status IN ('active','trialing') AND s.expires_at>unixepoch()*1000) THEN RAISE(ABORT,'SAAS_SUBSCRIPTION_INACTIVE') END);
+ SELECT (CASE WHEN (SELECT COUNT(*) FROM devices WHERE workspace_id=NEW.workspace_id AND revoked_at IS NULL) >= (SELECT p.device_limit FROM workspace_subscriptions s JOIN subscription_plans p ON p.id=s.plan_id WHERE s.workspace_id=NEW.workspace_id) THEN RAISE(ABORT,'SAAS_DEVICE_LIMIT') END);
 END;
 --> statement-breakpoint
 CREATE TRIGGER saas_devices_no_move BEFORE UPDATE OF workspace_id ON devices WHEN NEW.workspace_id != OLD.workspace_id BEGIN SELECT RAISE(ABORT,'SAAS_WORKSPACE_IMMUTABLE'); END;
 --> statement-breakpoint
 CREATE TRIGGER saas_technicians_insert BEFORE INSERT ON technicians WHEN NEW.status = 'active'
 BEGIN
- SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM workspaces WHERE id=NEW.workspace_id) THEN RAISE(ABORT,'SAAS_WORKSPACE_NOT_FOUND') END;
- SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM workspace_subscriptions s JOIN workspaces w ON w.id=s.workspace_id WHERE s.workspace_id=NEW.workspace_id AND w.status='active' AND s.status IN ('active','trialing') AND s.expires_at>unixepoch()*1000) THEN RAISE(ABORT,'SAAS_SUBSCRIPTION_INACTIVE') END;
- SELECT CASE WHEN (SELECT COUNT(*) FROM technicians WHERE workspace_id=NEW.workspace_id AND status = 'active') >= (SELECT p.technician_limit FROM workspace_subscriptions s JOIN subscription_plans p ON p.id=s.plan_id WHERE s.workspace_id=NEW.workspace_id) THEN RAISE(ABORT,'SAAS_TECHNICIAN_LIMIT') END;
+ SELECT (CASE WHEN NOT EXISTS (SELECT 1 FROM workspaces WHERE id=NEW.workspace_id) THEN RAISE(ABORT,'SAAS_WORKSPACE_NOT_FOUND') END);
+ SELECT (CASE WHEN NOT EXISTS (SELECT 1 FROM workspace_subscriptions s JOIN workspaces w ON w.id=s.workspace_id WHERE s.workspace_id=NEW.workspace_id AND w.status='active' AND s.status IN ('active','trialing') AND s.expires_at>unixepoch()*1000) THEN RAISE(ABORT,'SAAS_SUBSCRIPTION_INACTIVE') END);
+ SELECT (CASE WHEN (SELECT COUNT(*) FROM technicians WHERE workspace_id=NEW.workspace_id AND status = 'active') >= (SELECT p.technician_limit FROM workspace_subscriptions s JOIN subscription_plans p ON p.id=s.plan_id WHERE s.workspace_id=NEW.workspace_id) THEN RAISE(ABORT,'SAAS_TECHNICIAN_LIMIT') END);
 END;
 --> statement-breakpoint
 CREATE TRIGGER saas_technicians_update BEFORE UPDATE ON technicians WHEN OLD.status != 'active' AND NEW.status = 'active'
 BEGIN
- SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM workspaces WHERE id=NEW.workspace_id) THEN RAISE(ABORT,'SAAS_WORKSPACE_NOT_FOUND') END;
- SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM workspace_subscriptions s JOIN workspaces w ON w.id=s.workspace_id WHERE s.workspace_id=NEW.workspace_id AND w.status='active' AND s.status IN ('active','trialing') AND s.expires_at>unixepoch()*1000) THEN RAISE(ABORT,'SAAS_SUBSCRIPTION_INACTIVE') END;
- SELECT CASE WHEN (SELECT COUNT(*) FROM technicians WHERE workspace_id=NEW.workspace_id AND status = 'active') >= (SELECT p.technician_limit FROM workspace_subscriptions s JOIN subscription_plans p ON p.id=s.plan_id WHERE s.workspace_id=NEW.workspace_id) THEN RAISE(ABORT,'SAAS_TECHNICIAN_LIMIT') END;
+ SELECT (CASE WHEN NOT EXISTS (SELECT 1 FROM workspaces WHERE id=NEW.workspace_id) THEN RAISE(ABORT,'SAAS_WORKSPACE_NOT_FOUND') END);
+ SELECT (CASE WHEN NOT EXISTS (SELECT 1 FROM workspace_subscriptions s JOIN workspaces w ON w.id=s.workspace_id WHERE s.workspace_id=NEW.workspace_id AND w.status='active' AND s.status IN ('active','trialing') AND s.expires_at>unixepoch()*1000) THEN RAISE(ABORT,'SAAS_SUBSCRIPTION_INACTIVE') END);
+ SELECT (CASE WHEN (SELECT COUNT(*) FROM technicians WHERE workspace_id=NEW.workspace_id AND status = 'active') >= (SELECT p.technician_limit FROM workspace_subscriptions s JOIN subscription_plans p ON p.id=s.plan_id WHERE s.workspace_id=NEW.workspace_id) THEN RAISE(ABORT,'SAAS_TECHNICIAN_LIMIT') END);
 END;
 --> statement-breakpoint
 CREATE TRIGGER saas_technicians_no_move BEFORE UPDATE OF workspace_id ON technicians WHEN NEW.workspace_id != OLD.workspace_id BEGIN SELECT RAISE(ABORT,'SAAS_WORKSPACE_IMMUTABLE'); END;
 --> statement-breakpoint
 CREATE TRIGGER saas_subscription_downgrade BEFORE UPDATE OF plan_id ON workspace_subscriptions
 BEGIN
- SELECT CASE WHEN (SELECT COUNT(*) FROM devices WHERE workspace_id=NEW.workspace_id AND revoked_at IS NULL)>(SELECT device_limit FROM subscription_plans WHERE id=NEW.plan_id) OR (SELECT COUNT(*) FROM technicians WHERE workspace_id=NEW.workspace_id AND status='active')>(SELECT technician_limit FROM subscription_plans WHERE id=NEW.plan_id) THEN RAISE(ABORT,'SAAS_PLAN_BELOW_USAGE') END;
+ SELECT (CASE WHEN (SELECT COUNT(*) FROM devices WHERE workspace_id=NEW.workspace_id AND revoked_at IS NULL)>(SELECT device_limit FROM subscription_plans WHERE id=NEW.plan_id) OR (SELECT COUNT(*) FROM technicians WHERE workspace_id=NEW.workspace_id AND status='active')>(SELECT technician_limit FROM subscription_plans WHERE id=NEW.plan_id) THEN RAISE(ABORT,'SAAS_PLAN_BELOW_USAGE') END);
 END;
 --> statement-breakpoint
 CREATE TRIGGER saas_plan_limits BEFORE UPDATE OF device_limit,technician_limit ON subscription_plans
 BEGIN
- SELECT CASE WHEN EXISTS(SELECT 1 FROM workspace_subscriptions s WHERE s.plan_id=NEW.id AND ((SELECT COUNT(*) FROM devices WHERE workspace_id=s.workspace_id AND revoked_at IS NULL)>NEW.device_limit OR (SELECT COUNT(*) FROM technicians WHERE workspace_id=s.workspace_id AND status='active')>NEW.technician_limit)) THEN RAISE(ABORT,'SAAS_PLAN_BELOW_USAGE') END;
+ SELECT (CASE WHEN EXISTS(SELECT 1 FROM workspace_subscriptions s WHERE s.plan_id=NEW.id AND ((SELECT COUNT(*) FROM devices WHERE workspace_id=s.workspace_id AND revoked_at IS NULL)>NEW.device_limit OR (SELECT COUNT(*) FROM technicians WHERE workspace_id=s.workspace_id AND status='active')>NEW.technician_limit)) THEN RAISE(ABORT,'SAAS_PLAN_BELOW_USAGE') END);
 END;
 --> statement-breakpoint
 CREATE TRIGGER saas_last_administrator BEFORE UPDATE OF role,status ON technicians
 WHEN OLD.role='administrator' AND OLD.status='active' AND (NEW.role!='administrator' OR NEW.status!='active')
 BEGIN
- SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM technicians WHERE workspace_id=OLD.workspace_id AND id!=OLD.id AND role='administrator' AND status='active') THEN RAISE(ABORT,'SAAS_LAST_ADMIN') END;
+ SELECT (CASE WHEN NOT EXISTS(SELECT 1 FROM technicians WHERE workspace_id=OLD.workspace_id AND id!=OLD.id AND role='administrator' AND status='active') THEN RAISE(ABORT,'SAAS_LAST_ADMIN') END);
 END;
 --> statement-breakpoint
 PRAGMA optimize;
