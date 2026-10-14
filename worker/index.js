@@ -1,3 +1,4 @@
+import {liveInputAuthority} from "./live-input.js";
 import { hashPassword, verifyPassword, validPassword } from "./password-hash.js";
 import { bootstrapPage } from "./bootstrap-page.js";
 import { passwordPage } from "./auth-pages.js";
@@ -18,7 +19,7 @@ const MAX_JSON_BYTES = 64 * 1024;
 const MAX_FRAME_BYTES = 4 * 1024 * 1024;
 const AGENT_ONLINE_MS = 30_000;
 const CURRENT_AGENT_VERSION = "1.9.0";
-const CURRENT_NATIVE_AGENT_VERSION = "2.6.11";
+const CURRENT_NATIVE_AGENT_VERSION = "2.6.12";
 const SESSION_TTL_MS = 30 * 60 * 1000;
 const INSTALL_INVITE_TTL_MS = 20 * 60 * 1000;
 const FILE_TRANSFER_TTL_MS = 24 * 60 * 60 * 1000;
@@ -266,6 +267,12 @@ async function openLiveSignal(request, env, deviceId, role) {
   return stub.fetch(new Request("https://signal.internal/connect", { headers: { upgrade: "websocket", "x-relaydesk-role": role } }));
 }
 
+async function openLiveInput(request,env,identity) {
+  if(request.headers.get('upgrade')?.toLowerCase()!=='websocket')throw new HttpError(400,'WebSocket upgrade required.');
+  const origin=request.headers.get('origin');if(origin&&origin!==new URL(request.url).origin)throw new HttpError(403,'Cross-origin input denied.');
+  if(!env.SIGNAL_HUB?.idFromName)throw new HttpError(503,'Live input unavailable.');
+  return env.SIGNAL_HUB.get(env.SIGNAL_HUB.idFromName(identity.deviceId)).fetch(new Request('https://signal.internal/input/connect',{headers:{upgrade:'websocket','x-relaydesk-input-identity':JSON.stringify(identity)}}));
+}
 function parseCsv(value) {
   return String(value || "")
     .split(",")
@@ -348,7 +355,7 @@ async function authenticateAdministrator(request, env) {
     const path = new URL(request.url).pathname;
     const devicePath = `/api/admin/devices/${encodeURIComponent(launch.device_id)}/`;
     const action = path.startsWith(devicePath) ? path.slice(devicePath.length) : "";
-    const allowed = (request.method === "GET" && (path === "/api/admin/realtime/ice" || /^(viewer-bootstrap|frame|diagnostics|access-policy|realtime\/state|control\/state|files\/transfers)$/.test(action) || /^\/api\/admin\/commands\/[^/]+$/.test(path) || /^\/api\/admin\/transfers\/[^/]+\/download$/.test(path))) ||
+    const allowed = (request.method === "GET" && (path === "/api/admin/realtime/ice" || /^(viewer-bootstrap|input-socket|frame|diagnostics|access-policy|realtime\/state|control\/state|files\/transfers)$/.test(action) || /^\/api\/admin\/commands\/[^/]+$/.test(path) || /^\/api\/admin\/transfers\/[^/]+\/download$/.test(path))) ||
       (request.method === "POST" && (path === "/api/native/session/close" || /^(commands|realtime\/(start|subscribe|answer|keepalive|stop|close|switch)|control\/(acquire|keepalive|release)|files\/(upload|request))$/.test(action)));
     if (!allowed) throw new HttpError(403, "Native viewer tokens can only access their device session.");
     const viewOnly = Boolean(launch.view_only) || technician.role === "viewer";
@@ -2120,7 +2127,7 @@ function validateCommand(type, rawPayload) {
     if (action === "type") return { action, text: String(payload.text || "").slice(0, 2000) };
     if (action === "key" || action === "key-state") {
       const key = cleanText(payload.key, 24).toUpperCase();
-      const supported = ["ENTER", "TAB", "ESC", "BACKSPACE", "DELETE", "INSERT", "HOME", "END", "PAGEUP", "PAGEDOWN", "UP", "DOWN", "LEFT", "RIGHT", "SPACE", "CTRL+C", "CTRL+V", "CTRL+A", "CTRL+X", "ALT+TAB", "WIN", "CTRL", "ALT", "SHIFT", ...Array.from({ length: 12 }, (_, index) => `F${index + 1}`)];
+      const supported = ["OEM_1","OEM_PLUS","OEM_COMMA","OEM_MINUS","OEM_PERIOD","OEM_2","OEM_3","OEM_4","OEM_5","OEM_6","OEM_7","ENTER", "TAB", "ESC", "BACKSPACE", "DELETE", "INSERT", "HOME", "END", "PAGEUP", "PAGEDOWN", "UP", "DOWN", "LEFT", "RIGHT", "SPACE", "CTRL+C", "CTRL+V", "CTRL+A", "CTRL+X", "ALT+TAB", "WIN", "CTRL", "ALT", "SHIFT", ...Array.from({ length: 12 }, (_, index) => `F${index + 1}`)];
       if (!supported.includes(key) && !/^[A-Z0-9]$/.test(key)) {
         throw new HttpError(400, "Unsupported keyboard command.");
       }
@@ -3105,6 +3112,7 @@ async function agentCommands(request, env, agentId) {
   await authenticateAgent(request, env, agentId);
   const now = Date.now();
   const retryBefore = now - 30_000;
+  await dbRun(env,"UPDATE commands SET status='expired',completed_at=? WHERE device_id=? AND type='input' AND status IN ('pending','delivered') AND created_at<?",now,agentId,now-1000);
   await dbRun(
     env,
     "UPDATE commands SET status = 'expired', completed_at = ? WHERE device_id = ? AND status IN ('pending', 'delivered') AND type != 'agent-uninstall' AND created_at < ?",
@@ -3737,6 +3745,13 @@ async function router(request, env, ctx) {
   const controlRoute = routeDeviceControl(pathname);
   if (controlRoute && ["GET", "POST"].includes(request.method)) return controlLease(request, env, await requireAdmin(request, env), controlRoute.id, controlRoute.action);
 
+  const inputDevice=pathname.match(/^\/api\/admin\/devices\/([^/]+)\/input-socket$/);
+  if(inputDevice&&request.method==='GET'){
+    const user=await requireAdmin(request,env);if(user.nativeViewOnly||user.role==='viewer'||request.headers.get('x-relaydesk-view-only')==='1')throw new HttpError(403,'Acquire browser control before using live input.');
+    const identity={role:'input-viewer',deviceId:decodeURIComponent(inputDevice[1]),workspaceId:user.workspaceId,technicianId:user.technicianId,sessionId:user.securitySessionId,userId:user.id,ip:requestIp(request),nativeLaunchId:user.nativeLaunchId};
+    await ownedDevice(env,user,identity.deviceId,false,'control');await liveInputAuthority(env,identity);
+    return openLiveInput(request,env,identity);
+  }
   const deviceRoute = routeDevice(pathname);
   if (deviceRoute) {
     const user = await requireAdmin(request, env);
@@ -3809,6 +3824,10 @@ async function router(request, env, ctx) {
   if (pathname === "/api/agent/files/download" && request.method === "GET") return agentFileDownload(request, env, agentId, url);
   if (pathname === "/api/agent/files/upload" && request.method === "POST") return agentFileUpload(request, env, agentId);
   if (pathname === "/api/agent/realtime/state" && ["GET", "POST"].includes(request.method)) return agentRealtimeState(request, env, agentId, ctx);
+  if(pathname==='/api/agent/input'&&request.method==='GET'){
+    const device=await authenticateAgent(request,env,agentId);
+    return openLiveInput(request,env,{role:'input-agent',deviceId:agentId,workspaceId:device.workspace_id,secretHash:device.secret_hash});
+  }
   if (pathname === "/api/agent/signal" && request.method === "GET") {
     await authenticateAgent(request, env, agentId);
     return openLiveSignal(request, env, agentId, "agent");
