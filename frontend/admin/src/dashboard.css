@@ -66,3 +66,9 @@ body.react-dashboard.mobile-viewer{height:var(--viewer-height,100dvh);top:var(--
 .capability-list { list-style: none; padding: 0; display: grid; gap: 10px; }
 .capability-list li { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .capability-list li span:last-child { color: var(--muted); font-size: .85rem; }
+
+.skip-link{position:fixed;z-index:100;top:.5rem;left:.5rem;transform:translateY(-200%);background:var(--panel);color:var(--text);padding:.8rem;border:2px solid var(--accent);border-radius:8px}.skip-link:focus{transform:none}
+.permission-feedback{font-size:.82rem;color:var(--muted);line-height:1.5;white-space:normal!important;max-width:32rem}
+
+.react-dashboard.viewer-window .viewer-card:has(.viewer-safety-banner:not([hidden])){grid-template-rows:auto auto minmax(0,1fr)}
+.react-dashboard.viewer-window .viewer-safety-banner{position:relative;z-index:4;max-height:28vh;overflow:auto;font-size:.85rem}

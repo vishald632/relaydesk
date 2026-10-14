@@ -1364,7 +1364,8 @@ async function createEnrollment(request, env, user) {
 async function viewerBootstrap(env, user, deviceId) {
   const device = await ownedDevice(env, user, deviceId);
   const realtime = await ensureRealtimeRow(env, deviceId);
-  return json({ device: summarizeDevice(device, env), current: { role: user.role, userId: user.id, name: user.name || "Technician", features:planFeatures((await saas(env).license(user.workspaceId)).features_json) }, readiness: { configured: realtimeConfig(env).configured, agentOnline: Date.now() - Number(realtime.agent_seen_at) < AGENT_ONLINE_MS, localPaused: Boolean(realtime.local_paused), nativeFallbackAvailable: Number(String(device.agent_version || "").split(".")[0]) >= 2 } });
+  let canControl=false;if(user.role!=="viewer"){try{await ownedDevice(env,user,deviceId,false,"control");canControl=true;}catch(error){if(error.status!==403)throw error;}}
+  return json({ device: {...summarizeDevice(device, env),permissions:{canControl}}, current: { role: user.role, userId: user.id, name: user.name || "Technician", features:planFeatures((await saas(env).license(user.workspaceId)).features_json) }, readiness: { configured: realtimeConfig(env).configured, agentOnline: Date.now() - Number(realtime.agent_seen_at) < AGENT_ONLINE_MS, localPaused: Boolean(realtime.local_paused), nativeFallbackAvailable: Number(String(device.agent_version || "").split(".")[0]) >= 2 } });
 }
 
 async function adminOverview(env, user) {
@@ -1375,7 +1376,7 @@ async function adminOverview(env, user) {
   const disabledQuery = user.role === "administrator"
     ? dbAll(env, "SELECT * FROM devices WHERE workspace_id = ? AND revoked_at IS NOT NULL ORDER BY revoked_at DESC LIMIT 100", user.workspaceId)
     : Promise.resolve([]);
-  const [deviceRows, disabledRows, openSessions, actionsToday, realtimeRows, updateRelease, policy, assignments] = await Promise.all([
+  const [deviceRows, disabledRows, openSessions, actionsToday, realtimeRows, updateRelease, policy, assignments, controlRows] = await Promise.all([
     deviceQuery,
     disabledQuery,
     dbFirst(env, "SELECT COUNT(*) AS count FROM support_sessions WHERE admin_user_id = ? AND status != 'ended' AND expires_at > ?", user.id, Date.now()),
@@ -1384,8 +1385,10 @@ async function adminOverview(env, user) {
     publishedNativeRelease(env).catch(() => null),
     updatePolicy(env).catch(() => ({ enabled: 0 })),
     dbAll(env, "SELECT a.device_id, a.ring FROM agent_update_assignments a JOIN devices d ON d.id=a.device_id WHERE d.workspace_id=?", user.workspaceId).catch(() => []),
+    user.role === "technician" ? dbAll(env,"SELECT dp.device_id FROM device_permissions dp JOIN devices d ON d.id=dp.device_id WHERE dp.technician_id=? AND dp.can_control=1 AND d.workspace_id=? UNION SELECT gm.device_id FROM group_permissions gp JOIN device_group_members gm ON gm.group_id=gp.group_id JOIN devices d ON d.id=gm.device_id WHERE gp.technician_id=? AND gp.can_control=1 AND d.workspace_id=?",user.technicianId,user.workspaceId,user.technicianId,user.workspaceId) : Promise.resolve([]),
   ]);
   const now = Date.now();
+  const controlIds = new Set(controlRows.map(row=>row.device_id));
   const visibleIds = new Set(deviceRows.map((row) => row.id));
   const groups = new Map();
   const updateRings = new Map(assignments.map(row => [row.device_id, row.ring]));
@@ -1400,7 +1403,7 @@ async function adminOverview(env, user) {
   const onlineMediaAgents = visibleRealtime.filter((row) => row.agent_seen_at && now - Number(row.agent_seen_at) < AGENT_ONLINE_MS).length;
   const readyPublishers = visibleRealtime.filter((row) => row.publisher_connected_at && !row.last_error).length;
   return json({
-    devices: deviceRows.map((row) => ({ ...summarizeDevice(row, env), latestAgentVersion: updateRelease?.version || CURRENT_NATIVE_AGENT_VERSION, updateAvailable: versionIsOlder(row.agent_version, updateRelease?.version || CURRENT_NATIVE_AGENT_VERSION), automaticUpdateConfigured: Boolean(policy.enabled && updateRelease), updateRing: updateRings.get(row.id) || "general", groups: groups.get(row.id) || [] })),
+    devices: deviceRows.map((row) => ({ ...summarizeDevice(row, env), permissions:{canControl:user.role==="administrator" || (user.role==="technician"&&controlIds.has(row.id))}, latestAgentVersion: updateRelease?.version || CURRENT_NATIVE_AGENT_VERSION, updateAvailable: versionIsOlder(row.agent_version, updateRelease?.version || CURRENT_NATIVE_AGENT_VERSION), automaticUpdateConfigured: Boolean(policy.enabled && updateRelease), updateRing: updateRings.get(row.id) || "general", groups: groups.get(row.id) || [] })),
     disabledDevices: disabledRows.map((row) => summarizeDevice(row, env)),
     latestAgentVersion: CURRENT_NATIVE_AGENT_VERSION,
     openSessions: Number(openSessions?.count || 0),
@@ -2319,13 +2322,13 @@ async function queueCommand(request, env, user, deviceId) {
   if (user.nativeLaunchId && !["input", "privacy-screen", "local-input", "clipboard-set", "secure-attention", "system-restart", "system-shutdown", "stream-config", "screenshot-request"].includes(type)) throw new HttpError(403, "This command is outside the native viewer session scope.");
   if (["operation-run", "wake-on-lan"].includes(type)) throw new HttpError(400, "Use the dedicated operation or Wake-on-LAN action.");
   const payload = validateCommand(type, body.payload);
-  const viewingOnly = ["screenshot-request", "stream-config"].includes(type);
+  const safetyRelease = (type === "privacy-screen" || type === "local-input") && payload.enabled === false;
+  const viewingOnly = safetyRelease || ["screenshot-request", "stream-config"].includes(type);
   const device = await ownedDevice(env, user, deviceId, false, viewingOnly ? "view" : "control");
   const planFeature=commandFeature(type,payload);
   if(planFeature)await saas(env).requireFeature(user.workspaceId,planFeature);
   if(!viewingOnly && planFeature && ["input","privacy-screen","local-input","clipboard-set","secure-attention"].includes(type)){await saas(env).requireFeature(user.workspaceId,"remoteControl");await saas(env).requireFeature(user.workspaceId,"remoteView");}
   if (type === "clipboard-set" && deviceAccessPolicy(device).clipboardMode === "disabled") throw new HttpError(403, "Clipboard is disabled by device policy.");
-  const safetyRelease = (type === "privacy-screen" || type === "local-input") && payload.enabled === false;
   if (!safetyRelease && !(type === "stream-config" && payload.active === false)) await saas(env).requireAccess(user.workspaceId);
   if (!safetyRelease && ["input", "privacy-screen", "local-input", "clipboard-set", "secure-attention"].includes(type)) await requireControlLease(env, user, deviceId);
   if (!safetyRelease && !supportsCommand(device, type)) throw new HttpError(409, "This action is not supported by the installed native agent. Check device capabilities or upgrade the agent.");
@@ -3599,7 +3602,11 @@ async function passwordLogout(request,env,ctx) {
 async function router(request, env, ctx) {
   const url = new URL(request.url);
   const { pathname } = url;
-  if (request.headers.get("x-relaydesk-view-only") === "1" && request.method !== "GET" && /^\/api\/admin\/devices\/[^/]+\/(commands|operations|repair|uninstall|revoke|restore|rotate-secret|native-launch|wake|wake-settings|files)(?:\/|$)/.test(pathname)) throw new HttpError(403, "This viewer is view only. Acquire control before changing the remote computer.");
+  if (request.headers.get("x-relaydesk-view-only") === "1" && request.method !== "GET" && /^\/api\/admin\/devices\/[^/]+\/(commands|operations|repair|uninstall|revoke|restore|rotate-secret|native-launch|wake|wake-settings|files)(?:\/|$)/.test(pathname)) {
+    const body = /\/commands$/.test(pathname) ? await parseBody(request.clone(),4096) : {};
+    const safeRelease = ["privacy-screen","local-input"].includes(body.type) && body.payload?.enabled === false;
+    if(!safeRelease)throw new HttpError(403, "This viewer is view only. Acquire control before changing the remote computer.");
+  }
   if ((pathname.startsWith("/api/admin/") || pathname === "/api/security/session" || pathname.startsWith("/api/auth/")) && request.method !== "GET") {
     const origin = request.headers.get("origin");
     if ((origin && origin !== url.origin) || request.headers.get("sec-fetch-site") === "cross-site") throw new HttpError(403, "Cross-origin administration requests are not allowed.");

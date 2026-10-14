@@ -12,3 +12,5 @@ export function renderEventDetails(event: ConnectionEvent) { return renderToStat
 import { DeviceReadiness } from "../frontend/admin/src/DeviceReadiness";
 import type { Device } from "../frontend/admin/src/types";
 export function renderReadiness(device: Device, role: string) { return renderToStaticMarkup(<DeviceReadiness device={device} role={role} controller={null}/>); }
+
+export {permissionReason} from "../frontend/admin/src/permissions";

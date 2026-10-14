@@ -251,14 +251,18 @@ assert.match(String(iceConfig.iceServers[0].urls[0]), /^stun:/);
 const beforeTurnFetch = globalThis.fetch;
 env.REALTIME_TURN_KEY_ID = 'startup-test-key';
 env.REALTIME_TURN_API_TOKEN = 'startup-test-token';
-let credentialCalls = 0, releaseCredentialRequest;
+let credentialCalls = 0, releaseCredentialRequest, markCredentialStarted;
+const credentialStarted = new Promise(resolve => {markCredentialStarted=resolve;});
 globalThis.fetch = async input => {
   assert.match(String(input), /generate-ice-servers$/);
-  credentialCalls++;
+  credentialCalls++;markCredentialStarted();
   await new Promise(resolve => { releaseCredentialRequest = resolve; });
   return Response.json({ iceServers: [{ urls: ['turn:example.test:3478'], username: 'temporary', credential: 'temporary' }] });
 };
 const concurrentIce = [request('/api/admin/realtime/ice', { admin: true }), request('/api/admin/realtime/ice', { admin: true })];
+let credentialDeadline;
+try {await Promise.race([credentialStarted,new Promise((_,reject)=>{credentialDeadline=setTimeout(()=>reject(new Error("TURN credential request did not start")),5000);})]);}
+finally {clearTimeout(credentialDeadline);}
 for (let i=0;i<25;i++) await new Promise(resolve=>setImmediate(resolve));
 assert.equal(credentialCalls, 1, 'Concurrent cold requests share one TURN credential issuance');
 releaseCredentialRequest();

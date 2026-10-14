@@ -1,9 +1,9 @@
 name: Subscription release checks
 on:
   push:
-    branches: [feature/saas-beta, feature/subscription-release]
+    branches: [feature/saas-beta, feature/subscription-release, feature/ui-critical-fixes]
   pull_request:
-    branches: [main, feature/native-viewer, feature/saas-beta]
+    branches: [main, feature/native-viewer, feature/saas-beta, feature/subscription-release]
   workflow_dispatch:
 permissions:
   contents: read

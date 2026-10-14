@@ -41,7 +41,7 @@ export function saasService(env, dependencies) {
   async function summary(user) {
     const row = await license(user.workspaceId);
     const [counts, plans, events] = await Promise.all([
-      usage(user.workspaceId), all('SELECT id,name,device_limit AS deviceLimit,technician_limit AS technicianLimit,trial_days AS trialDays,features_json,price_minor AS priceMinor,currency,billing_interval AS billingInterval FROM subscription_plans WHERE ' + (user.platformAdmin ? 'public=1' : 'id=?') + ' ORDER BY device_limit', ...(user.platformAdmin ? [] : [row.plan_id])),
+      usage(user.workspaceId), all('SELECT id,name,device_limit AS deviceLimit,technician_limit AS technicianLimit,trial_days AS trialDays,features_json,price_minor AS priceMinor,currency,billing_interval AS billingInterval,updated_at AS updatedAt FROM subscription_plans WHERE ' + (user.platformAdmin ? 'public=1' : 'id=?') + ' ORDER BY device_limit', ...(user.platformAdmin ? [] : [row.plan_id])),
       user.role==='administrator' ? all('SELECT action,detail_json,created_at FROM subscription_events WHERE workspace_id=? ORDER BY created_at DESC LIMIT 30',user.workspaceId) : [],
     ]);
     return json({ workspace: { id:user.workspaceId,name:row.workspace_name,status:row.workspace_status }, subscription:subscription(row), usage:counts, plans:plans.map(({features_json,...plan})=>({...plan,features:planFeatures(features_json)})), featureDefinitions,
@@ -87,7 +87,7 @@ export function saasService(env, dependencies) {
     const plan=await first('SELECT * FROM subscription_plans WHERE id=? AND public=1',cleanText(body.planId,60));
     if(!plan||!['trialing','active','past_due','cancelled'].includes(body.status)||!['active','suspended'].includes(body.workspaceStatus))throw new HttpError(400,'Choose a valid plan, subscription status and company status.');
     const expiry=Number(body.expiresAt),now=Date.now();
-    if(!Number.isSafeInteger(expiry)||expiry<0||expiry>now+3660*86400000||(['trialing','active'].includes(body.status)&&expiry<=now))throw new HttpError(400,'Choose a future subscription end date within ten years.');
+    if(!Number.isSafeInteger(expiry)||expiry<0||expiry>now+3660*86400000||(body.workspaceStatus==='active'&&['trialing','active'].includes(body.status)&&expiry<=now))throw new HttpError(400,'Choose a future subscription end date within ten years.');
     const counts=await usage(id);
     if(counts.devices>plan.device_limit||counts.technicians>plan.technician_limit)throw new HttpError(409,'This plan is below current usage. Disable extra devices or accounts before downgrading.');
     const operation=randomToken('subchange',12),detail={planId:plan.id,status:body.status,workspaceStatus:body.workspaceStatus,expiresAt:expiry,reason};
@@ -106,6 +106,9 @@ export function saasService(env, dependencies) {
     platform(user);
     if(id==='internal')throw new HttpError(409,'The owner plan is reserved.');
     const body=await parseBody(request,4096),name=cleanText(body.name,80);
+    const existing=await first("SELECT updated_at FROM subscription_plans WHERE id=?",id);
+    if(body.createOnly===true&&existing)throw new HttpError(409,"This plan ID already exists. Choose another ID or edit the existing plan.");
+    if(body.expectedUpdatedAt!==undefined&&(!Number.isSafeInteger(body.expectedUpdatedAt)||Number(existing?.updated_at)!==body.expectedUpdatedAt))throw new HttpError(409,"This plan changed. Close the editor and refresh before editing again.");
     for(const [key,min,max] of [['deviceLimit',1,1000000],['technicianLimit',1,1000000],['trialDays',1,90]])if(!Number.isSafeInteger(body[key])||body[key]<min||body[key]>max)throw new HttpError(400,'Enter valid device/technician limits and 1–90 trial days.');
     if(!name||!/^[a-z][a-z0-9_-]{1,39}$/.test(id))throw new HttpError(400,'Enter a valid plan name and ID.');
     const features=body.features===undefined ? planFeatures((await first('SELECT features_json FROM subscription_plans WHERE id=?',id))?.features_json) : body.features;
@@ -116,7 +119,8 @@ export function saasService(env, dependencies) {
     if((price!==null && (!Number.isSafeInteger(price)||price<0||price>1000000000)) || !/^[A-Z]{3}$/.test(currency) || !['month','year'].includes(interval))throw new HttpError(400,'Enter a valid price, currency and billing period.');
     const exceeds=await first("SELECT s.workspace_id FROM workspace_subscriptions s WHERE s.plan_id=? AND ((SELECT COUNT(*) FROM devices WHERE workspace_id=s.workspace_id AND revoked_at IS NULL)>? OR (SELECT COUNT(*) FROM technicians WHERE workspace_id=s.workspace_id AND status='active')>?) LIMIT 1",id,body.deviceLimit,body.technicianLimit);
     if(exceeds)throw new HttpError(409,'A subscribed company exceeds these limits. Move it to another plan before reducing them.');
-    await statement('INSERT INTO subscription_plans(id,name,device_limit,technician_limit,trial_days,public,updated_at,features_json,price_minor,currency,billing_interval) VALUES(?,?,?,?,?,1,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,device_limit=excluded.device_limit,technician_limit=excluded.technician_limit,trial_days=excluded.trial_days,updated_at=excluded.updated_at,features_json=excluded.features_json,price_minor=excluded.price_minor,currency=excluded.currency,billing_interval=excluded.billing_interval',id,name,body.deviceLimit,body.technicianLimit,body.trialDays,Date.now(),JSON.stringify(enabled),price,currency,interval).run();
+    const saved=await statement('INSERT INTO subscription_plans(id,name,device_limit,technician_limit,trial_days,public,updated_at,features_json,price_minor,currency,billing_interval) VALUES(?,?,?,?,?,1,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,device_limit=excluded.device_limit,technician_limit=excluded.technician_limit,trial_days=excluded.trial_days,updated_at=excluded.updated_at,features_json=excluded.features_json,price_minor=excluded.price_minor,currency=excluded.currency,billing_interval=excluded.billing_interval WHERE ?=0 AND (? IS NULL OR subscription_plans.updated_at=?)',id,name,body.deviceLimit,body.technicianLimit,body.trialDays,Math.max(Date.now(),Number(existing?.updated_at||0)+1),JSON.stringify(enabled),price,currency,interval,body.createOnly===true?1:0,body.expectedUpdatedAt??null,body.expectedUpdatedAt??null).run();
+    if(!saved.meta?.changes)throw new HttpError(409,'This plan changed. Close the editor and refresh before editing again.');
     for(const row of await all('SELECT workspace_id FROM workspace_subscriptions WHERE plan_id=?',id))await dependencies.reconcile?.(row.workspace_id);
     await audit('saas.plan.updated',{planId:id,name,deviceLimit:body.deviceLimit,technicianLimit:body.technicianLimit,trialDays:body.trialDays,features:enabled,priceMinor:price,currency,billingInterval:interval});
     return json({ok:true});
