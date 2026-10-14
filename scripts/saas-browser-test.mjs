@@ -11,6 +11,8 @@ for(let attempt=0;attempt<60;attempt++){
  await new Promise(resolve=>setTimeout(resolve,500));
 }
 await page.goto('http://127.0.0.1:4178/admin?view=billing');
+await page.getByLabel('Theme',{exact:true}).selectOption('dark');
+assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
 await page.getByRole('heading',{name:'Customer companies',exact:true}).waitFor();
 await page.getByLabel('Company name',{exact:true}).fill('Browser beta company');
 await page.getByLabel('Administrator name',{exact:true}).fill('Browser admin');
@@ -93,6 +95,15 @@ assert.equal(await page.getByRole('heading',{name:'Customer companies',exact:tru
 assert.equal(await page.getByRole('heading',{name:'Subscription plans',exact:true}).count(),0);
 assert.equal(await page.getByRole('heading',{name:'Configure plan and feature permissions',exact:true}).count(),0);
 assert.equal(await page.getByText('Starter',{exact:true}).count(),0,'Another plan leaked into the company view');
+await page.getByRole('button',{name:'Toggle navigation',exact:true}).click();
+await page.locator('.sidebar [data-view="devices"]').click();
+const detailButton=page.getByRole('button',{name:'Details for Bravo device',exact:true});await detailButton.waitFor();
+await detailButton.focus();await page.keyboard.press('Enter');
+const drawer=page.getByRole('dialog',{name:'Device details for Bravo device',exact:true});await drawer.waitFor();
+await page.keyboard.press('Shift+Tab');assert.ok(await drawer.evaluate(el=>el.contains(document.activeElement)),'Device drawer focus escaped');
+await page.keyboard.press('Escape');await drawer.waitFor({state:'hidden'});
+assert.equal(await detailButton.evaluate(el=>el===document.activeElement),true,'Device details did not return keyboard focus');
+await page.getByRole('button',{name:'Toggle navigation',exact:true}).click();await page.locator('.sidebar [data-view="billing"]').click();
 await page.getByRole('button',{name:'Enroll device',exact:true}).click();
 await page.getByRole('heading',{name:'Enroll a Windows device',exact:true}).waitFor();
 assert.equal(await page.getByText('Publish Windows installer (platform owner)',{exact:true}).isVisible(),false);
