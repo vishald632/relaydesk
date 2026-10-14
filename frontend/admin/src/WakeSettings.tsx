@@ -27,7 +27,7 @@ export function WakeSettings({ device, controller, role, features = {}, subscrip
       const history = await controller.request(base + "/wake") as { attempts: Attempt[] }; setAttempts(history.attempts);
     } catch (error) { setMessage(error instanceof Error ? error.message : "Wake request failed."); } finally { setBusy(false); }
   }
-  const denied = permissionReason({features,active:subscriptionActive,role},"wakeOnLan",{control:true});
+  const denied = device.permissions?.canControl===false ? "Your device permission allows viewing only." : permissionReason({features,active:subscriptionActive,role},"wakeOnLan",{control:true});
   const labels: Record<string, string> = { pending: "Queued", sent: "Packet sent · waiting for device", online: "Device online", timed_out: "Timed out", failed: "Failed", denied: "Denied" };
   return <section className="drawer-section wake-settings"><h3>Wake-on-LAN</h3><p className="muted">Requires a wake-enabled computer and another online RelayDesk agent on the same network.</p>
     {role === "administrator" && <><label>Network adapter<select aria-label="Wake network adapter" defaultValue="" onChange={event => { const adapter = adapters[Number(event.target.value)]; if (adapter) { setMac(adapter.macAddress); setBroadcast(adapter.broadcast); } }}><option value="" disabled>Select reported adapter</option>{adapters.map((a, i) => <option key={a.address} value={i}>{a.name} · {a.address}</option>)}</select></label>
