@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useModalFocus } from "./useModalFocus";
+import { permissionReason } from "./permissions";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { DashboardController, Device } from "./types";
 import { Button, Icon, Status, formatTime } from "./ui";
 import { DeviceReadiness } from "./DeviceReadiness";
@@ -7,7 +9,7 @@ import { WakeSettings } from "./WakeSettings";
 import { createNativeLaunch } from "./api";
 import { ConnectionTimeline } from "./ConnectionTimeline";
 
-export function DeviceDrawer({ device, controller, role, features = {}, subscriptionActive = true }: { device: Device; controller: DashboardController | null; role: string; features?: Record<string,boolean>; subscriptionActive?: boolean }) {
+export function DeviceDrawer({ device, controller, role, features = {}, subscriptionActive = true, permissionsReady = true }: { device: Device; controller: DashboardController | null; role: string; features?: Record<string,boolean>; subscriptionActive?: boolean; permissionsReady?: boolean }) {
   const [busy, setBusy] = useState("");
   const [removal, setRemoval] = useState("");
   const [updateRing, setUpdateRing] = useState(device.updateRing || "general");
@@ -22,33 +24,35 @@ export function DeviceDrawer({ device, controller, role, features = {}, subscrip
     const result = await controller!.request(`/api/admin/devices/${encodeURIComponent(device.id)}/uninstall`, { method: "POST", headers: {"content-type":"application/json"}, body: JSON.stringify({confirmName}) }) as {message: string};
     setRemoval(result.message); controller?.notify(result.message);
   }
-  const closeRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    closeRef.current?.focus();
-    const key = (event: KeyboardEvent) => { if (event.key === "Escape" && !document.querySelector("dialog[open]")) controller?.clearSelection(); };
-    window.addEventListener("keydown", key);
-    return () => { window.removeEventListener("keydown", key); previous?.focus(); };
-  }, [controller, device.id]);
+  const drawer = useRef<HTMLElement>(null);
+  const [modal, setModal] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width:1499px)").matches);
+  useEffect(() => {const media=matchMedia("(max-width:1499px)");const update=()=>setModal(media.matches);media.addEventListener("change",update);return()=>media.removeEventListener("change",update);}, []);
+  const close = useCallback(() => controller?.clearSelection(), [controller]);
+  useModalFocus(drawer, modal, close);
+  const access = {features, active:subscriptionActive, ready:permissionsReady, role};
+  const viewReason = permissionReason(access,"remoteView",{device});
+  const controlReason = permissionReason(access,"remoteControl",{device,control:true});
   async function action(label: string, run: () => Promise<unknown>) {
     setBusy(label); try { await run(); } catch (problem) { controller?.notify(problem instanceof Error ? problem.message : "Action failed.", true); } finally { setBusy(""); }
   }
-  return <aside className="device-drawer" aria-label={`Device details for ${device.name}`}>
-    <header><span className={`computer-avatar ${device.online ? "online" : ""}`}><Icon name="monitor"/></span><div><span className="eyebrow">Device details</span><h2>{device.name}</h2></div><button ref={closeRef} className="icon-button" aria-label="Close device details" onClick={() => controller?.clearSelection()}><Icon name="close"/></button></header>
+  return <aside ref={drawer} className="device-drawer" role={modal ? "dialog" : undefined} aria-modal={modal ? true : undefined} tabIndex={-1} aria-label={`Device details for ${device.name}`}>
+    <header><span className={`computer-avatar ${device.online ? "online" : ""}`}><Icon name="monitor"/></span><div><span className="eyebrow">Device details</span><h2>{device.name}</h2></div><button className="icon-button" aria-label="Close device details" onClick={() => controller?.clearSelection()}><Icon name="close"/></button></header>
     <div className="drawer-body"><div className="drawer-status"><Status tone={device.online ? "good" : "neutral"}>{device.online ? "Online" : device.readiness?.serviceOnline ? "Service online · no desktop" : "Offline"}</Status>{device.updateAvailable && <Status tone="warning">Agent update available</Status>}</div>
-      <Button className="primary drawer-connect" disabled={!device.online || !controller || !subscriptionActive || features.remoteView===false || features.remoteControl===false} onClick={() => controller?.openViewer(device.id)}><Icon name="sessions"/>Open remote screen</Button>
-      <Button disabled={!device.online || !controller || !subscriptionActive || features.remoteView===false} onClick={() => controller?.openViewer(device.id, true)}>View only</Button>
+      <Button className="primary drawer-connect" title={controlReason} disabled={!!controlReason || !controller} onClick={() => controller?.openViewer(device.id)}><Icon name="sessions"/>Open remote screen</Button>
+      <Button title={viewReason} disabled={!!viewReason || !controller} onClick={() => controller?.openViewer(device.id, true)}>View only</Button>
+      {(controlReason||viewReason) && <p className="permission-feedback">{controlReason||viewReason}</p>}
+      {Object.entries({nativeViewer:"Native viewer",operations:"Remote operations",clipboard:"Clipboard",fileTransfer:"File transfer"}).filter(([key])=>features[key]===false).map(([key,label])=><p className="permission-feedback" key={key}>{label} is not included in your assigned plan.</p>)}
       {features.nativeViewer!==false && features.remoteView!==false && subscriptionActive && <section className="drawer-section"><h3>Native Windows viewer · preview</h3><p className="muted">Install the separate RelayDesk Native Viewer on your Windows technician computer first. Browser viewing stays available.</p><div className="drawer-actions">
         {role !== "viewer" && features.remoteControl!==false && <Button disabled={!device.online || !!busy} onClick={() => void action("native", async () => { const uri = await createNativeLaunch(device.id); window.location.assign(uri); })}>Windows app (preview)</Button>}
         <Button disabled={!device.online || !!busy} onClick={() => void action("native-view", async () => { const uri = await createNativeLaunch(device.id, true); window.location.assign(uri); })}>Windows app · view only</Button>
       </div></section>}
-      <DeviceReadiness key={device.id} device={device} controller={controller} role={role}/>
-      <DevicePreview key={device.id} device={device} controller={controller}/>
+      <DeviceReadiness key={device.id} device={device} controller={controller} role={role} features={features} subscriptionActive={subscriptionActive}/>
+      <DevicePreview key={device.id} device={device} controller={controller} permission={viewReason}/>
       <dl className="device-properties"><dt>Computer</dt><dd>{device.hostname || "Not reported"}</dd><dt>System</dt><dd>{device.platform || "Not reported"}</dd><dt>Installed agent</dt><dd>{device.agentVersion || "Not reported"}</dd><dt>Latest agent</dt><dd>{device.latestAgentVersion || "—"}</dd><dt>Last seen</dt><dd>{formatTime(device.lastSeenAt)}</dd><dt>Displays</dt><dd>{device.monitors?.length || "Not reported"}</dd><dt>Groups</dt><dd>{device.groups?.map((group) => group.name).join(", ") || "Ungrouped"}</dd></dl>
       <section className="drawer-section"><h3>Agent health</h3>{["controller", "autoHd", "update"].map((key) => <div className="drawer-health" key={key}><span>{key === "autoHd" ? "Auto HD" : key === "update" ? "Updater" : "Controller"}</span><Status tone={/running|capturing|healthy/i.test(device.diagnostics?.[key]?.state ?? "") ? "good" : "neutral"}>{device.diagnostics?.[key]?.state || "Not reported"}</Status></div>)}{device.updateAvailable && <p className="muted">{device.automaticUpdateConfigured ? "A signed automatic update is configured." : "Build and install the latest native MSI to update this computer."}</p>}</section>
       <section className="drawer-section"><h3>Diagnostics</h3><div className="drawer-actions"><a className="button" href={`/api/admin/devices/${encodeURIComponent(device.id)}/diagnostics`}><Icon name="download"/>Download log</a>{role !== "viewer" && features.operations!==false && subscriptionActive && <Button disabled={!device.online || !!busy || !controller || (!!device.capabilities?.commands && !device.capabilities.commands.includes("diagnose-repair"))} onClick={() => void action("repair", () => controller!.repair())}>{busy === "repair" ? "Repair queued…" : "Diagnose and repair"}</Button>}</div></section>
       {!!device.inventory && Object.keys(device.inventory).length > 0 && <details className="inventory-details"><summary>Reported system inventory</summary><pre>{JSON.stringify(device.inventory, null, 2)}</pre></details>}
-      <WakeSettings key={device.id} device={device} controller={controller} role={role}/>
+      <WakeSettings key={device.id} device={device} controller={controller} role={role} features={features} subscriptionActive={subscriptionActive}/>
       <ConnectionTimeline controller={controller} deviceId={device.id} compact/>
       {role === "administrator" && <section className="drawer-section"><h3>Device management</h3><label>Automatic update ring<select value={updateRing} disabled={!!busy || !controller} onChange={(event) => { const ring = event.target.value as "canary" | "general" | "hold"; setUpdateRing(ring); void action("update-ring", () => controller!.request(`/api/admin/devices/${encodeURIComponent(device.id)}/update-ring`, {method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify({ring})})); }}><option value="canary">Canary — always first</option><option value="general">General — percentage rollout</option><option value="hold">Hold — never update</option></select></label><div className="drawer-actions"><Button className="danger" disabled={!!busy || !controller} onClick={() => void action("disable", () => controller!.disable())}>Disable device</Button><Button className="danger" disabled={!!busy || !controller || !device.capabilities?.commands?.includes("agent-uninstall")} onClick={() => void action("uninstall", uninstall)}>Uninstall agent…</Button><Button disabled={!!busy || !controller} onClick={() => void action("removal-status", checkRemoval)}>Check uninstall status</Button></div>{!device.capabilities?.commands?.includes("agent-uninstall") && <p className="muted">Install or repair agent 2.6.10 with administrator approval to provision service-backed uninstall.</p>}<p role="status">{removal}</p></section>}
     </div>

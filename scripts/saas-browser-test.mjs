@@ -22,18 +22,54 @@ await page.getByRole('button',{name:'Dismiss link',exact:true}).click();
 const row=page.getByRole('row').filter({has:page.getByText('Browser beta company',{exact:true})});
 await row.getByRole('button',{name:'Manage access',exact:true}).click();
 const dialog=page.getByRole('dialog');await dialog.waitFor();
-await dialog.getByLabel('Subscription status',{exact:true}).selectOption('active');
+await dialog.getByRole('button',{name:'Activate',exact:true}).click();
 await dialog.getByLabel('Reason / billing reference',{exact:true}).fill('Browser beta manual activation');
-await dialog.getByRole('button',{name:'Save access',exact:true}).click();
+await dialog.getByRole('button',{name:'Review access change',exact:true}).click();
+assert.ok(await dialog.getByRole('heading',{name:'Confirm activate for Browser beta company',exact:true}).isVisible());
+await dialog.getByRole('button',{name:'Confirm activate',exact:true}).click();
 await dialog.waitFor({state:'hidden'});
 await row.getByText('active',{exact:true}).first().waitFor();
 await page.screenshot({path:'test-results/relaydesk-billing-desktop.png',fullPage:true});
+// Existing plan values and immutable identity, discard protection, and explicit save preview.
+const planCard=page.locator('.plan-card').filter({has:page.getByRole('heading',{name:'Starter',exact:true})});
+await planCard.getByRole('button',{name:'Edit plan',exact:true}).click();
+const editor=page.getByRole('dialog',{name:'Edit Starter',exact:true});
+await editor.waitFor();assert.equal(await editor.getByLabel('Plan ID',{exact:true}).inputValue(),'starter');
+assert.equal(await editor.getByLabel('Plan ID',{exact:true}).getAttribute('readonly'),'');
+await editor.getByLabel('Plan name',{exact:true}).fill('Starter unsaved');
+await page.keyboard.press('Escape');
+await editor.getByRole('heading',{name:'Discard unsaved plan changes?',exact:true}).waitFor();
+await editor.getByRole('button',{name:'Keep editing',exact:true}).click();
+assert.equal(await editor.getByLabel('Plan name',{exact:true}).inputValue(),'Starter unsaved');
+await editor.getByRole('button',{name:'Review plan changes',exact:true}).click();
+await editor.getByRole('heading',{name:'Review changes to Starter unsaved',exact:true}).waitFor();
+await page.screenshot({path:'test-results/relaydesk-plan-preview-dark.png',fullPage:true});
+await editor.getByRole('button',{name:'Close plan editor',exact:true}).click();
+await editor.getByRole('button',{name:'Discard changes',exact:true}).click();await editor.waitFor({state:'hidden'});
+await page.waitForFunction(()=>document.activeElement?.textContent==='Edit plan');
+assert.equal(await planCard.getByRole('button',{name:'Edit plan',exact:true}).evaluate(el=>el===document.activeElement),true,'Plan editor did not restore focus');
+// Distinct access operations preserve the exact expiry for Suspend and Resume.
+for(const action of ['Suspend','Resume']){
+ await row.getByRole('button',{name:'Manage access',exact:true}).click();await dialog.waitFor();
+ await dialog.getByRole('button',{name:action,exact:true}).click();
+ assert.equal(await dialog.getByLabel('Access expires (your local time)',{exact:true}).isDisabled(),true);
+ await dialog.getByLabel('Reason / billing reference',{exact:true}).fill('Browser '+action+' verification');
+ await dialog.getByRole('button',{name:'Review access change',exact:true}).click();
+ await dialog.getByRole('button',{name:'Confirm '+action.toLowerCase(),exact:true}).click();await dialog.waitFor({state:'hidden'});
+}
+await row.getByRole('button',{name:'Manage access',exact:true}).click();await dialog.waitFor();
+await dialog.getByRole('button',{name:'Extend',exact:true}).click();
+await dialog.getByLabel('Reason / billing reference',{exact:true}).fill('Browser extend verification');
+await dialog.getByRole('button',{name:'Review access change',exact:true}).click();
+await page.screenshot({path:'test-results/relaydesk-access-preview-dark.png',fullPage:true});
+await dialog.getByRole('button',{name:'Confirm extend',exact:true}).click();await dialog.waitFor({state:'hidden'});
+
 await page.setViewportSize({width:390,height:844});
 await page.screenshot({path:'test-results/relaydesk-billing-mobile.png',fullPage:true});
 assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'Billing causes horizontal page overflow on mobile');
 await row.getByRole('button',{name:'Manage access',exact:true}).click();
 await dialog.waitFor();
-assert.ok(await dialog.getByRole('button',{name:'Save access',exact:true}).isVisible());
+assert.ok(await dialog.getByRole('button',{name:'Review access change',exact:true}).isVisible());
 await page.screenshot({path:'test-results/relaydesk-billing-mobile-dialog.png',fullPage:true});
 await dialog.getByRole('button',{name:'Close',exact:true}).click();
 await page.evaluate(()=>window.dispatchEvent(new CustomEvent('relaydesk:entitlements',{detail:{features:{clipboard:false},active:true}})));
@@ -46,6 +82,11 @@ await page.reload();
 await page.getByRole('heading',{name:'Customer companies',exact:true}).waitFor();
 assert.equal(await page.locator('html').getAttribute('data-theme'),'light','Theme selection was not retained');
 await page.screenshot({path:'test-results/relaydesk-owner-light.png',fullPage:true});
+await page.getByRole('button',{name:'Toggle navigation',exact:true}).click();
+const nav=page.getByRole('dialog',{name:'Workspace navigation',exact:true});await nav.waitFor();
+await page.keyboard.press('Shift+Tab');assert.ok(await nav.evaluate(el=>el.contains(document.activeElement)),'Navigation focus escaped');
+await page.keyboard.press('Escape');await nav.waitFor({state:'hidden'});
+assert.equal(await page.getByRole('button',{name:'Toggle navigation',exact:true}).evaluate(el=>el===document.activeElement),true);
 await page.goto('http://127.0.0.1:4178/__test/login?workspace=bravo');
 await page.getByRole('heading',{name:'Company Bravo',exact:true}).waitFor();
 assert.equal(await page.getByRole('heading',{name:'Customer companies',exact:true}).count(),0);
@@ -64,6 +105,23 @@ await page.goto('http://127.0.0.1:4178/login');
 await page.getByLabel('Theme',{exact:true}).selectOption('light');
 assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
 await page.screenshot({path:'test-results/relaydesk-login-light.png',fullPage:true});
+
+// Public consent and header contrast is measured from rendered styles in both themes.
+for(const route of ['join','install'])for(const theme of ['light','dark'])for(const width of [390,1440]){
+ await page.setViewportSize({width,height:900});await page.goto('http://127.0.0.1:4178/'+route);
+ await page.getByLabel('Theme',{exact:true}).selectOption(theme);
+ const checks=await page.evaluate(()=>{
+  const rgb=v=>[...v.matchAll(/[\d.]+/g)].slice(0,3).map(x=>Number(x[0])/255);
+  const luminance=v=>{const c=rgb(v).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4);return .2126*c[0]+.7152*c[1]+.0722*c[2];};
+  return [...document.querySelectorAll('.check-row label,.check-row .field-help,.consent-box strong,.consent-box .field-help,.join-head strong,.join-head small,.install-head strong,.install-head small,.secure-label')].map(el=>{
+   let parent=el,bg='';while(parent){const color=getComputedStyle(parent).backgroundColor;if(color!=='rgba(0, 0, 0, 0)'&&color!=='transparent'){bg=color;break;}parent=parent.parentElement;}
+   const fg=luminance(getComputedStyle(el).color),back=luminance(bg);return {text:el.textContent.slice(0,60),contrast:(Math.max(fg,back)+.05)/(Math.min(fg,back)+.05)};
+  });
+ });
+ for(const check of checks)assert.ok(check.contrast>=4.5,`${route} ${theme} ${width}: ${check.text} contrast ${check.contrast}`);
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),`${route} overflows at ${width}`);
+ if(width===390)await page.screenshot({path:`test-results/relaydesk-${route}-${theme}-mobile.png`,fullPage:true});
+}
 assert.deepEqual(errors,[],`Browser page errors: ${errors.join('; ')}`);
 console.log('Browser checks passed: billing navigation, actual API company creation, setup link, activation, mobile dialog and no horizontal page overflow.');
 await browser.close();
