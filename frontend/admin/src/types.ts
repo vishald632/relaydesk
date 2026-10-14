@@ -49,7 +49,7 @@ export type View = "devices" | "sessions" | "recordings" | "diagnostics" | "auto
 export type FeatureNode = { tag: string; attrs: Record<string, string | boolean>; children: Array<FeatureNode | string> };
 export type DashboardSnapshot = {
   devices: Device[]; disabledDevices: Device[]; selectedId: string; currentView: View;
-  overview: Overview | null; loading: boolean; error: string; role: string; ready: boolean;
+  platformAdmin?: boolean; features?: Record<string,boolean>; overview: Overview | null; loading: boolean; error: string; role: string; ready: boolean;
 };
 export type DashboardController = {
   request: (url: string, options?: RequestInit) => Promise<unknown>;

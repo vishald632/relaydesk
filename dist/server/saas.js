@@ -1,3 +1,4 @@
+import {featureDefinitions, planFeatures} from './plan-features.js';
 // Manual beta subscriptions. Only a platform administrator grants paid-plan
 // access; no payment collection or automatic renewals are represented as live.
 export function saasService(env, dependencies) {
@@ -10,7 +11,7 @@ export function saasService(env, dependencies) {
     if (!user.platformAdmin || user.role !== 'administrator' || user.nativeLaunchId) throw new HttpError(403, 'Only the RelayDesk platform administrator can manage companies and subscriptions.');
   }
   async function license(workspaceId) {
-    const row = await first('SELECT s.*, w.name AS workspace_name, w.status AS workspace_status, p.name AS plan_name, p.device_limit, p.technician_limit, p.trial_days FROM workspace_subscriptions s JOIN workspaces w ON w.id=s.workspace_id JOIN subscription_plans p ON p.id=s.plan_id WHERE s.workspace_id=?', workspaceId);
+    const row = await first('SELECT s.*, w.name AS workspace_name, w.status AS workspace_status, p.name AS plan_name, p.device_limit, p.technician_limit, p.trial_days, p.features_json, p.price_minor, p.currency, p.billing_interval FROM workspace_subscriptions s JOIN workspaces w ON w.id=s.workspace_id JOIN subscription_plans p ON p.id=s.plan_id WHERE s.workspace_id=?', workspaceId);
     if (!row) throw new HttpError(403, 'This account has no company workspace. Contact your administrator.');
     return row;
   }
@@ -18,6 +19,11 @@ export function saasService(env, dependencies) {
   async function requireAccess(workspaceId) {
     const row = await license(workspaceId);
     if (!entitled(row)) throw new HttpError(402, 'This company subscription is inactive or expired. Ask the platform administrator to renew it in Billing.');
+    return row;
+  }
+  async function requireFeature(workspaceId, feature) {
+    const row = await requireAccess(workspaceId);
+    if (!planFeatures(row.features_json)[feature]) throw new HttpError(403, 'Your plan does not include ' + featureDefinitions[feature] + '. Contact your administrator.');
     return row;
   }
   async function usage(workspaceId) {
@@ -30,20 +36,20 @@ export function saasService(env, dependencies) {
   function subscription(row) {
     return { planId: row.plan_id, planName: row.plan_name, status: Number(row.expires_at) <= Date.now() && ['active','trialing'].includes(row.status) ? 'expired' : row.status,
       storedStatus: row.status, expiresAt: Number(row.expires_at), revision: Number(row.revision), billingMode: 'manual', active: entitled(row),
-      limits: { devices: Number(row.device_limit), technicians: Number(row.technician_limit) } };
+      features:planFeatures(row.features_json), priceMinor:row.price_minor ?? null, currency:row.currency, billingInterval:row.billing_interval, limits: { devices: Number(row.device_limit), technicians: Number(row.technician_limit) } };
   }
   async function summary(user) {
     const row = await license(user.workspaceId);
     const [counts, plans, events] = await Promise.all([
-      usage(user.workspaceId), all('SELECT id,name,device_limit AS deviceLimit,technician_limit AS technicianLimit,trial_days AS trialDays FROM subscription_plans WHERE public=1 ORDER BY device_limit'),
+      usage(user.workspaceId), all('SELECT id,name,device_limit AS deviceLimit,technician_limit AS technicianLimit,trial_days AS trialDays,features_json,price_minor AS priceMinor,currency,billing_interval AS billingInterval FROM subscription_plans WHERE ' + (user.platformAdmin ? 'public=1' : 'id=?') + ' ORDER BY device_limit', ...(user.platformAdmin ? [] : [row.plan_id])),
       user.role==='administrator' ? all('SELECT action,detail_json,created_at FROM subscription_events WHERE workspace_id=? ORDER BY created_at DESC LIMIT 30',user.workspaceId) : [],
     ]);
-    return json({ workspace: { id:user.workspaceId,name:row.workspace_name,status:row.workspace_status }, subscription:subscription(row), usage:counts, plans,
-      platformAdmin: Boolean(user.platformAdmin), events:events.map(e=>({action:e.action,detail:JSON.parse(e.detail_json),createdAt:Number(e.created_at)})) });
+    return json({ workspace: { id:user.workspaceId,name:row.workspace_name,status:row.workspace_status }, subscription:subscription(row), usage:counts, plans:plans.map(({features_json,...plan})=>({...plan,features:planFeatures(features_json)})), featureDefinitions,
+      platformAdmin: Boolean(user.platformAdmin), events:events.map(e=>({action:e.action,detail:user.platformAdmin ? JSON.parse(e.detail_json) : {planId:JSON.parse(e.detail_json).planId,status:JSON.parse(e.detail_json).status,expiresAt:JSON.parse(e.detail_json).expiresAt},createdAt:Number(e.created_at)})) });
   }
   async function companies(user) {
     platform(user);
-    const rows = await all(`SELECT w.id,w.name AS workspace_name,w.status AS workspace_status,s.*,p.name AS plan_name,p.device_limit,p.technician_limit,
+    const rows = await all(`SELECT w.id,w.name AS workspace_name,w.status AS workspace_status,s.*,p.name AS plan_name,p.device_limit,p.technician_limit,p.features_json,p.price_minor,p.currency,p.billing_interval,
       (SELECT COUNT(*) FROM devices d WHERE d.workspace_id=w.id AND d.revoked_at IS NULL) AS device_count,
       (SELECT COUNT(*) FROM technicians t WHERE t.workspace_id=w.id AND t.status='active') AS technician_count
       ,EXISTS(SELECT 1 FROM technicians t WHERE t.workspace_id=w.id AND t.role='administrator' AND t.status='active' AND t.password_hash IS NULL) AS needs_setup
@@ -57,7 +63,7 @@ export function saasService(env, dependencies) {
     if(!name||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw new HttpError(400,'Enter a company name and valid administrator email.');
     if(await first('SELECT id FROM technicians WHERE lower(email)=?',email))throw new HttpError(409,'This email already has an account. Use a different administrator email.');
     const plan=await first('SELECT * FROM subscription_plans WHERE id=? AND public=1',cleanText(body.planId||'starter',60));
-    if(!plan)throw new HttpError(400,'Choose an available beta plan.');
+    if(!plan)throw new HttpError(400,'Choose an available plan.');
     const id=randomToken('company',12),techId=randomToken('tech',16),token=randomToken('setup',32),now=Date.now();
     const setupExpiresAt=now+86400000,expiresAt=now+Number(plan.trial_days)*86400000;
     await db.batch([
@@ -74,7 +80,7 @@ export function saasService(env, dependencies) {
   }
   async function updateSubscription(request,user,id) {
     platform(user);
-    if(id==='global')throw new HttpError(409,'The owner workspace subscription cannot be changed from beta billing.');
+    if(id==='global')throw new HttpError(409,'The owner workspace subscription cannot be changed from subscription management.');
     const body=await parseBody(request,4096),before=await license(id),reason=cleanText(body.reason,300);
     if(reason.length<5)throw new HttpError(400,'Enter a reason or manual billing reference for this change.');
     if(Number(body.revision)!==Number(before.revision))throw new HttpError(409,'This subscription changed. Refresh Billing before saving.');
@@ -92,19 +98,27 @@ export function saasService(env, dependencies) {
       statement('INSERT INTO subscription_events(id,workspace_id,actor_user_id,action,detail_json,created_at) SELECT ?,?,?,\'subscription.updated\',?,? WHERE EXISTS(SELECT 1 FROM workspace_subscriptions WHERE workspace_id=? AND change_id=?)',randomToken('subevt',12),id,user.id,JSON.stringify(detail),now,id,operation),
     ]);
     if(!result[0].meta?.changes)throw new HttpError(409,'This subscription changed. Refresh Billing before saving.');
+    await dependencies.reconcile?.(id);
     await audit('saas.subscription.updated',{workspaceId:id,...detail});
     return json({ok:true,revision:Number(body.revision)+1});
   }
   async function savePlan(request,user,id) {
     platform(user);
-    if(id==='internal')throw new HttpError(409,'The owner beta plan is reserved.');
+    if(id==='internal')throw new HttpError(409,'The owner plan is reserved.');
     const body=await parseBody(request,4096),name=cleanText(body.name,80);
     for(const [key,min,max] of [['deviceLimit',1,1000000],['technicianLimit',1,1000000],['trialDays',1,90]])if(!Number.isSafeInteger(body[key])||body[key]<min||body[key]>max)throw new HttpError(400,'Enter valid device/technician limits and 1–90 trial days.');
     if(!name||!/^[a-z][a-z0-9_-]{1,39}$/.test(id))throw new HttpError(400,'Enter a valid plan name and ID.');
+    const features=body.features===undefined ? planFeatures((await first('SELECT features_json FROM subscription_plans WHERE id=?',id))?.features_json) : body.features;
+    if(!features || Array.isArray(features) || typeof features!=='object' || Object.entries(features).some(([key,value])=>!Object.hasOwn(featureDefinitions,key)||typeof value!=='boolean'))throw new HttpError(400,'Choose valid plan feature switches.');
+    const enabled=planFeatures(features);
+    const price=body.priceMinor===undefined ? null : body.priceMinor;
+    const currency=String(body.currency||'INR').toUpperCase(),interval=body.billingInterval||'month';
+    if((price!==null && (!Number.isSafeInteger(price)||price<0||price>1000000000)) || !/^[A-Z]{3}$/.test(currency) || !['month','year'].includes(interval))throw new HttpError(400,'Enter a valid price, currency and billing period.');
     const exceeds=await first("SELECT s.workspace_id FROM workspace_subscriptions s WHERE s.plan_id=? AND ((SELECT COUNT(*) FROM devices WHERE workspace_id=s.workspace_id AND revoked_at IS NULL)>? OR (SELECT COUNT(*) FROM technicians WHERE workspace_id=s.workspace_id AND status='active')>?) LIMIT 1",id,body.deviceLimit,body.technicianLimit);
     if(exceeds)throw new HttpError(409,'A subscribed company exceeds these limits. Move it to another plan before reducing them.');
-    await statement('INSERT INTO subscription_plans(id,name,device_limit,technician_limit,trial_days,public,updated_at) VALUES(?,?,?,?,?,1,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,device_limit=excluded.device_limit,technician_limit=excluded.technician_limit,trial_days=excluded.trial_days,updated_at=excluded.updated_at',id,name,body.deviceLimit,body.technicianLimit,body.trialDays,Date.now()).run();
-    await audit('saas.plan.updated',{planId:id,name,deviceLimit:body.deviceLimit,technicianLimit:body.technicianLimit,trialDays:body.trialDays});
+    await statement('INSERT INTO subscription_plans(id,name,device_limit,technician_limit,trial_days,public,updated_at,features_json,price_minor,currency,billing_interval) VALUES(?,?,?,?,?,1,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,device_limit=excluded.device_limit,technician_limit=excluded.technician_limit,trial_days=excluded.trial_days,updated_at=excluded.updated_at,features_json=excluded.features_json,price_minor=excluded.price_minor,currency=excluded.currency,billing_interval=excluded.billing_interval',id,name,body.deviceLimit,body.technicianLimit,body.trialDays,Date.now(),JSON.stringify(enabled),price,currency,interval).run();
+    for(const row of await all('SELECT workspace_id FROM workspace_subscriptions WHERE plan_id=?',id))await dependencies.reconcile?.(row.workspace_id);
+    await audit('saas.plan.updated',{planId:id,name,deviceLimit:body.deviceLimit,technicianLimit:body.technicianLimit,trialDays:body.trialDays,features:enabled,priceMinor:price,currency,billingInterval:interval});
     return json({ok:true});
   }
   async function setupLink(request,user,id) {
@@ -119,5 +133,5 @@ export function saasService(env, dependencies) {
     await audit('saas.company.setup_link',{workspaceId:id,administratorId:target.id});
     return json({setupUrl:new URL('/password/reset',request.url).href+'#token='+token,setupExpiresAt});
   }
-  return {summary,companies,createCompany,updateSubscription,savePlan,setupLink,requireAccess,license,entitled};
+  return {summary,companies,createCompany,updateSubscription,savePlan,setupLink,requireAccess,requireFeature,license,entitled};
 }

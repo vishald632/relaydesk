@@ -27,3 +27,6 @@ class_name = "DeviceSignalHub"
 [[migrations]]
 tag = "v1-device-signal-hub"
 new_sqlite_classes = ["DeviceSignalHub"]
+
+[triggers]
+crons = ["0 * * * *"]

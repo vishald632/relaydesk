@@ -2,7 +2,7 @@
 
 Private source repository for RelayDesk on support.printnexas.com.
 
-Current snapshot: dashboard 2.4.11, Windows native agent 2.6.11.
+Current snapshot: dashboard 2.5.0, Windows native agent 2.6.11.
 
 ## Development
 
@@ -53,3 +53,9 @@ behavior require Windows testing; they cannot be validated by the web suite alon
 Development of the separate native technician viewer is on `feature/native-viewer`.
 See [viewer build and Windows validation](viewer/windows-native/README.md).
 The browser viewer stays the default; this preview is not production validated.
+
+## Subscription release
+
+See [subscription upgrade and deployment](docs/subscription-release.md).
+Migration 0018 is required before deploying dashboard 2.5.0. Existing plan
+features default to enabled; online payments remain unconfigured.
