@@ -118,6 +118,7 @@ for(const route of ['join','install'])for(const theme of ['light','dark'])for(co
    const fg=luminance(getComputedStyle(el).color),back=luminance(bg);return {text:el.textContent.slice(0,60),contrast:(Math.max(fg,back)+.05)/(Math.min(fg,back)+.05)};
   });
  });
+ assert.ok(checks.length>=5,`${route}: no consent/header contrast samples were collected`);
  for(const check of checks)assert.ok(check.contrast>=4.5,`${route} ${theme} ${width}: ${check.text} contrast ${check.contrast}`);
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),`${route} overflows at ${width}`);
  if(width===390)await page.screenshot({path:`test-results/relaydesk-${route}-${theme}-mobile.png`,fullPage:true});

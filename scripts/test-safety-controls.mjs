@@ -74,3 +74,13 @@ assert.equal(element('restoreLocalControls').disabled,false,'Restore must stay r
 assert.equal(element('toolbarPrivacy').disabled,false);
 assert.equal(element('toolbarInputPause').disabled,false);
 console.log('Safety visibility: unconfirmed enable, failed restore and downgrade/offline release remain accurate and reachable.');
+
+const confirmation=source.split('\n').find(line=>line.trimStart().startsWith('async function requestSafetyToggle('));
+for(const choice of ['cancel','enable']){
+ const h=harness();let closed;
+ const dialog={open:false,returnValue:'cancel',addEventListener(name,callback){closed=callback;},showModal(){this.open=true;queueMicrotask(()=>{this.open=false;this.returnValue=choice;closed();});}};
+ h.ctx.$=id=>id==='safetyConfirmDialog'?dialog:{textContent:''};h.ctx.document={activeElement:null};
+ vm.runInContext(confirmation,h.ctx);await h.ctx.requestSafetyToggle('privacy');
+ assert.equal(h.commands.length,choice==='cancel'?0:1,'Cancelled confirmation cannot enable a restriction');
+}
+console.log('Safety confirmation: cancel performs no remote action; confirm enables only the connected device.');
