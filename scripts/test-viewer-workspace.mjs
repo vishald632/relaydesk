@@ -63,3 +63,7 @@ win.fire('blur');commands.length=0;surface.fire('wheel',{deltaX:0,deltaY:100,del
 state.controlMode='controller';surface.fire('wheel',{deltaX:0,deltaY:100,deltaMode:0});flush();assert.equal(commands.at(-1).deltaY,-120,'View-only transition left a dead scroll timer');
 commands.length=0;surface.fire('wheel',{deltaX:0,deltaY:100000,deltaMode:0});flush();assert.equal(commands.at(-1).deltaY,-2400);win.fire('blur');flush();
 console.log('Wheel checks passed: pixel/line/page units, fractional deltas, horizontal direction, cursor target ordering, cancellation and bounded packets.');
+
+commands.length=0;surface.fire('wheel',{deltaX:0,deltaY:100,deltaMode:0});win.fire('blur');flush();assert.equal(commands.length,0,'Blur sent cancelled scroll');
+surface.fire('wheel',{deltaX:0,deltaY:100,deltaMode:0});flush();assert.equal(commands.at(-1).deltaY,-120,'Blur left a dead wheel timer');
+commands.length=0;state.streaming=true;surface.fire('pointerdown',{pointerType:'mouse'});surface.fire('pointermove',{pointerType:'mouse',clientX:200});surface.fire('pointerup',{pointerType:'mouse',clientX:250});commands.length=0;surface.fire('pointermove',{pointerType:'mouse',clientX:500});flush();assert.equal(commands.at(-1).action,'move','Drag release left a dead motion timer');assert.equal(commands.at(-1).point.x,.5);
