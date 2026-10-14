@@ -23,6 +23,7 @@ for(const [feature,path,body] of [
  ['recording','/api/admin/recordings',{deviceId:device,reason:'test'}],
  ['automation','/api/admin/automations',{}],
  ['operations',`/api/admin/devices/${device}/operations`,{}],
+ ['operations',`/api/admin/devices/${device}/repair`,{}],
  ['wakeOnLan',`/api/admin/devices/${device}/wake`,{}],
  ['enrollment','/api/admin/install-invites',{name:'denied'}],
 ]) {
@@ -52,7 +53,10 @@ const redeemed=await result('/api/native/launch/redeem',{method:'POST',body:{tic
 // Downgrade reconciliation cancels queued commands, invalidates native sessions,
 // and releases control/privacy without revoking the customer's login or agent.
 sqlite.prepare("INSERT INTO device_control_leases(device_id,session_id,technician_id,technician_name,acquired_at,last_seen_at,expires_at) VALUES(?,?,?,?,?,?,?)").run(device,'fake-session',b.administratorId,'fake-user',Date.now(),Date.now(),Date.now()+30000);
+sqlite.prepare("INSERT INTO commands(id,device_id,actor_user_id,type,payload_json,status,created_at,attempts) VALUES('before-restriction',?,'fake-user','input','{}','pending',?,0)").run(device,Date.now());
 await save({...features,remoteView:false});
+assert.equal(sqlite.prepare("SELECT status FROM commands WHERE id='before-restriction'").get().status,'expired');
+await result(`/api/admin/devices/${device}/commands`,{cookie:b.cookie,method:'POST',body:{type:'input',payload:{action:'click',x:0.5,y:0.5}}},403);
 assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM device_control_leases WHERE device_id=?').get(device).n,0);
 assert.equal((await request(`/api/admin/devices/${device}/viewer-bootstrap`,{headers:{authorization:'RelayDesk-Launch '+redeemed.sessionToken}})).status,401);
 assert.equal((await request('/api/admin/overview',{cookie:b.cookie})).status,200);

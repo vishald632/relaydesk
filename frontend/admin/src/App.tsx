@@ -67,7 +67,7 @@ export function App({ popup = false, initialSnapshot = initial }: { popup?: bool
       </main>
     </div>
     {menuOpen && <button className="menu-scrim" type="button" aria-label="Close navigation" onClick={() => setMenuOpen(false)}/>}
-    {!popup && snapshot.currentView === "devices" && selected && <DeviceDrawer device={selected} controller={controller} role={snapshot.role}/>}
+    {!popup && snapshot.currentView === "devices" && selected && <DeviceDrawer device={selected} controller={controller} role={snapshot.role} features={entitlements?.features || snapshot.features} subscriptionActive={entitlements?.active ?? false}/>}
     {popup && selected && controller && document.getElementById("popupDetailsPanel") && createPortal(<><StartupDiagnostics/><ConnectionTimeline controller={controller} deviceId={selected.id} compact/></>, document.getElementById("popupDetailsPanel")!)}
     {featureTree.dialogs.map((node, index) => <FeatureSurface node={node} key={index}/>)}
     <div className="compat-only" aria-hidden="true"><div id="deviceList"/><div id="deviceEmpty"/><div id="disabledDevicesCard"><span id="disabledDeviceCount"/><button type="button" id="toggleDisabledDevices"/><div id="disabledDeviceList" hidden/></div></div>

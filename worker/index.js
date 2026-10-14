@@ -407,7 +407,7 @@ async function reconcileWorkspaceAccess(env, workspaceId) {
   const devices=await dbAll(env,"SELECT id,name FROM devices WHERE workspace_id=? AND revoked_at IS NULL",workspaceId);
   for(const device of devices) {
     const pending=await dbAll(env,"SELECT id,type,payload_json FROM commands WHERE device_id=? AND status IN ('pending','delivered')",device.id);
-    for(const command of pending){const feature=commandFeature(command.type,safeParse(command.payload_json,{}));if(feature && (!active||!features[feature]))await dbRun(env,"UPDATE commands SET status='expired',completed_at=? WHERE id=?",Date.now(),command.id);}
+    for(const command of pending){const feature=commandFeature(command.type,safeParse(command.payload_json,{}));if(feature && (!active||!features[feature]||(['input','privacy-screen','local-input','clipboard-set','secure-attention'].includes(command.type)&&(!features.remoteControl||!features.remoteView))))await dbRun(env,"UPDATE commands SET status='expired',completed_at=? WHERE id=?",Date.now(),command.id);}
     if(!active || !features.remoteView || !features.nativeViewer)await dbRun(env,"UPDATE native_launch_sessions SET revoked_at=? WHERE device_id=? AND revoked_at IS NULL",Date.now(),device.id);
     if(!active || !features.remoteView){const stream=await ensureRealtimeRow(env,device.id);await deactivateRealtime(env,device.id,stream.generation,null);}
     if(!active || !features.remoteView || !features.remoteControl)await dbRun(env,"DELETE FROM device_control_leases WHERE device_id=?",device.id);
@@ -1757,11 +1757,13 @@ async function controlLease(request, env, user, deviceId, action) {
   await ownedDevice(env,user,deviceId);
   if (action === "state") return json(controlLeaseJson(await currentControlLease(env, deviceId), user));
   if (action === "acquire") {
+    await saas(env).requireFeature(user.workspaceId,"remoteView");
     await saas(env).requireFeature(user.workspaceId,"remoteControl");
     const body = await request.json().catch(() => ({}));
     return json(await acquireControlLease(env, user, deviceId, Boolean(body.force)));
   }
   if (action === "keepalive") {
+    await saas(env).requireFeature(user.workspaceId,"remoteView");
     await saas(env).requireFeature(user.workspaceId,"remoteControl");
     await saas(env).requireAccess(user.workspaceId);
     const changed = await dbRun(env, "UPDATE device_control_leases SET last_seen_at = ?, expires_at = ? WHERE device_id = ? AND session_id = ? AND expires_at > ?", Date.now(), Date.now() + CONTROL_LEASE_MS, deviceId, user.securitySessionId, Date.now());
@@ -2149,6 +2151,7 @@ function validateCommand(type, rawPayload) {
 }
 
 async function queueRepair(env, user, deviceId) {
+  await saas(env).requireFeature(user.workspaceId,"operations");
   await saas(env).requireAccess(user.workspaceId);
   const device = await ownedDevice(env, user, deviceId, false, "control");
   if (!supportsCommand(device, "diagnose-repair")) throw new HttpError(409, "Upgrade this native agent to 2.6.0 for Diagnose and Repair.");
@@ -2320,7 +2323,7 @@ async function queueCommand(request, env, user, deviceId) {
   const device = await ownedDevice(env, user, deviceId, false, viewingOnly ? "view" : "control");
   const planFeature=commandFeature(type,payload);
   if(planFeature)await saas(env).requireFeature(user.workspaceId,planFeature);
-  if(!viewingOnly && planFeature && ["input","privacy-screen","local-input","clipboard-set","secure-attention"].includes(type))await saas(env).requireFeature(user.workspaceId,"remoteControl");
+  if(!viewingOnly && planFeature && ["input","privacy-screen","local-input","clipboard-set","secure-attention"].includes(type)){await saas(env).requireFeature(user.workspaceId,"remoteControl");await saas(env).requireFeature(user.workspaceId,"remoteView");}
   if (type === "clipboard-set" && deviceAccessPolicy(device).clipboardMode === "disabled") throw new HttpError(403, "Clipboard is disabled by device policy.");
   const safetyRelease = (type === "privacy-screen" || type === "local-input") && payload.enabled === false;
   if (!safetyRelease && !(type === "stream-config" && payload.active === false)) await saas(env).requireAccess(user.workspaceId);
@@ -2642,6 +2645,7 @@ async function recordingContent(request, env, user, recordingId) {
 }
 
 async function deviceUninstall(request, env, user, deviceId) {
+  if(request.method!=="GET")await saas(env).requireFeature(user.workspaceId,"operations");
   requireRole(user, ["administrator"]);
   const device = await ownedDevice(env, user, deviceId, true);
   await dbRun(env, "UPDATE commands SET status = 'expired', completed_at = ? WHERE device_id = ? AND type = 'agent-uninstall' AND status IN ('pending','delivered') AND created_at < ?", Date.now(), deviceId, Date.now() - 7 * 86400000);
@@ -2705,6 +2709,7 @@ async function restoreDevice(env, user, deviceId) {
 }
 
 async function rotateAgentSecret(request, env, user, deviceId) {
+  await saas(env).requireFeature(user.workspaceId,"operations");
   requireRole(requireReauth(user), ["administrator"]);
   const device = await ownedDevice(env, user, deviceId);
   if (!supportsCommand(device, "rotate-secret")) throw new HttpError(409, "Secret rotation is not supported by this installed native agent.");
@@ -3113,7 +3118,7 @@ async function agentCommands(request, env, agentId) {
   );
   const license=await saas(env).license(env._workspaceId), active=saas(env).entitled(license), features=planFeatures(license.features_json);
   const allowed=[];
-  for(const row of rows){const payload=safeParse(row.payload_json,{}),feature=commandFeature(row.type,payload);if(feature && (!active||!features[feature] || (["input","privacy-screen","local-input","clipboard-set","secure-attention"].includes(row.type)&&!features.remoteControl))){await dbRun(env,"UPDATE commands SET status='expired',completed_at=? WHERE id=?",now,row.id);}else allowed.push(row);}
+  for(const row of rows){const payload=safeParse(row.payload_json,{}),feature=commandFeature(row.type,payload);if(feature && (!active||!features[feature] || (["input","privacy-screen","local-input","clipboard-set","secure-attention"].includes(row.type)&&(!features.remoteControl||!features.remoteView)))){await dbRun(env,"UPDATE commands SET status='expired',completed_at=? WHERE id=?",now,row.id);}else allowed.push(row);}
   rows=allowed;
   for (const row of rows) if (row.type === "operation-run") {
     const id = safeParse(row.payload_json, {}).operationId;
