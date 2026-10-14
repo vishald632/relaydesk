@@ -12,6 +12,7 @@ function renderedContrast(selectors){
 }
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
 const page=await browser.newPage({viewport:{width:1440,height:1000}});
+await page.addInitScript(()=>window.addEventListener('relaydesk:dashboard',event=>{window.__drawerSnapshot=structuredClone(event.detail)}));
 const errors=[];page.on('pageerror',error=>errors.push(error.message));
 for(let attempt=0;attempt<60;attempt++){
  try{const ready=await fetch('http://127.0.0.1:4178/admin');if(ready.ok)break;}catch{}
@@ -112,6 +113,15 @@ await page.waitForFunction(()=>!document.querySelector('.main').inert);
 const detailButton=page.getByRole('button',{name:'Details for Bravo device',exact:true});await detailButton.waitFor();
 await detailButton.focus();assert.equal(await detailButton.evaluate(el=>el===document.activeElement),true);await page.keyboard.press('Enter');
 const drawer=page.getByRole('dialog',{name:'Device details for Bravo device',exact:true});await drawer.waitFor();
+// Refreshing metadata and changing optional sections must not duplicate keyed drawer components.
+for(let update=0;update<20;update++){
+ await page.evaluate(i=>{const next=structuredClone(window.__drawerSnapshot);next.features={...next.features,nativeViewer:i%2===0};next.devices=next.devices.map(d=>({...d,readiness:{...d.readiness,videoState:i%2?'ready':'capturing'}}));window.dispatchEvent(new CustomEvent('relaydesk:dashboard',{detail:next}));},update);
+ await page.evaluate(()=>new Promise(requestAnimationFrame));
+ assert.equal(await drawer.locator('.device-readiness').count(),1,'Readiness section duplicated on refresh');
+ assert.equal(await drawer.locator('.device-policy').count(),1,'Device policy duplicated on refresh');
+ assert.equal(await drawer.locator('.device-preview').count(),1,'Preview duplicated on refresh');
+}
+await page.screenshot({path:'test-results/relaydesk-device-drawer-single-sections.png',fullPage:true});
 await page.keyboard.press('Shift+Tab');assert.ok(await drawer.evaluate(el=>el.contains(document.activeElement)),'Device drawer focus escaped');
 await page.keyboard.press('Escape');await drawer.waitFor({state:'hidden'});
 assert.equal(await detailButton.evaluate(el=>el===document.activeElement),true,'Device details did not return keyboard focus');

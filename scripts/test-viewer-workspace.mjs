@@ -52,3 +52,14 @@ commands.length=0;surface.fire('pointerdown',{pointerType:'mouse',clientX:250,cl
 commands.length=0;surface.fire('pointerdown',{pointerType:'mouse'});surface.fire('pointermove',{pointerType:'mouse',clientX:200});surface.fire('pointerup',{pointerType:'mouse',clientX:250});flush();assert.deepEqual(commands.map(c=>c.action),['down','up'],'No stale move after drag release');assert.equal(commands[1].point.x,.25);
 assert.ok(!adminUiDefinition.styles.includes('cursor:crosshair'));
 console.log('Viewer input checks passed: immediate mouse/touch clicks, no delayed duplicates, double-click tool, drag release coordinates, cancellation and capabilities.');
+
+// Wheel normalization and target ordering across browsers and high-resolution trackpads.
+commands.length=0;surface.fire('wheel',{deltaX:0,deltaY:100,deltaMode:0,clientX:600,clientY:300});flush();
+assert.deepEqual(commands.map(c=>c.action),['move','wheel']);assert.equal(commands[0].point.x,.6);assert.equal(commands[1].deltaY,-120);
+commands.length=0;surface.fire('wheel',{deltaX:3,deltaY:-3,deltaMode:1});flush();assert.equal(commands.at(-1).deltaX,120);assert.equal(commands.at(-1).deltaY,120);
+commands.length=0;surface.fire('wheel',{deltaX:0,deltaY:1,deltaMode:2});flush();assert.equal(commands.at(-1).deltaY,-720);
+commands.length=0;for(let i=0;i<10;i++){surface.fire('wheel',{deltaX:0,deltaY:.1,deltaMode:0});flush();}assert.equal(commands.filter(c=>c.action==='wheel').reduce((n,c)=>n+c.deltaY,0),-1,'Fractional trackpad scroll was discarded');
+win.fire('blur');commands.length=0;surface.fire('wheel',{deltaX:0,deltaY:100,deltaMode:0});state.controlMode='view-only';flush();assert.equal(commands.length,0);
+state.controlMode='controller';surface.fire('wheel',{deltaX:0,deltaY:100,deltaMode:0});flush();assert.equal(commands.at(-1).deltaY,-120,'View-only transition left a dead scroll timer');
+commands.length=0;surface.fire('wheel',{deltaX:0,deltaY:100000,deltaMode:0});flush();assert.equal(commands.at(-1).deltaY,-2400);win.fire('blur');flush();
+console.log('Wheel checks passed: pixel/line/page units, fractional deltas, horizontal direction, cursor target ordering, cancellation and bounded packets.');

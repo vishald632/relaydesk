@@ -5,8 +5,9 @@ export function normalizeLiveInput(payload) {
   const action=payload.action;
   const number=(value,min,max)=>{if(typeof value!=="number"||!Number.isFinite(value)||value<min||value>max)throw Error("Invalid input coordinates or wheel delta.");return value;};
   if(["click","move","down","up","double-click"].includes(action)){
-    if(!["left","right","middle"].includes(payload.button))throw Error("Invalid pointer button.");
-    return {action,button:payload.button,x:number(payload.x,0,1),y:number(payload.y,0,1)};
+    const button=action==='move'&&payload.button===undefined?'left':payload.button;
+    if(!["left","right","middle"].includes(button))throw Error("Invalid pointer button.");
+    return {action,button,x:number(payload.x,0,1),y:number(payload.y,0,1)};
   }
   if(action==="wheel")return {action,deltaX:Math.round(number(payload.deltaX,-2400,2400)),deltaY:Math.round(number(payload.deltaY,-2400,2400))};
   if(action==="type") {if(typeof payload.text!=="string"||payload.text.length>2000)throw Error("Invalid input text.");return {action,text:payload.text};}

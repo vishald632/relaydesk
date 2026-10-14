@@ -47,6 +47,7 @@ export class LiveInputHub {
         return true;
       }
       const authority=await liveInputAuthority(this.env,identity,now);
+      const authorizationMs=Date.now()-now;
       // Completion receipts can be removed while the D1 authorization is awaited.
       const current=this.identity(socket);identity.pending=current.pending||[];identity.auditCount=current.auditCount||0;
       if(message.type==='input.ping'){this.send(socket,{type:'input.pong',serverNow:Date.now()});return true;}
@@ -65,7 +66,7 @@ export class LiveInputHub {
       identity.pending.push({sequence:message.sequence,agentSocketId:this.identity(agent).id,at:now});
       socket.serializeAttachment(identity);
       this.send(agent,{type:'input.batch',channelId:identity.id,sequence:message.sequence,events,deadline:Date.now()+1000,serverNow:Date.now()});
-      this.send(socket,{type:'input.accepted',sequence:message.sequence});
+      this.send(socket,{type:'input.accepted',sequence:message.sequence,authorizationMs,serverQueueMs:Math.max(0,now-receivedAt)});
       // Audit aggregates contain counts only, never typed text or key values.
       identity.auditCount=(identity.auditCount||0)+events.length;
       if(now-(identity.auditAt||0)>=5000){

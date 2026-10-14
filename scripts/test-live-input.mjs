@@ -62,6 +62,7 @@ for(const mutation of [
  sqlite.prepare('UPDATE security_sessions SET revoked_at=NULL WHERE id=?').run(principal.sessionId);
 }
 await assert.rejects(liveInputAuthority(env,{...principal,workspaceId:'global'}));
+assert.deepEqual(normalizeLiveInput({action:'move',x:.2,y:.3}),{action:'move',button:'left',x:.2,y:.3});
 for(const invalid of [{action:'move',button:'left',x:Infinity,y:0},{action:'key-state',key:'A',pressed:'false'},{action:'shell',text:'no'},{action:'type',text:'x'.repeat(2001)}])assert.throws(()=>normalizeLiveInput(invalid));
 const launch=await (await request(`/api/admin/devices/${deviceId}/native-launch`,{cookie:b.cookie,method:'POST',body:{viewOnly:false}})).json();
 assert.ok(launch.uri);
@@ -85,7 +86,7 @@ await pump.send(key(true));assert.equal(pump.queue.length,0,'Pre-ready input was
 clock=951;sockets[0].onmessage({data:JSON.stringify({type:'input.ready'})});
 await pump.send(key(true));await pump.send(key(false));pump.flush();assert.deepEqual(JSON.parse(JSON.stringify(sockets[0].sent[0].events)),[key(true),key(false)]);
 for(let i=0;i<100;i++)await pump.send({action:'move',button:'left',x:i/100,y:0});assert.equal(pump.queue.length,1);
-sockets[0].onmessage({data:JSON.stringify({type:'input.accepted',sequence:1})});assert.equal(sockets[0].sent[1].events[0].x,.99);
-clock=961;sockets[0].onmessage({data:JSON.stringify({type:'input.result',sequence:1,ok:true,executionMs:1})});assert.equal(ctx.window.relaydeskInputStats.medianMs,10);
+clock=959;sockets[0].onmessage({data:JSON.stringify({type:'input.accepted',sequence:1,authorizationMs:4,serverQueueMs:1})});assert.equal(sockets[0].sent[1].events[0].x,.99);
+clock=961;sockets[0].onmessage({data:JSON.stringify({type:'input.result',sequence:1,ok:true,executionMs:1})});assert.equal(ctx.window.relaydeskInputStats.medianMs,10);assert.equal(ctx.window.relaydeskInputStats.acceptanceMedianMs,8);assert.equal(ctx.window.relaydeskInputStats.authorizationMedianMs,4);assert.equal(ctx.window.relaydeskInputStats.serverQueueMedianMs,1);assert.equal(ctx.window.relaydeskInputStats.executionMedianMs,1);
 sockets[0].onclose();assert.equal(faults,1);await assert.rejects(pump.send(key(true)));assert.equal(pump.queue.length,0);pump.start(deviceId);assert.equal(sockets.length,2,'Closed socket prevented reconnect');assert.equal(pump.blocked,false);
 console.log('Live input passed: no command writes, ordered events, acknowledgements, count-only audit, replay denial, current permission/revocation/takeover checks, pointer coalescing, metrics and no fallback after disconnect.');
