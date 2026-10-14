@@ -26,3 +26,6 @@ viewer/windows-native/artifacts/
 viewer/windows-native/**/bin/
 viewer/windows-native/**/obj/
 viewer/windows-native/**/vcpkg_installed/
+
+backups/
+test-results/

@@ -45,7 +45,7 @@ export type Overview = {
   };
 };
 
-export type View = "devices" | "sessions" | "recordings" | "diagnostics" | "automation" | "security" | "audit";
+export type View = "devices" | "sessions" | "recordings" | "diagnostics" | "automation" | "security" | "audit" | "billing";
 export type FeatureNode = { tag: string; attrs: Record<string, string | boolean>; children: Array<FeatureNode | string> };
 export type DashboardSnapshot = {
   devices: Device[]; disabledDevices: Device[]; selectedId: string; currentView: View;

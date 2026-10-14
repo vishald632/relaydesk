@@ -71,7 +71,7 @@ class R2Bucket {
 }
 
 const sqlite = new DatabaseSync(":memory:");
-for (const filename of ["0000_relaydesk_core.sql", "0001_durable_signaling.sql", "0002_one_file_install.sql", "0003_realtime_streaming.sql", "0004_reliability_center.sql", "0005_security_center.sql", "0006_device_operations.sql", "0007_native_host_viewer.sql", "0008_connectivity_operations_recording_wol.sql", "0009_session_control_and_automation.sql", "0010_native_media_pipeline.sql", "0011_viewer_lifecycle.sql", "0012_connection_events.sql", "0013_email_password_login.sql", "0014_native_update_rollout.sql", "0015_device_access_readiness.sql", "0016_native_viewer_sessions.sql"]) {
+for (const filename of ["0000_relaydesk_core.sql", "0001_durable_signaling.sql", "0002_one_file_install.sql", "0003_realtime_streaming.sql", "0004_reliability_center.sql", "0005_security_center.sql", "0006_device_operations.sql", "0007_native_host_viewer.sql", "0008_connectivity_operations_recording_wol.sql", "0009_session_control_and_automation.sql", "0010_native_media_pipeline.sql", "0011_viewer_lifecycle.sql", "0012_connection_events.sql", "0013_email_password_login.sql", "0014_native_update_rollout.sql", "0015_device_access_readiness.sql", "0016_native_viewer_sessions.sql", "0017_saas_beta.sql"]) {
   const migration = await readFile(new URL(`../drizzle/${filename}`, import.meta.url), "utf8");
   sqlite.exec(migration.replaceAll("--> statement-breakpoint", ""));
 }
@@ -199,6 +199,8 @@ assert.equal((await request(`/api/admin/devices/${enrollment.agentId}/native-lau
 assert.equal((await request(`/api/admin/devices/${enrollment.agentId}/commands`,{method:'POST',headers:nativeHeaders,body:JSON.stringify({type:'rotate-secret',payload:{}})})).status,403);
 assert.equal((await request(`/api/admin/devices/${enrollment.agentId}/viewer-bootstrap`,{headers:nativeHeaders})).status,200);
 const nativeRow=sqlite.prepare('SELECT * FROM native_launch_sessions WHERE device_id=? ORDER BY created_at DESC LIMIT 1').get(enrollment.agentId);
+// Preserve the last-administrator invariant while testing native credential revocation.
+sqlite.prepare("INSERT INTO technicians(id,email,name,role,status,created_at,workspace_id) VALUES('native-backup-admin','native-backup@example.test','Backup admin','administrator','active',?,?)").run(Date.now(),sqlite.prepare('SELECT workspace_id FROM technicians WHERE id=?').get(nativeRow.technician_id).workspace_id);
 sqlite.prepare("UPDATE technicians SET status='disabled' WHERE id=?").run(nativeRow.technician_id);
 assert.equal((await request(`/api/admin/devices/${enrollment.agentId}/viewer-bootstrap`,{headers:nativeHeaders})).status,401);
 sqlite.prepare("UPDATE technicians SET status='active' WHERE id=?").run(nativeRow.technician_id);
