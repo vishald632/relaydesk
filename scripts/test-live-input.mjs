@@ -13,7 +13,7 @@ await liveInputAuthority(env,principal);
 function socket(identity){return {identity,sent:[],closed:false,deserializeAttachment(){return this.identity;},serializeAttachment(v){this.identity={...v};},send(v){this.sent.push(JSON.parse(v));},close(){this.closed=true;}};}
 const hash=sqlite.prepare('SELECT secret_hash FROM devices WHERE id=?').get(deviceId).secret_hash;
 const agent=socket({role:'input-agent',id:'agent-channel',deviceId,workspaceId:b.workspaceId,secretHash:hash});
-const viewer=socket({...principal});const hub=new LiveInputHub({getWebSockets:()=>[agent,viewer]},env);
+const viewer=socket({...principal,agentSocketId:'agent-channel'});const hub=new LiveInputHub({getWebSockets:()=>[agent,viewer]},env);
 const key=(pressed)=>({action:'key-state',key:'A',pressed});
 const batch={type:'input.batch',sequence:1,events:[key(true),key(false)]};
 const before=sqlite.prepare('SELECT COUNT(*) AS n FROM commands').get().n;
@@ -21,10 +21,29 @@ await hub.message(viewer,JSON.stringify(batch));
 assert.deepEqual(agent.sent.at(-1).events,[key(true),key(false)]);
 assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM commands').get().n,before,'Live input entered the durable command queue');
 assert.equal(viewer.sent.at(-1).type,'input.accepted');
+const rogue=socket({...agent.identity,id:'different-agent'});
+await hub.message(rogue,JSON.stringify({type:'input.result',channelId:principal.id,sequence:1,ok:true,executionMs:1}));
+assert.equal(viewer.sent.at(-1).type,'input.accepted','A different agent completed a batch');
 await hub.message(agent,JSON.stringify({type:'input.result',channelId:principal.id,sequence:1,ok:true,executionMs:1}));
 assert.equal(viewer.sent.at(-1).type,'input.result');
 const audit=sqlite.prepare("SELECT detail_json FROM audit_events WHERE action='live_input.activity' ORDER BY created_at DESC LIMIT 1").get();assert.deepEqual(JSON.parse(audit.detail_json),{eventCount:2});
 await hub.message(viewer,JSON.stringify(batch));assert.equal(viewer.closed,true,'Duplicate sequence accepted');
+// Heartbeats and completion receipts do not block on another D1 validation or audit write.
+const fastHub=new LiveInputHub({getWebSockets:()=>[agent]}, {DB:{prepare(){throw Error('Heartbeat queried D1')}}});
+await fastHub.message(agent,JSON.stringify({type:'input.ping'}));assert.equal(agent.sent.at(-1).type,'input.pong');
+let releaseAudit,releaseAuth,authStarted;
+const auditGate=new Promise(r=>releaseAudit=r),authGate=new Promise(r=>releaseAuth=r),entered=new Promise(r=>authStarted=r);
+let holdAuth=false;const auditViewer=socket({...principal,id:'audit-viewer',agentSocketId:'agent-channel'});const work=[];
+const delayedDb={prepare(sql){const statement=env.DB.prepare(sql);return {bind(...args){statement.bind(...args);return this},async first(){if(holdAuth&&sql.includes('FROM devices d')){authStarted();await authGate;}return statement.first()},async run(){if(sql.startsWith('INSERT INTO audit_events'))await auditGate;return statement.run()}}}};
+const delayedHub=new LiveInputHub({getWebSockets:()=>[agent,auditViewer],waitUntil:p=>work.push(p)}, {...env,DB:delayedDb});
+await Promise.race([delayedHub.message(auditViewer,JSON.stringify(batch)),new Promise((_,reject)=>setTimeout(()=>reject(Error('Audit blocked input acceptance')),100))]);
+assert.equal(auditViewer.sent.at(-1).type,'input.accepted');
+holdAuth=true;const second=delayedHub.message(auditViewer,JSON.stringify({...batch,sequence:2}));await entered;
+await delayedHub.message(agent,JSON.stringify({type:'input.result',channelId:'audit-viewer',sequence:1,ok:true,executionMs:1}));
+assert.equal(auditViewer.sent.at(-1).type,'input.result','Completion waited behind authorization');
+releaseAuth();await second;assert.deepEqual(auditViewer.identity.pending.map(p=>p.sequence),[2],'Awaited authorization resurrected an old receipt');
+releaseAudit();await Promise.all(work);
+const retired=socket({...agent.identity,id:'retired-agent'});await delayedHub.close(retired);assert.equal(auditViewer.closed,false,'Retired agent closed a new viewer');
 for(const mutation of [
  ()=>sqlite.prepare("UPDATE workspace_subscriptions SET expires_at=0 WHERE workspace_id=?").run(b.workspaceId),
  ()=>sqlite.prepare("UPDATE subscription_plans SET features_json=? WHERE id='mini'").run(JSON.stringify({remoteControl:false})),
@@ -57,14 +76,16 @@ sqlite.prepare("UPDATE subscription_plans SET features_json=? WHERE id='mini'").
 sqlite.prepare("UPDATE subscription_plans SET features_json='{}' WHERE id='mini'").run();
 
 // Browser protocol ordering/backpressure with a deterministic clock and fake socket.
-let clock=0;const sockets=[];class WS{constructor(){this.readyState=1;this.bufferedAmount=0;this.sent=[];sockets.push(this);}send(v){this.sent.push(JSON.parse(v));}close(){this.readyState=3;}}
-const ctx=vm.createContext({WebSocket:WS,URL,location:{href:'https://example.test/admin'},state:{selected:{agentVersion:'2.6.12'}},document:{getElementById:()=>null},performance:{now:()=>clock},setTimeout:()=>1,clearTimeout(){},setInterval:()=>1,clearInterval(){},window:{},Error});
+let clock=0;const timers=[];const sockets=[];class WS{constructor(){this.readyState=1;this.bufferedAmount=0;this.sent=[];sockets.push(this);}send(v){this.sent.push(JSON.parse(v));}close(){this.readyState=3;}}
+const ctx=vm.createContext({WebSocket:WS,URL,location:{href:'https://example.test/admin'},state:{selected:{agentVersion:'2.6.12'}},document:{getElementById:()=>null},performance:{now:()=>clock},setTimeout:(fn,ms)=>{timers.push({fn,ms});return timers.length},clearTimeout(){},setInterval:()=>1,clearInterval(){},window:{},Error});
 vm.runInContext(liveInputClientScript.slice(0,liveInputClientScript.indexOf('  const liveInput='))+';globalThis.Pump=LiveInputPump;',ctx);
 let faults=0;const pump=new ctx.Pump({fallback:()=>{throw Error('Unexpected HTTP fallback')},failed:()=>faults++});pump.start(deviceId);
-sockets[0].onmessage({data:JSON.stringify({type:'input.ready'})});
+assert.equal(timers[0].ms,5000);
+await pump.send(key(true));assert.equal(pump.queue.length,0,'Pre-ready input was buffered for replay');assert.equal(sockets[0].sent.length,0);
+clock=951;sockets[0].onmessage({data:JSON.stringify({type:'input.ready'})});
 await pump.send(key(true));await pump.send(key(false));pump.flush();assert.deepEqual(JSON.parse(JSON.stringify(sockets[0].sent[0].events)),[key(true),key(false)]);
 for(let i=0;i<100;i++)await pump.send({action:'move',button:'left',x:i/100,y:0});assert.equal(pump.queue.length,1);
 sockets[0].onmessage({data:JSON.stringify({type:'input.accepted',sequence:1})});assert.equal(sockets[0].sent[1].events[0].x,.99);
-clock=10;sockets[0].onmessage({data:JSON.stringify({type:'input.result',sequence:1,ok:true,executionMs:1})});assert.equal(ctx.window.relaydeskInputStats.medianMs,10);
-sockets[0].onclose();assert.equal(faults,1);await assert.rejects(pump.send(key(true)));assert.equal(pump.queue.length,0);
+clock=961;sockets[0].onmessage({data:JSON.stringify({type:'input.result',sequence:1,ok:true,executionMs:1})});assert.equal(ctx.window.relaydeskInputStats.medianMs,10);
+sockets[0].onclose();assert.equal(faults,1);await assert.rejects(pump.send(key(true)));assert.equal(pump.queue.length,0);pump.start(deviceId);assert.equal(sockets.length,2,'Closed socket prevented reconnect');assert.equal(pump.blocked,false);
 console.log('Live input passed: no command writes, ordered events, acknowledgements, count-only audit, replay denial, current permission/revocation/takeover checks, pointer coalescing, metrics and no fallback after disconnect.');

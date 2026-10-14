@@ -36,6 +36,7 @@ export async function liveInputAuthority(env, identity, now=Date.now()) {
     LEFT JOIN device_control_leases c ON c.device_id=d.id
     WHERE d.id=? AND d.workspace_id=? AND d.revoked_at IS NULL`).bind(identity.technicianId,identity.nativeLaunchId||identity.sessionId,identity.deviceId,identity.workspaceId).first();
   const deny=()=>{throw Error("Live input permission expired or changed. Reconnect and acquire control.");};
+  now=Math.max(now,Date.now());
   if(!row||row.technician_status!=="active"||!['administrator','technician'].includes(row.role)||row.revoked_at!==null||row.session_expiry<=now||row.session_seen+Number(row.session_timeout_minutes)*60000<=now||row.auth_method==='password'&&row.password_updated_at>row.created_at||row.company_status!=="active"||!['active','trialing'].includes(row.subscription_status)||row.subscription_expiry<=now||row.controller_session!==identity.sessionId||row.control_expiry<=now||row.role!=="administrator"&&!row.granted)deny();
   if(!allowedIp(identity.ip||'',row.ip_allowlist))deny();
   if(native&&(row.parent_revoked!==null||row.parent_expiry<=now||row.view_only||!row.redeemed_at))deny();

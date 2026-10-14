@@ -1,4 +1,4 @@
-# Low-latency input release: dashboard 2.5.2 / agent 2.6.12
+# Low-latency input release: dashboard 2.5.3 / agent 2.6.12
 
 The existing video pipeline is preserved. Browser and native viewer live input uses an authenticated per-device WebSocket relay on the existing SIGNAL_HUB Durable Object. Ordinary input avoids the commands table and per-event HTTP result uploads. No new database migration or binding is required.
 
@@ -12,7 +12,7 @@ Older agents keep the compatibility HTTP path. The browser serializes compatibil
 
 ## Release order
 1. Review the PR and CI, including Windows compilation/policy tests and browser regressions.
-2. Deploy dashboard/server 2.5.2 using the existing PowerShell release process, without running migrations.
+2. Deploy dashboard/server 2.5.3 using the existing PowerShell release process, without running migrations.
 3. Build agent 2.6.12 on Windows using agent/windows-native/Build-RelayDeskTestMsi.ps1 for a controlled test, or build-release.ps1 -BuildMsi -CertificateThumbprint <your production certificate> for production signing.
 4. Install/upgrade one test PC. Verify reconnect, company isolation, view-only denial, control takeover, and expiry/suspension during control.
 5. Confirm the viewer says Live input/Input RTT, compare median/p95 timings while typing/clicking/dragging/scrolling, and separately observe visible response. Test modifier keys, punctuation, repeat, focus loss and lost network. There must be no duplicate clicks, stale replay or stuck keys.
@@ -23,3 +23,10 @@ No production deployment, database mutation or installer publication is performe
 
 ## Rollback
 Preserve the old release and installer. Deploy the previous Worker and restore the prior validated agent/client if necessary. This code-only release needs no database restore. The normal durable command path remains for privacy, clipboard, files, operations and legacy agents; its existing authorization and consent rules remain active.
+
+## Dashboard 2.5.3 recovery correction
+The Windows diagnostic measured handshake times of 839–951 ms and heartbeat RTT of 356–456 ms. These are handshake/heartbeat measurements, not input-to-visible-video latency. The prior 500 ms browser startup budget was shorter than those measured handshakes. Browser startup now has five seconds; input is accepted only after readiness, so clicks and keys are never replayed from a slow handshake. Closed/failed sockets can be replaced on reacquisition.
+
+Input remains ordered and every new batch rechecks current D1 authority and credential hash. Agent acknowledgements reference a pending receipt issued to that exact authenticated socket; they do not grant new control and do not require another D1 read. Heartbeats and completions bypass the ordered batch queue. Count-only audits run through Durable Object waitUntil and restore their aggregate count if persistence fails. Replaced agent sockets close only their own viewers. Rejection codes distinguish protocol, authority, backlog and unavailable-agent failures without logging input values.
+
+Agent 2.6.12 remains compatible and does not require reinstallation for this server/client change. The initial diagnostic HTTP 500 is not explained by handshake timing; collect Worker logs if it recurs. Validate on one test PC before wider rollout.
