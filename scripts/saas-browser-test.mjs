@@ -107,8 +107,10 @@ assert.equal(await page.getByRole('heading',{name:'Configure plan and feature pe
 assert.equal(await page.getByText('Starter',{exact:true}).count(),0,'Another plan leaked into the company view');
 await page.getByRole('button',{name:'Toggle navigation',exact:true}).click();
 await page.locator('.sidebar [data-view="devices"]').click();
+await page.getByRole('dialog',{name:'Workspace navigation',exact:true}).waitFor({state:'hidden'});
+await page.waitForFunction(()=>!document.querySelector('.main').inert);
 const detailButton=page.getByRole('button',{name:'Details for Bravo device',exact:true});await detailButton.waitFor();
-await detailButton.focus();await page.keyboard.press('Enter');
+await detailButton.focus();assert.equal(await detailButton.evaluate(el=>el===document.activeElement),true);await page.keyboard.press('Enter');
 const drawer=page.getByRole('dialog',{name:'Device details for Bravo device',exact:true});await drawer.waitFor();
 await page.keyboard.press('Shift+Tab');assert.ok(await drawer.evaluate(el=>el.contains(document.activeElement)),'Device drawer focus escaped');
 await page.keyboard.press('Escape');await drawer.waitFor({state:'hidden'});
