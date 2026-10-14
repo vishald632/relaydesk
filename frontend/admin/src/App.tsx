@@ -9,15 +9,16 @@ import { DeviceDrawer } from "./DeviceDrawer";
 import { DiagnosticsWorkspace } from "./DiagnosticsWorkspace";
 import { RecordingsWorkspace } from "./RecordingsWorkspace";
 import { StartupDiagnostics } from "./StartupDiagnostics";
+import { BillingWorkspace } from "./BillingWorkspace";
 import { ConnectionTimeline } from "./ConnectionTimeline";
 
 const initial: DashboardSnapshot = { devices: [], disabledDevices: [], selectedId: "", currentView: "devices", overview: null, loading: true, error: "", role: "viewer", ready: false };
 const navigation: Array<{ id: View; label: string; group: string }> = [
   { id: "devices", label: "Devices", group: "Workspace" }, { id: "sessions", label: "Live support", group: "Workspace" },
   { id: "recordings", label: "Recordings", group: "Workspace" }, { id: "diagnostics", label: "Diagnostics", group: "Workspace" },
-  { id: "automation", label: "Automation", group: "Manage" }, { id: "security", label: "Security", group: "Manage" }, { id: "audit", label: "Audit history", group: "Manage" },
+  { id: "automation", label: "Automation", group: "Manage" }, { id: "security", label: "Security", group: "Manage" }, { id: "audit", label: "Audit history", group: "Manage" }, { id: "billing", label: "Company & billing", group: "Manage" },
 ];
-const descriptions: Record<View, string> = { devices: "Your computers, ready when you need them.", sessions: "Attended support and customer screen sharing.", recordings: "Saved sessions and recording policies.", diagnostics: "Connection events, agent reports, and recovery.", automation: "Approved background jobs across your fleet.", security: "Technicians, permissions, and active logins.", audit: "Search and export administrative activity." };
+const descriptions: Record<View, string> = { billing: "Company access, plans, capacity and manual beta subscriptions.", devices: "Your computers, ready when you need them.", sessions: "Attended support and customer screen sharing.", recordings: "Saved sessions and recording policies.", diagnostics: "Connection events, agent reports, and recovery.", automation: "Approved background jobs across your fleet.", security: "Technicians, permissions, and active logins.", audit: "Search and export administrative activity." };
 
 export function App({ popup = false, initialSnapshot = initial }: { popup?: boolean; initialSnapshot?: DashboardSnapshot }) {
   const [snapshot, setSnapshot] = useState<DashboardSnapshot>(initialSnapshot);
@@ -51,6 +52,7 @@ export function App({ popup = false, initialSnapshot = initial }: { popup?: bool
         <div className="view">{snapshot.error && !popup && <div className="inline-error" role="alert"><span>{snapshot.error}</span><Button className="small" onClick={() => void controller?.refresh()}>Retry</Button></div>}
           <section id="devicesView" hidden={snapshot.currentView !== "devices"}>{!popup && <FleetWorkspace snapshot={snapshot} controller={controller}/>}<FeatureSurface node={featureTree.viewer}/></section>
           {featureTree.sections.map((node) => <FeatureSurface node={node} key={String(node.attrs.id)}/>)}
+          <section id="billingView" hidden={snapshot.currentView !== "billing"}><BillingWorkspace controller={controller} active={snapshot.ready && snapshot.currentView === "billing"}/></section>
           <section id="diagnosticsView" hidden={snapshot.currentView !== "diagnostics"}><DiagnosticsWorkspace devices={snapshot.devices} controller={controller} active={snapshot.ready && snapshot.currentView === "diagnostics"}/></section>
           <section id="recordingsView" hidden={snapshot.currentView !== "recordings"}><RecordingsWorkspace controller={controller} role={snapshot.role} active={snapshot.ready && snapshot.currentView === "recordings"}/></section>
         </div>

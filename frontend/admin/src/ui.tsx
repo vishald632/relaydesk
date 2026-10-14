@@ -15,6 +15,7 @@ export function Icon({ name, ...props }: { name: string; className?: string }) {
     diagnostics: <><path d="M3 12h4l3-8 4 16 3-8h4"/></>,
     automation: <><path d="m13 2-8 12h6l-1 8 9-12h-6z"/></>,
     security: <><path d="m12 3 8 4v6c0 5-8 8-8 8s-8-3-8-8V7z"/><path d="m8 12 3 3 5-6"/></>,
+    billing: <><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/></>,
     audit: <><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 7h6M9 12h6M9 17h4"/></>,
     search: <><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></>,
     close: <path d="m6 6 12 12M18 6 6 18"/>,

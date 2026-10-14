@@ -7,6 +7,7 @@ import { forbiddenPage, installPage, joinPage, notFoundPage, signInPage } from "
 import { agentReadme, agentScript, configExample, installScript, realtimeMain, realtimePackage, realtimePreload, realtimeRenderer } from "./agent-assets.js";
 import { adminUiAssets } from "./admin-ui-assets.js";
 import { describeSfuFailure } from "./sfu-errors.js";
+import { saasService } from "./saas.js";
 export { DeviceSignalHub } from "./signal-hub.js";
 
 const joinAttempts = new Map();
@@ -311,10 +312,13 @@ async function verifyTotp(secret, code, now = Date.now()) {
   return false;
 }
 
-async function securitySettings(env) { return (await dbFirst(env, "SELECT * FROM security_settings WHERE id = 'global'")) || { session_timeout_minutes: 30, sensitive_reauth_minutes: 5, ip_allowlist: "" }; }
+async function securitySettings(env, workspaceId = env._workspaceId || "global") { return (await dbFirst(env, "SELECT * FROM security_settings WHERE id = ?", workspaceId)) || { session_timeout_minutes: 30, sensitive_reauth_minutes: 5, ip_allowlist: "" }; }
 function ipv4Number(value) { const parts = String(value).split(".").map(Number); return parts.length === 4 && parts.every((part) => Number.isInteger(part) && part >= 0 && part <= 255) ? (((parts[0] << 24) >>> 0) + (parts[1] << 16) + (parts[2] << 8) + parts[3]) >>> 0 : null; }
 function ipAllowed(ip, allowlist) { const entries = String(allowlist || "").split(/[\s,]+/).filter(Boolean); if (!entries.length) return true; return entries.some((entry) => { if (!entry.includes("/")) return entry === ip; const [network, bitsText] = entry.split("/"); const value = ipv4Number(ip); const base = ipv4Number(network); const bits = Number(bitsText); if (value === null || base === null || !Number.isInteger(bits) || bits < 0 || bits > 32) return false; const mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0; return (value & mask) === (base & mask); }); }
-async function securityEvent(env, principal, request, eventType, detail = {}) { await dbRun(env, "INSERT INTO security_events (id, user_id, email, event_type, ip_hash, detail_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)", randomToken("sec", 10), principal?.id || null, principal?.email || null, eventType, await hashToken(requestIp(request)), JSON.stringify(detail).slice(0, 4000), Date.now()); }
+async function securityEvent(env,principal,request,eventType,detail={}) {
+  const workspaceId=principal?.workspaceId||principal?.technician?.workspace_id||(principal?.email?(await dbFirst(env,"SELECT workspace_id FROM technicians WHERE lower(email)=lower(?)",principal.email))?.workspace_id:null)||env._workspaceId||"global";
+  await dbRun(env,"INSERT INTO security_events(id,user_id,email,event_type,ip_hash,detail_json,created_at,workspace_id) VALUES(?,?,?,?,?,?,?,?)",randomToken("sec",10),principal?.id||null,principal?.email||null,eventType,await hashToken(requestIp(request)),JSON.stringify(detail).slice(0,4000),Date.now(),workspaceId);
+}
 
 async function identityAccess(request, env) {
   // Platform identity is allowed only inside the explicitly configured Sites gateway.
@@ -322,13 +326,13 @@ async function identityAccess(request, env) {
   const identity = currentUser(request); if (!identity) return { user: null, allowed: false };
   const owner = parseCsv(env?.ADMIN_USER_IDS).includes(identity.id.toLowerCase()) || parseCsv(env?.ADMIN_EMAILS).includes(identity.email.toLowerCase());
   let technician = await dbFirst(env, "SELECT * FROM technicians WHERE user_id = ? OR lower(email) = lower(?) ORDER BY CASE WHEN user_id = ? THEN 0 ELSE 1 END LIMIT 1", identity.id, identity.email, identity.id);
-  if (owner && !technician) { const id = randomToken("tech", 10); await dbRun(env, "INSERT INTO technicians (id, user_id, email, name, role, status, created_at) VALUES (?, ?, ?, ?, 'administrator', 'active', ?)", id, identity.id, identity.email.toLowerCase(), identity.name, Date.now()); technician = await dbFirst(env, "SELECT * FROM technicians WHERE id = ?", id); }
+  if (owner && !technician) { const id = randomToken("tech", 10); await dbRun(env, "INSERT INTO technicians (id, user_id, email, name, role, status, created_at, platform_admin) SELECT ?, ?, ?, ?, 'administrator', 'active', ?, CASE WHEN NOT EXISTS(SELECT 1 FROM technicians) THEN 1 ELSE 0 END", id, identity.id, identity.email.toLowerCase(), identity.name, Date.now()); technician = await dbFirst(env, "SELECT * FROM technicians WHERE id = ?", id); }
   if (technician && !technician.user_id) { await dbRun(env, "UPDATE technicians SET user_id = ?, name = ? WHERE id = ? AND user_id IS NULL", identity.id, identity.name, technician.id); technician.user_id = identity.id; }
   if (!technician || technician.status !== "active") return { user: identity, allowed: false };
-  return { user: { ...identity, technicianId: technician.id, role: owner ? "administrator" : technician.role, totpEnabled: Boolean(technician.totp_enabled), technician }, allowed: true };
+  return { user: { ...identity, technicianId: technician.id, workspaceId: technician.workspace_id, platformAdmin: Boolean(technician.platform_admin), role: owner ? "administrator" : technician.role, totpEnabled: Boolean(technician.totp_enabled), technician }, allowed: true };
 }
 
-async function requireAdmin(request, env) {
+async function authenticateAdministrator(request, env) {
   const nativeToken = (request.headers.get("authorization") || "").match(/^RelayDesk-Launch\s+(.+)$/i)?.[1];
   if (nativeToken) {
     const now = Date.now();
@@ -337,7 +341,7 @@ async function requireAdmin(request, env) {
     const parent = await dbFirst(env, "SELECT * FROM security_sessions WHERE id = ? AND user_id = ? AND revoked_at IS NULL AND expires_at > ?", launch.parent_session_id || "", launch.user_id, now);
     const technician = await dbFirst(env, "SELECT * FROM technicians WHERE id = ? AND user_id = ? AND status = 'active'", launch.technician_id, launch.user_id);
     if (!parent || !technician) throw new HttpError(401, "The technician login was revoked, expired or disabled.");
-    const settings = await securitySettings(env);
+    const settings = await securitySettings(env, technician.workspace_id);
     if (!ipAllowed(requestIp(request), settings.ip_allowlist)) throw new HttpError(403, "This network is not allowed by the RelayDesk IP policy.");
     const path = new URL(request.url).pathname;
     const devicePath = `/api/admin/devices/${encodeURIComponent(launch.device_id)}/`;
@@ -371,7 +375,7 @@ async function requireAdmin(request, env) {
   if (access.user?.technician?.password_hash) throw new HttpError(401, "Sign in with your RelayDesk email and password.");
   if (!access.user) throw new HttpError(401, "Administrator sign-in is required.");
   if (!access.allowed) throw new HttpError(403, "This account is not authorized to administer RelayDesk.");
-  const settings = await securitySettings(env); if (!ipAllowed(requestIp(request), settings.ip_allowlist)) { await securityEvent(env, access.user, request, "ip.blocked"); throw new HttpError(403, "This network address is not allowed by the RelayDesk IP policy."); }
+  const settings = await securitySettings(env, access.user.technician.workspace_id); if (!ipAllowed(requestIp(request), settings.ip_allowlist)) { await securityEvent(env, access.user, request, "ip.blocked"); throw new HttpError(403, "This network address is not allowed by the RelayDesk IP policy."); }
   const token = cookieValue(request, "rd_session"); if (!token) throw new HttpError(401, "RelayDesk security session required.");
   const now = Date.now(); const session = await dbFirst(env, "SELECT * FROM security_sessions WHERE token_hash = ? AND user_id = ? AND revoked_at IS NULL AND expires_at > ?", await hashToken(token), access.user.id, now);
   if (!session) throw new HttpError(401, "Your RelayDesk security session expired. Verify your identity again.");
@@ -380,6 +384,31 @@ async function requireAdmin(request, env) {
   await dbRun(env, "UPDATE security_sessions SET last_seen_at = ?, expires_at = ? WHERE id = ?", now, expiresAt, session.id);
   await dbRun(env, "UPDATE technicians SET last_activity_at = ? WHERE id = ?", now, access.user.technicianId);
   return { ...access.user, securitySessionId: session.id, reauthUntil: Number(session.reauth_until || 0) };
+}
+
+function saas(env, request = null, user = null) {
+  return saasService(env, { HttpError, json, parseBody, cleanText, randomToken, hashToken,
+    audit: (action, detail) => request && user ? securityEvent(env, user, request, action, detail) : Promise.resolve() });
+}
+async function requireAdmin(request, env) {
+  const user = await authenticateAdministrator(request, env);
+  const tech = user.technician || await dbFirst(env, "SELECT workspace_id,platform_admin FROM technicians WHERE id = ?", user.technicianId);
+  if (!tech?.workspace_id) throw new HttpError(403, "This account has no company workspace.");
+  user.workspaceId = tech.workspace_id;
+  user.platformAdmin = Boolean(tech.platform_admin) && !user.nativeLaunchId;
+  env._workspaceId = user.workspaceId;
+  return user;
+}
+function requirePlatform(user) {
+  if (!user.platformAdmin || user.role !== "administrator" || user.nativeLaunchId) throw new HttpError(403, "This action requires the RelayDesk platform administrator.");
+  return user;
+}
+async function auditWorkspace(env, actorType, actorId, targetType, targetId) {
+  const tables = { device: "devices", session: "support_sessions", automation_job: "automation_jobs", install_invite: "install_invites" };
+  const table = tables[targetType];
+  if (table && targetId) { const row = await dbFirst(env, `SELECT workspace_id FROM ${table} WHERE id = ?`, targetId); if (row) return row.workspace_id; }
+  if (actorType === "admin" && actorId) { const tech = await dbFirst(env, "SELECT workspace_id FROM technicians WHERE user_id = ?", actorId); if (tech) return tech.workspace_id; }
+  return env._workspaceId || "global";
 }
 
 function requireRole(user, roles) { if (!roles.includes(user.role)) throw new HttpError(403, "Your RelayDesk role does not permit this action."); return user; }
@@ -447,7 +476,7 @@ function clamp(value, min, max, fallback) {
 async function writeAudit(env, { actorType, actorId = null, action, targetType, targetId = null, detail = {} }) {
   await dbRun(
     env,
-    "INSERT INTO audit_events (id, actor_type, actor_id, action, target_type, target_id, detail_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO audit_events (id, actor_type, actor_id, action, target_type, target_id, detail_json, created_at, workspace_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     randomToken("evt", 10),
     actorType,
     actorId,
@@ -456,6 +485,7 @@ async function writeAudit(env, { actorType, actorId = null, action, targetType, 
     targetId,
     JSON.stringify(detail).slice(0, 8000),
     Date.now(),
+    await auditWorkspace(env, actorType, actorId, targetType, targetId),
   );
 }
 
@@ -959,6 +989,7 @@ exit 0
 }
 
 async function createInstallInvite(request, env, user) {
+  await saas(env).requireAccess(user.workspaceId);
   const body = await parseBody(request);
   const deviceName = cleanText(body.name || "Customer PC", 80) || "Customer PC";
   let code;
@@ -977,13 +1008,14 @@ async function createInstallInvite(request, env, user) {
   const expiresAt = createdAt + INSTALL_INVITE_TTL_MS;
   await dbRun(
     env,
-    "INSERT INTO install_invites (id, owner_user_id, code_hash, device_name, status, consent_json, created_at, expires_at) VALUES (?, ?, ?, ?, 'open', '{}', ?, ?)",
+    "INSERT INTO install_invites (id, owner_user_id, code_hash, device_name, status, consent_json, created_at, expires_at, workspace_id) VALUES (?, ?, ?, ?, 'open', '{}', ?, ?, ?)",
     inviteId,
     user.id,
     codeHash,
     deviceName,
     createdAt,
     expiresAt,
+    user.workspaceId,
   );
   await writeAudit(env, {
     actorType: "admin",
@@ -1006,6 +1038,7 @@ async function provisionInstallInvite(request, env, enrollment) {
   const now = Date.now();
   const invite = await dbFirst(env, "SELECT * FROM install_invites WHERE code_hash = ? AND status = 'open' AND expires_at > ?", await hashToken(code), now);
   if (!invite) throw new HttpError(404, "This installation code is invalid, expired, or already used.");
+  await saas(env).requireAccess(invite.workspace_id);
   const claim = await dbRun(env, "UPDATE install_invites SET status = 'redeeming' WHERE id = ? AND status = 'open' AND expires_at > ?", invite.id, now);
   if (!claim.success || Number(claim.meta?.changes || 0) !== 1) throw new HttpError(409, "This installation code was already used. Ask the administrator for a new code.");
 
@@ -1022,12 +1055,13 @@ async function provisionInstallInvite(request, env, enrollment) {
   try {
     await dbRun(
       env,
-      "INSERT INTO devices (id, owner_user_id, name, secret_hash, status, monitors_json, stream_quality, stream_width, created_at) VALUES (?, ?, ?, ?, 'offline', '[]', 72, 1280, ?)",
+      "INSERT INTO devices (id, owner_user_id, name, secret_hash, status, monitors_json, stream_quality, stream_width, created_at, workspace_id) VALUES (?, ?, ?, ?, 'offline', '[]', 72, 1280, ?, ?)",
       agentId,
       invite.owner_user_id,
       invite.device_name,
       await hashToken(secret),
       now,
+      invite.workspace_id,
     );
     const redeemed = await dbRun(
       env,
@@ -1110,7 +1144,7 @@ async function installationProgress(request, env, user = null) {
   const progress = object ? JSON.parse(await new Response(object.body).text()) : null;
   if (request.method === "GET") {
     requireRole(user, ["administrator"]);
-    const invite = await dbFirst(env, "SELECT redeemed_device_id FROM install_invites WHERE code_hash = ?", codeHash);
+    const invite = await dbFirst(env, "SELECT redeemed_device_id FROM install_invites WHERE code_hash = ? AND workspace_id = ?", codeHash, user.workspaceId);
     if (!invite) throw new HttpError(404, "Enrollment not found.");
     const device = invite.redeemed_device_id ? await dbFirst(env, "SELECT last_seen_at FROM devices WHERE id = ?", invite.redeemed_device_id) : null;
     return json({ stage: device?.last_seen_at && Date.now() - device.last_seen_at < AGENT_ONLINE_MS ? "online" : progress?.stage || "waiting", message: progress?.message || "", updatedAt: progress?.updatedAt });
@@ -1275,6 +1309,7 @@ async function agentUpdateState(request, env, agentId) {
 }
 
 async function createEnrollment(request, env, user) {
+  await saas(env).requireAccess(user.workspaceId);
   const body = await parseBody(request);
   const name = cleanText(body.name || "Windows device", 80);
   const agentId = randomToken("agent", 10);
@@ -1283,12 +1318,13 @@ async function createEnrollment(request, env, user) {
   const createdAt = Date.now();
   await dbRun(
     env,
-    "INSERT INTO devices (id, owner_user_id, name, secret_hash, status, monitors_json, stream_quality, stream_width, created_at) VALUES (?, ?, ?, ?, 'offline', '[]', 72, 1280, ?)",
+    "INSERT INTO devices (id, owner_user_id, name, secret_hash, status, monitors_json, stream_quality, stream_width, created_at, workspace_id) VALUES (?, ?, ?, ?, 'offline', '[]', 72, 1280, ?, ?)",
     agentId,
     user.id,
     name,
     secretHash,
     createdAt,
+    user.workspaceId,
   );
   await writeAudit(env, {
     actorType: "admin",
@@ -1311,20 +1347,20 @@ async function viewerBootstrap(env, user, deviceId) {
 
 async function adminOverview(env, user) {
   const deviceQuery = user.role === "administrator"
-    ? dbAll(env, "SELECT * FROM devices WHERE revoked_at IS NULL ORDER BY name COLLATE NOCASE")
-    : dbAll(env, "SELECT DISTINCT d.* FROM devices d LEFT JOIN device_permissions dp ON dp.device_id = d.id AND dp.technician_id = ? LEFT JOIN device_group_members gm ON gm.device_id = d.id LEFT JOIN group_permissions gp ON gp.group_id = gm.group_id AND gp.technician_id = ? WHERE d.revoked_at IS NULL AND (dp.can_view = 1 OR gp.can_view = 1) ORDER BY d.name COLLATE NOCASE", user.technicianId, user.technicianId);
+    ? dbAll(env, "SELECT * FROM devices WHERE workspace_id = ? AND revoked_at IS NULL ORDER BY name COLLATE NOCASE", user.workspaceId)
+    : dbAll(env, "SELECT DISTINCT d.* FROM devices d LEFT JOIN device_permissions dp ON dp.device_id = d.id AND dp.technician_id = ? LEFT JOIN device_group_members gm ON gm.device_id = d.id LEFT JOIN group_permissions gp ON gp.group_id = gm.group_id AND gp.technician_id = ? WHERE d.workspace_id = ? AND d.revoked_at IS NULL AND (dp.can_view = 1 OR gp.can_view = 1) ORDER BY d.name COLLATE NOCASE", user.technicianId, user.technicianId, user.workspaceId);
   const disabledQuery = user.role === "administrator"
-    ? dbAll(env, "SELECT * FROM devices WHERE revoked_at IS NOT NULL ORDER BY revoked_at DESC LIMIT 100")
+    ? dbAll(env, "SELECT * FROM devices WHERE workspace_id = ? AND revoked_at IS NOT NULL ORDER BY revoked_at DESC LIMIT 100", user.workspaceId)
     : Promise.resolve([]);
   const [deviceRows, disabledRows, openSessions, actionsToday, realtimeRows, updateRelease, policy, assignments] = await Promise.all([
     deviceQuery,
     disabledQuery,
     dbFirst(env, "SELECT COUNT(*) AS count FROM support_sessions WHERE admin_user_id = ? AND status != 'ended' AND expires_at > ?", user.id, Date.now()),
     dbFirst(env, "SELECT COUNT(*) AS count FROM audit_events WHERE actor_type = 'admin' AND actor_id = ? AND created_at >= ?", user.id, new Date().setHours(0, 0, 0, 0)),
-    dbAll(env, "SELECT device_id, agent_seen_at, publisher_connected_at, last_error FROM realtime_streams"),
+    dbAll(env, "SELECT r.device_id, r.agent_seen_at, r.publisher_connected_at, r.last_error FROM realtime_streams r JOIN devices d ON d.id=r.device_id WHERE d.workspace_id=?", user.workspaceId),
     publishedNativeRelease(env).catch(() => null),
     updatePolicy(env).catch(() => ({ enabled: 0 })),
-    dbAll(env, "SELECT device_id, ring FROM agent_update_assignments").catch(() => []),
+    dbAll(env, "SELECT a.device_id, a.ring FROM agent_update_assignments a JOIN devices d ON d.id=a.device_id WHERE d.workspace_id=?", user.workspaceId).catch(() => []),
   ]);
   const now = Date.now();
   const visibleIds = new Set(deviceRows.map((row) => row.id));
@@ -1357,6 +1393,7 @@ async function adminOverview(env, user) {
 }
 
 async function adminUpdateRollout(request, env, user) {
+  if(request.method === "POST") requirePlatform(user);
   if (request.method === "POST") {
     requireRole(user, ["administrator"]);
     const body = await parseBody(request);
@@ -1366,14 +1403,14 @@ async function adminUpdateRollout(request, env, user) {
     await dbRun(env, "UPDATE agent_update_policy SET enabled = ?, rollout_percent = ?, auto_pause_failures = ?, updated_by = ?, updated_at = ? WHERE id = 'global'", enabled, rolloutPercent, autoPauseFailures, user.id, Date.now());
     await writeAudit(env, { actorType: "admin", actorId: user.id, action: "agent_update.rollout_changed", targetType: "fleet", targetId: "global", detail: { enabled: Boolean(enabled), rolloutPercent, autoPauseFailures } });
   }
-  await dbRun(env, "UPDATE agent_update_attempts SET status = 'failed', message = 'No healthy agent heartbeat was received within 20 minutes.', completed_at = ? WHERE status IN ('offered','downloading','installing') AND offered_at < ?", Date.now(), Date.now() - 20 * 60_000);
+  if(user.platformAdmin) await dbRun(env, "UPDATE agent_update_attempts SET status = 'failed', message = 'No healthy agent heartbeat was received within 20 minutes.', completed_at = ? WHERE status IN ('offered','downloading','installing') AND offered_at < ?", Date.now(), Date.now() - 20 * 60_000);
   const activeRelease = await dbFirst(env, "SELECT version FROM agent_update_releases WHERE active = 1 LIMIT 1");
-  await pauseRolloutAfterFailures(env, activeRelease?.version);
+  if(user.platformAdmin) await pauseRolloutAfterFailures(env, activeRelease?.version);
   const [policy, release, counts, attempts] = await Promise.all([
     updatePolicy(env),
     publishedNativeRelease(env).catch(() => null),
-    dbAll(env, "SELECT COALESCE(agent_version, 'unknown') AS version, COUNT(*) AS count FROM devices WHERE revoked_at IS NULL GROUP BY agent_version ORDER BY version"),
-    dbAll(env, "SELECT status, COUNT(*) AS count FROM agent_update_attempts WHERE target_version = (SELECT version FROM agent_update_releases WHERE active = 1 LIMIT 1) GROUP BY status"),
+    dbAll(env, "SELECT COALESCE(agent_version, 'unknown') AS version, COUNT(*) AS count FROM devices WHERE workspace_id=? AND revoked_at IS NULL GROUP BY agent_version ORDER BY version",user.workspaceId),
+    dbAll(env, "SELECT a.status, COUNT(*) AS count FROM agent_update_attempts a JOIN devices d ON d.id=a.device_id WHERE d.workspace_id=? AND target_version = (SELECT version FROM agent_update_releases WHERE active = 1 LIMIT 1) GROUP BY a.status",user.workspaceId),
   ]);
   return json({
     release: release ? { version: release.version, publishedAt: release.publishedAt, size: release.size, signingProfile: release.signingProfile } : null,
@@ -1404,7 +1441,7 @@ async function createSecuritySession(request, env) {
   if (access.user?.technician?.password_hash) throw new HttpError(401,"Sign in with your RelayDesk email and password.");
   if (!access.user) throw new HttpError(401,"Sign in with your RelayDesk email and password.");
   if (!access.allowed) { await securityEvent(env, access.user, request, "login.denied"); throw new HttpError(403, "This account has not been invited to RelayDesk."); }
-  const settings = await securitySettings(env);
+  const settings = await securitySettings(env, access.user.workspaceId);
   if (!ipAllowed(requestIp(request), settings.ip_allowlist)) { await securityEvent(env, access.user, request, "ip.blocked"); throw new HttpError(403, "This network address is not allowed by the RelayDesk IP policy."); }
   const existingToken = cookieValue(request, "rd_session");
   if (existingToken) {
@@ -1431,15 +1468,15 @@ async function securityOverview(request, env, user) {
   const administrator = user.role === "administrator";
   const [settings, technicians, sessions, groups, groupMembers, devicePermissions, groupPermissions, events] = await Promise.all([
     securitySettings(env),
-    administrator ? dbAll(env, "SELECT id, user_id, email, name, role, status, totp_enabled, created_at, last_login_at, last_activity_at FROM technicians ORDER BY name") : [],
-    administrator ? dbAll(env, "SELECT id, user_id, ip_hash, user_agent, created_at, last_seen_at, expires_at, reauth_until, revoked_at FROM security_sessions WHERE revoked_at IS NULL AND expires_at > ? ORDER BY last_seen_at DESC", Date.now()) : [],
-    administrator ? dbAll(env, "SELECT * FROM device_groups ORDER BY name") : [],
-    administrator ? dbAll(env, "SELECT * FROM device_group_members") : [],
-    administrator ? dbAll(env, "SELECT * FROM device_permissions") : [],
-    administrator ? dbAll(env, "SELECT * FROM group_permissions") : [],
-    administrator ? dbAll(env, "SELECT * FROM security_events ORDER BY created_at DESC LIMIT 100") : dbAll(env, "SELECT * FROM security_events WHERE user_id = ? ORDER BY created_at DESC LIMIT 100", user.id),
+    administrator ? dbAll(env, "SELECT id, user_id, email, name, role, status, totp_enabled, created_at, last_login_at, last_activity_at FROM technicians WHERE workspace_id = ? ORDER BY name", user.workspaceId) : [],
+    administrator ? dbAll(env, "SELECT id, user_id, ip_hash, user_agent, created_at, last_seen_at, expires_at, reauth_until, revoked_at FROM security_sessions WHERE user_id IN (SELECT user_id FROM technicians WHERE workspace_id=?) AND revoked_at IS NULL AND expires_at > ? ORDER BY last_seen_at DESC", user.workspaceId, Date.now()) : [],
+    administrator ? dbAll(env, "SELECT * FROM device_groups WHERE workspace_id=? ORDER BY name",user.workspaceId) : [],
+    administrator ? dbAll(env, "SELECT * FROM device_group_members WHERE group_id IN (SELECT id FROM device_groups WHERE workspace_id=?)",user.workspaceId) : [],
+    administrator ? dbAll(env, "SELECT * FROM device_permissions WHERE technician_id IN (SELECT id FROM technicians WHERE workspace_id=?)",user.workspaceId) : [],
+    administrator ? dbAll(env, "SELECT * FROM group_permissions WHERE technician_id IN (SELECT id FROM technicians WHERE workspace_id=?)",user.workspaceId) : [],
+    administrator ? dbAll(env, "SELECT * FROM security_events WHERE workspace_id=? ORDER BY created_at DESC LIMIT 100",user.workspaceId) : dbAll(env, "SELECT * FROM security_events WHERE user_id = ? ORDER BY created_at DESC LIMIT 100", user.id),
   ]);
-  return json({ current: { userId: user.id, technicianId: user.technicianId, email: user.email, name: user.name, role: user.role, twoFactorEnabled: user.totpEnabled, sessionId: user.securitySessionId, reauthUntil: user.reauthUntil }, settings: administrator ? { sessionTimeoutMinutes: Number(settings.session_timeout_minutes), privilegedReauthentication: "disabled", ipAllowlist: settings.ip_allowlist, currentIp: requestIp(request) } : null, technicians: technicians.map((row) => ({ ...row, totpEnabled: Boolean(row.totp_enabled) })), sessions: sessions.map((row) => ({ ...row, current: row.id === user.securitySessionId })), groups: groups.map((group) => ({ ...group, deviceIds: groupMembers.filter((row) => row.group_id === group.id).map((row) => row.device_id) })), devicePermissions, groupPermissions, events: events.map((row) => ({ id: row.id, userId: row.user_id, email: row.email, type: row.event_type, detail: safeParse(row.detail_json, {}), createdAt: Number(row.created_at) })) });
+  return json({ current: { userId: user.id, technicianId: user.technicianId, email: user.email, name: user.name, role: user.role, workspaceId: user.workspaceId, platformAdmin: Boolean(user.platformAdmin), twoFactorEnabled: user.totpEnabled, sessionId: user.securitySessionId, reauthUntil: user.reauthUntil }, settings: administrator ? { sessionTimeoutMinutes: Number(settings.session_timeout_minutes), privilegedReauthentication: "disabled", ipAllowlist: settings.ip_allowlist, currentIp: requestIp(request) } : null, technicians: technicians.map((row) => ({ ...row, totpEnabled: Boolean(row.totp_enabled) })), sessions: sessions.map((row) => ({ ...row, current: row.id === user.securitySessionId })), groups: groups.map((group) => ({ ...group, deviceIds: groupMembers.filter((row) => row.group_id === group.id).map((row) => row.device_id) })), devicePermissions, groupPermissions, events: events.map((row) => ({ id: row.id, userId: row.user_id, email: row.email, type: row.event_type, detail: safeParse(row.detail_json, {}), createdAt: Number(row.created_at) })) });
 }
 
 async function setupTotp(env, user) {
@@ -1464,16 +1501,41 @@ async function reauthenticate(request, env, user) {
 }
 
 async function saveTechnician(request, env, user) {
-  requireRole(requireReauth(user), ["administrator"]); const body = await parseBody(request); const email = cleanText(body.email, 200).toLowerCase(); const role = ["administrator", "technician", "viewer"].includes(body.role) ? body.role : "viewer"; if (!email.includes("@")) throw new HttpError(400, "Enter a valid technician email address.");
-  const existing = await dbFirst(env, "SELECT id FROM technicians WHERE lower(email) = lower(?)", email); const id = existing?.id || randomToken("tech", 10); if (existing) await dbRun(env, "UPDATE technicians SET name = ?, role = ?, status = 'active' WHERE id = ?", cleanText(body.name || email, 100), role, id); else await dbRun(env, "INSERT INTO technicians (id, email, name, role, status, created_at) VALUES (?, ?, ?, ?, 'active', ?)", id, email, cleanText(body.name || email, 100), role, Date.now()); await securityEvent(env, user, request, "technician.saved", { technicianId: id, email, role }); return json({ ok: true, technicianId: id });
+  requireRole(requireReauth(user), ["administrator"]);
+  const body=await parseBody(request), email=cleanText(body.email,200).toLowerCase();
+  const role=["administrator","technician","viewer"].includes(body.role)?body.role:"viewer";
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw new HttpError(400,"Enter a valid technician email address.");
+  const existing=await dbFirst(env,"SELECT * FROM technicians WHERE lower(email)=lower(?)",email);
+  if(existing&&existing.workspace_id!==user.workspaceId)throw new HttpError(409,"This email is unavailable for this company.");
+  if(existing?.platform_admin&&(!user.platformAdmin||existing.id===user.technicianId))throw new HttpError(409,"Platform administrator access cannot be changed here.");
+  const id=existing?.id||randomToken("tech",10),name=cleanText(body.name||email,100);
+  if(existing)await dbRun(env,"UPDATE technicians SET name=?,role=?,status='active' WHERE id=? AND workspace_id=?",name,role,id,user.workspaceId);
+  else await dbRun(env,"INSERT INTO technicians(id,email,name,role,status,created_at,workspace_id) VALUES(?,?,?,?,'active',?,?)",id,email,name,role,Date.now(),user.workspaceId);
+  await securityEvent(env,user,request,"technician.saved",{technicianId:id,email,role});
+  return json({ok:true,technicianId:id});
 }
 
 async function updateTechnician(request, env, user, technicianId) {
-  requireRole(requireReauth(user), ["administrator"]); if (technicianId === user.technicianId) throw new HttpError(409, "Use another administrator to change your own access."); const body = await parseBody(request); const role = ["administrator", "technician", "viewer"].includes(body.role) ? body.role : "viewer"; const status = body.status === "disabled" ? "disabled" : "active"; await dbRun(env, "UPDATE technicians SET role = ?, status = ? WHERE id = ?", role, status, technicianId); if (status === "disabled") await dbRun(env, "UPDATE security_sessions SET revoked_at = ? WHERE user_id = (SELECT user_id FROM technicians WHERE id = ?) AND revoked_at IS NULL", Date.now(), technicianId); await securityEvent(env, user, request, "technician.updated", { technicianId, role, status }); return json({ ok: true });
+  requireRole(requireReauth(user),["administrator"]);
+  if(technicianId===user.technicianId)throw new HttpError(409,"Use another administrator to change your own access.");
+  const target=await dbFirst(env,"SELECT * FROM technicians WHERE id=? AND workspace_id=?",technicianId,user.workspaceId);
+  if(!target)throw new HttpError(404,"Technician not found.");
+  if(target.platform_admin)throw new HttpError(409,"Platform administrator access cannot be changed here.");
+  const body=await parseBody(request),role=["administrator","technician","viewer"].includes(body.role)?body.role:"viewer",status=body.status==="disabled"?"disabled":"active";
+  if(target.role==='administrator'&&(status==='disabled'||role!=='administrator')) {
+    const admins=await dbFirst(env,"SELECT COUNT(*) AS n FROM technicians WHERE workspace_id=? AND role='administrator' AND status='active'",user.workspaceId);
+    if(Number(admins.n)<=1)throw new HttpError(409,"Keep at least one active company administrator.");
+  }
+  await dbRun(env,"UPDATE technicians SET role=?,status=? WHERE id=? AND workspace_id=?",role,status,technicianId,user.workspaceId);
+  if(status==='disabled')await dbRun(env,"UPDATE security_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL",Date.now(),target.user_id||'');
+  await securityEvent(env,user,request,"technician.updated",{technicianId,role,status});
+  return json({ok:true});
 }
 
 async function revokeSecuritySession(request, env, user, sessionId, ctx) {
   requireRole(user, ["administrator"]);
+  const target=await dbFirst(env,"SELECT s.id FROM security_sessions s JOIN technicians t ON t.user_id=s.user_id WHERE s.id=? AND t.workspace_id=?",sessionId,user.workspaceId);
+  if(!target)throw new HttpError(404,"Login session not found.");
   await dbRun(env, "UPDATE security_sessions SET revoked_at = ? WHERE id = ?", Date.now(), sessionId);
   const devices = await dbAll(env, "SELECT DISTINCT device_id FROM realtime_viewer_leases WHERE security_session_id = ?", sessionId);
   for (const device of devices) {
@@ -1487,15 +1549,48 @@ async function revokeSecuritySession(request, env, user, sessionId, ctx) {
 }
 
 async function saveSecuritySettings(request, env, user) { requireRole(requireReauth(user), ["administrator"]); const body = await parseBody(request); const timeout = Math.round(clamp(body.sessionTimeoutMinutes, 5, 720, 30)); const reauth = 30; // Legacy database column retained; privileged re-authentication is disabled.
- const allowlist = String(body.ipAllowlist || "").split(/[\s,]+/).filter(Boolean).slice(0, 50).join(","); if (allowlist && !ipAllowed(requestIp(request), allowlist)) throw new HttpError(400, "The new IP allowlist must include your current address before it can be saved."); await dbRun(env, "UPDATE security_settings SET session_timeout_minutes = ?, sensitive_reauth_minutes = ?, ip_allowlist = ?, updated_at = ? WHERE id = 'global'", timeout, reauth, allowlist, Date.now()); await securityEvent(env, user, request, "settings.updated", { timeout, reauth, ipAllowlistEnabled: Boolean(allowlist) }); return json({ ok: true }); }
+ const allowlist = String(body.ipAllowlist || "").split(/[\s,]+/).filter(Boolean).slice(0, 50).join(","); if (allowlist && !ipAllowed(requestIp(request), allowlist)) throw new HttpError(400, "The new IP allowlist must include your current address before it can be saved."); await dbRun(env, "UPDATE security_settings SET session_timeout_minutes = ?, sensitive_reauth_minutes = ?, ip_allowlist = ?, updated_at = ? WHERE id = ?", timeout, reauth, allowlist, Date.now(), user.workspaceId); await securityEvent(env, user, request, "settings.updated", { timeout, reauth, ipAllowlistEnabled: Boolean(allowlist) }); return json({ ok: true }); }
 
-async function saveDeviceGroup(request, env, user) { requireRole(requireReauth(user), ["administrator"]); const body = await parseBody(request); const id = cleanText(body.id, 80) || randomToken("grp", 10); const name = cleanText(body.name, 100); if (!name) throw new HttpError(400, "Enter a device-group name."); await dbRun(env, "INSERT INTO device_groups (id, name, created_by, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name", id, name, user.id, Date.now()); await dbRun(env, "DELETE FROM device_group_members WHERE group_id = ?", id); for (const deviceId of [...new Set(Array.isArray(body.deviceIds) ? body.deviceIds : [])].slice(0, 500)) await dbRun(env, "INSERT OR IGNORE INTO device_group_members (group_id, device_id) VALUES (?, ?)", id, cleanText(deviceId, 80)); await securityEvent(env, user, request, "group.saved", { groupId: id, name }); return json({ ok: true, groupId: id }); }
+async function saveDeviceGroup(request, env, user) {
+  requireRole(requireReauth(user),["administrator"]);
+  const body=await parseBody(request),id=cleanText(body.id,80)||randomToken("grp",10),name=cleanText(body.name,100);
+  if(!name)throw new HttpError(400,"Enter a device-group name.");
+  const existing=await dbFirst(env,"SELECT workspace_id FROM device_groups WHERE id=?",id);
+  if(existing&&existing.workspace_id!==user.workspaceId)throw new HttpError(404,"Device group not found.");
+  const ids=[...new Set(Array.isArray(body.deviceIds)?body.deviceIds:[])].slice(0,500).map(id=>cleanText(id,80));
+  for(const deviceId of ids)await ownedDevice(env,user,deviceId);
+  const db=database(env);
+  await db.batch([
+    db.prepare("INSERT INTO device_groups(id,name,created_by,created_at,workspace_id) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name WHERE workspace_id=excluded.workspace_id").bind(id,name,user.id,Date.now(),user.workspaceId),
+    db.prepare("DELETE FROM device_group_members WHERE group_id=?").bind(id),
+    ...ids.map(deviceId=>db.prepare("INSERT INTO device_group_members(group_id,device_id) VALUES(?,?)").bind(id,deviceId)),
+  ]);
+  await securityEvent(env,user,request,"group.saved",{groupId:id,name});return json({ok:true,groupId:id});
+}
 
-async function savePermissions(request, env, user) { requireRole(requireReauth(user), ["administrator"]); const body = await parseBody(request); const technicianId = cleanText(body.technicianId, 80); if (!technicianId) throw new HttpError(400, "Select a technician."); await dbRun(env, "DELETE FROM device_permissions WHERE technician_id = ?", technicianId); await dbRun(env, "DELETE FROM group_permissions WHERE technician_id = ?", technicianId); const control = body.canControl ? 1 : 0; for (const deviceId of [...new Set(Array.isArray(body.deviceIds) ? body.deviceIds : [])].slice(0, 500)) await dbRun(env, "INSERT INTO device_permissions (technician_id, device_id, can_view, can_control) VALUES (?, ?, 1, ?)", technicianId, cleanText(deviceId, 80), control); for (const groupId of [...new Set(Array.isArray(body.groupIds) ? body.groupIds : [])].slice(0, 200)) await dbRun(env, "INSERT INTO group_permissions (technician_id, group_id, can_view, can_control) VALUES (?, ?, 1, ?)", technicianId, cleanText(groupId, 80), control); await securityEvent(env, user, request, "permissions.updated", { technicianId, canControl: Boolean(control) }); return json({ ok: true }); }
+async function savePermissions(request,env,user) {
+  requireRole(requireReauth(user),["administrator"]);
+  const body=await parseBody(request),technicianId=cleanText(body.technicianId,80);
+  if(!await dbFirst(env,"SELECT id FROM technicians WHERE id=? AND workspace_id=?",technicianId,user.workspaceId))throw new HttpError(404,"Technician not found.");
+  const devices=[...new Set(Array.isArray(body.deviceIds)?body.deviceIds:[])].slice(0,500).map(id=>cleanText(id,80));
+  const groups=[...new Set(Array.isArray(body.groupIds)?body.groupIds:[])].slice(0,200).map(id=>cleanText(id,80));
+  for(const id of devices)await ownedDevice(env,user,id);
+  for(const id of groups)if(!await dbFirst(env,"SELECT id FROM device_groups WHERE id=? AND workspace_id=?",id,user.workspaceId))throw new HttpError(404,"Device group not found.");
+  const db=database(env),control=body.canControl?1:0;
+  await db.batch([
+    db.prepare("DELETE FROM device_permissions WHERE technician_id=?").bind(technicianId),
+    db.prepare("DELETE FROM group_permissions WHERE technician_id=?").bind(technicianId),
+    ...devices.map(id=>db.prepare("INSERT INTO device_permissions(technician_id,device_id,can_view,can_control) VALUES(?,?,1,?)").bind(technicianId,id,control)),
+    ...groups.map(id=>db.prepare("INSERT INTO group_permissions(technician_id,group_id,can_view,can_control) VALUES(?,?,1,?)").bind(technicianId,id,control)),
+  ]);
+  await securityEvent(env,user,request,"permissions.updated",{technicianId,canControl:Boolean(control)});return json({ok:true});
+}
 
 async function ownedDevice(env, user, deviceId, includeRevoked = false, capability = "view") {
   if (user.nativeDeviceId && user.nativeDeviceId !== deviceId) throw new HttpError(403, "This native viewer session is bound to another device.");
-  const row = await dbFirst(env, `SELECT * FROM devices WHERE id = ?${includeRevoked ? "" : " AND revoked_at IS NULL"}`, deviceId);
+  const workspaceId = user.workspaceId || (await dbFirst(env, "SELECT workspace_id FROM technicians WHERE id = ?", user.technicianId))?.workspace_id;
+  if (!workspaceId) throw new HttpError(403, "This account has no company workspace.");
+  const row = await dbFirst(env, `SELECT * FROM devices WHERE id = ? AND workspace_id = ?${includeRevoked ? "" : " AND revoked_at IS NULL"}`, deviceId, workspaceId);
   if (!row) throw new HttpError(404, "Device not found.");
   if (user.role === "administrator" || (capability === "view" && user.nativeViewOnly && user.nativeAccessRole === "administrator")) return row;
   if (capability === "control" && user.role === "viewer") throw new HttpError(403, "View-only technicians cannot control devices.");
@@ -1621,6 +1716,7 @@ function controlLeaseJson(row, user) {
 }
 
 async function acquireControlLease(env, user, deviceId, force = false) {
+  await saas(env).requireAccess(user.workspaceId || (await dbFirst(env,"SELECT workspace_id FROM technicians WHERE id=?",user.technicianId))?.workspace_id);
   await ownedDevice(env, user, deviceId, false, "control");
   const existing = await currentControlLease(env, deviceId);
   if (existing && existing.session_id !== user.securitySessionId && !(force && user.role === "administrator")) return controlLeaseJson(existing, user);
@@ -1632,12 +1728,14 @@ async function acquireControlLease(env, user, deviceId, force = false) {
 }
 
 async function controlLease(request, env, user, deviceId, action) {
+  await ownedDevice(env,user,deviceId);
   if (action === "state") return json(controlLeaseJson(await currentControlLease(env, deviceId), user));
   if (action === "acquire") {
     const body = await request.json().catch(() => ({}));
     return json(await acquireControlLease(env, user, deviceId, Boolean(body.force)));
   }
   if (action === "keepalive") {
+    await saas(env).requireAccess(user.workspaceId);
     const changed = await dbRun(env, "UPDATE device_control_leases SET last_seen_at = ?, expires_at = ? WHERE device_id = ? AND session_id = ? AND expires_at > ?", Date.now(), Date.now() + CONTROL_LEASE_MS, deviceId, user.securitySessionId, Date.now());
     if (!changed.meta?.changes) throw new HttpError(409, "Control belongs to another technician. Request or take control before sending input.");
     return json(controlLeaseJson(await currentControlLease(env, deviceId), user));
@@ -1651,6 +1749,7 @@ async function controlLease(request, env, user, deviceId, action) {
 }
 
 async function requireControlLease(env, user, deviceId) {
+  await saas(env).requireAccess(user.workspaceId || (await dbFirst(env,"SELECT workspace_id FROM technicians WHERE id=?",user.technicianId))?.workspace_id);
   const lease = await currentControlLease(env, deviceId);
   if (!lease || lease.session_id !== user.securitySessionId) throw new HttpError(409, lease ? `${lease.technician_name} currently controls this device. Open as view-only or take control as an administrator.` : "Acquire control before sending remote input.");
   await dbRun(env, "UPDATE device_control_leases SET last_seen_at = ?, expires_at = ? WHERE device_id = ? AND session_id = ?", Date.now(), Date.now() + CONTROL_LEASE_MS, deviceId, user.securitySessionId);
@@ -1689,6 +1788,7 @@ async function requireRealtimeViewer(env, user, deviceId, viewerId) {
 }
 
 async function startRealtime(request, env, user, deviceId, ctx) {
+  await saas(env).requireAccess(user.workspaceId);
   const device = await ownedDevice(env, user, deviceId);
   if (!realtimeConfig(env).configured) throw new HttpError(503, "Cloudflare Realtime credentials must be configured before 60 FPS mode can start.");
   const body = await parseBody(request);
@@ -1855,6 +1955,7 @@ async function adminRealtimeState(env, user, deviceId, startupOnly = false) {
 }
 
 async function subscribeRealtime(request, env, user, deviceId, ctx) {
+  await saas(env).requireAccess(user.workspaceId);
   await ownedDevice(env, user, deviceId);
   const body = await parseBody(request);
   const viewer = await requireRealtimeViewer(env, user, deviceId, body.viewerId);
@@ -1925,6 +2026,7 @@ async function answerRealtime(request, env, user, deviceId) {
 }
 
 async function keepRealtimeAlive(request, env, user, deviceId) {
+  await saas(env).requireAccess(user.workspaceId);
   await ownedDevice(env, user, deviceId);
   const body = await parseBody(request);
   await requireRealtimeViewer(env, user, deviceId, body.viewerId);
@@ -2016,6 +2118,7 @@ function validateCommand(type, rawPayload) {
 }
 
 async function queueRepair(env, user, deviceId) {
+  await saas(env).requireAccess(user.workspaceId);
   const device = await ownedDevice(env, user, deviceId, false, "control");
   if (!supportsCommand(device, "diagnose-repair")) throw new HttpError(409, "Upgrade this native agent to 2.6.0 for Diagnose and Repair.");
   if (!device.last_seen_at || Date.now() - Number(device.last_seen_at) >= AGENT_ONLINE_MS) throw new HttpError(409, "The controller is offline. Start RelayDesk on the Windows computer before running repair.");
@@ -2087,8 +2190,8 @@ async function reportConnectionEvent(request, env, user, deviceId) {
 async function connectionEvents(env, user, url) {
   const deviceId = cleanText(url.searchParams.get("deviceId"), 100);
   if (deviceId) await ownedDevice(env, user, deviceId, user.role === "administrator");
-  const conditions = ["e.created_at >= ?"];
-  const values = [Date.now() - 7 * 86400000];
+  const conditions = ["e.created_at >= ?", "d.workspace_id = ?"];
+  const values = [Date.now() - 7 * 86400000, user.workspaceId];
   if (deviceId || user.nativeDeviceId) { conditions.push("e.device_id = ?"); values.push(deviceId || user.nativeDeviceId); }
   if (user.role !== "administrator") {
     conditions.push("d.revoked_at IS NULL AND (EXISTS (SELECT 1 FROM device_permissions dp WHERE dp.device_id = e.device_id AND dp.technician_id = ? AND dp.can_view = 1) OR EXISTS (SELECT 1 FROM group_permissions gp JOIN device_group_members gm ON gm.group_id = gp.group_id WHERE gm.device_id = e.device_id AND gp.technician_id = ? AND gp.can_view = 1))");
@@ -2186,6 +2289,7 @@ async function queueCommand(request, env, user, deviceId) {
   const device = await ownedDevice(env, user, deviceId, false, viewingOnly ? "view" : "control");
   if (type === "clipboard-set" && deviceAccessPolicy(device).clipboardMode === "disabled") throw new HttpError(403, "Clipboard is disabled by device policy.");
   const safetyRelease = (type === "privacy-screen" || type === "local-input") && payload.enabled === false;
+  if (!safetyRelease && !(type === "stream-config" && payload.active === false)) await saas(env).requireAccess(user.workspaceId);
   if (!safetyRelease && ["input", "privacy-screen", "local-input", "clipboard-set", "secure-attention"].includes(type)) await requireControlLease(env, user, deviceId);
   if (!safetyRelease && !supportsCommand(device, type)) throw new HttpError(409, "This action is not supported by the installed native agent. Check device capabilities or upgrade the agent.");
   const lastSeenAt = Number(device.last_seen_at || 0);
@@ -2283,6 +2387,7 @@ async function deviceOperations(request, env, user, deviceId) {
   const operation = APPROVED_OPERATIONS[operationType];
   if (!operation) throw new HttpError(400, "Choose an approved RelayDesk operation.");
   if (!supportsOperation(device, operationType)) throw new HttpError(409, "This operation is unavailable on the installed agent. Upgrade to 2.6.9; privileged repairs require a connected installed service.");
+  await saas(env).requireAccess(user.workspaceId);
   const operationId = randomToken("op", 12);
   const commandId = randomToken("cmd", 10);
   const now = Date.now();
@@ -2299,8 +2404,8 @@ async function fleetAutomations(request, env, user) {
   requireRole(user, ["administrator"]);
   if (request.method === "GET") {
     await dbRun(env, "UPDATE automation_job_results SET status = COALESCE((SELECT status FROM operation_jobs WHERE operation_jobs.id = automation_job_results.operation_job_id), status), result_json = COALESCE((SELECT result_json FROM operation_jobs WHERE operation_jobs.id = automation_job_results.operation_job_id), result_json), updated_at = ? WHERE operation_job_id IS NOT NULL", Date.now());
-    const jobs = await dbAll(env, "SELECT * FROM automation_jobs ORDER BY created_at DESC LIMIT 40");
-    const results = jobs.length ? await dbAll(env, "SELECT * FROM automation_job_results WHERE job_id IN (SELECT id FROM automation_jobs ORDER BY created_at DESC LIMIT 40) ORDER BY updated_at DESC") : [];
+    const jobs = await dbAll(env, "SELECT * FROM automation_jobs WHERE workspace_id=? ORDER BY created_at DESC LIMIT 40",user.workspaceId);
+    const results = jobs.length ? await dbAll(env, "SELECT * FROM automation_job_results WHERE job_id IN (SELECT id FROM automation_jobs WHERE workspace_id=? ORDER BY created_at DESC LIMIT 40) ORDER BY updated_at DESC",user.workspaceId) : [];
     return json({ approvedOperations: Object.entries(APPROVED_OPERATIONS).map(([id, value]) => ({ id, ...value })), jobs: jobs.map((job) => ({ id: job.id, name: job.name, operationType: job.operation_type, deviceIds: safeParse(job.device_ids_json, []), status: job.status, maintenanceWindow: job.maintenance_window, retryLimit: Number(job.retry_limit), createdAt: Number(job.created_at), results: results.filter((row) => row.job_id === job.id).map((row) => ({ deviceId: row.device_id, status: row.status, attempts: Number(row.attempts), result: safeParse(row.result_json, null), updatedAt: Number(row.updated_at) })) })) });
   }
   const body = await parseBody(request);
@@ -2313,8 +2418,9 @@ async function fleetAutomations(request, env, user) {
     const selected = await ownedDevice(env, user, id, false, "control");
     if (!supportsOperation(selected, operationType)) throw new HttpError(409, `The selected operation is unsupported on ${selected.name}.`);
   }
+  await saas(env).requireAccess(user.workspaceId);
   const jobId = randomToken("auto", 12); const now = Date.now(); const name = cleanText(body.name || operation.label, 120);
-  await dbRun(env, "INSERT INTO automation_jobs (id, name, operation_type, device_ids_json, status, maintenance_window, retry_limit, created_by, created_at, started_at) VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?, ?)", jobId, name, operationType, JSON.stringify(deviceIds), cleanText(body.maintenanceWindow, 100) || null, Math.round(clamp(body.retryLimit, 0, 5, 2)), user.id, now, now);
+  await dbRun(env, "INSERT INTO automation_jobs (id, name, operation_type, device_ids_json, status, maintenance_window, retry_limit, created_by, created_at, started_at, workspace_id) VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?)", jobId, name, operationType, JSON.stringify(deviceIds), cleanText(body.maintenanceWindow, 100) || null, Math.round(clamp(body.retryLimit, 0, 5, 2)), user.id, now, now, user.workspaceId);
   let queued = 0;
   for (const deviceId of deviceIds) {
     const device = await ownedDevice(env, user, deviceId, false, "control");
@@ -2323,7 +2429,8 @@ async function fleetAutomations(request, env, user) {
       await dbRun(env, "INSERT INTO automation_job_results (job_id, device_id, status, attempts, result_json, updated_at) VALUES (?, ?, 'offline', 0, ?, ?)", jobId, deviceId, JSON.stringify({ message: "Device was offline when the job started." }), now);
       continue;
     }
-    const operationId = randomToken("op", 12); const commandId = randomToken("cmd", 10);
+    await saas(env).requireAccess(user.workspaceId);
+  const operationId = randomToken("op", 12); const commandId = randomToken("cmd", 10);
     await database(env).batch([
       database(env).prepare("INSERT INTO operation_jobs (id, device_id, actor_user_id, operation_type, status, request_json, created_at, expires_at) VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)").bind(operationId, deviceId, user.id, operationType, JSON.stringify({ automationJobId: jobId }), now, now + 10 * 60_000),
       database(env).prepare("INSERT INTO automation_job_results (job_id, device_id, operation_job_id, status, attempts, updated_at) VALUES (?, ?, ?, 'pending', 1, ?)").bind(jobId, deviceId, operationId, now),
@@ -2360,6 +2467,7 @@ async function wakeHistory(env, user, deviceId) {
 }
 
 async function wakeDevice(env, user, deviceId) {
+  await saas(env).requireAccess(user.workspaceId);
   requireRole(requireReauth(user), ["administrator", "technician"]);
   const target = await ownedDevice(env, user, deviceId, false, "control");
   if (!target.wol_mac) throw new HttpError(409, "Save this device's MAC address before using Wake-on-LAN.");
@@ -2388,14 +2496,14 @@ async function wakeDevice(env, user, deviceId) {
 }
 
 async function recordingPolicy(request, env, user) {
-  const current = (await dbFirst(env, "SELECT * FROM recording_policies WHERE id = 'global'")) || { enabled: 0, retention_days: 7, require_reason: 1, allow_download: 0, max_duration_minutes: 30 };
+  const current = (await dbFirst(env, "SELECT * FROM recording_policies WHERE id = ?", user.workspaceId)) || { enabled: 0, retention_days: 7, require_reason: 1, allow_download: 0, max_duration_minutes: 30 };
   if (request.method === "GET") return json({ enabled: Boolean(current.enabled), retentionDays: Number(current.retention_days), requireReason: Boolean(current.require_reason), allowDownload: Boolean(current.allow_download), maxDurationMinutes: Number(current.max_duration_minutes) });
   requireRole(requireReauth(user), ["administrator"]);
   const body = await parseBody(request);
   const enabled = Boolean(body.enabled);
   const retentionDays = Math.round(clamp(body.retentionDays, 1, 365, 7));
   const maxDurationMinutes = Math.round(clamp(body.maxDurationMinutes, 1, 120, 30));
-  await dbRun(env, "UPDATE recording_policies SET enabled = ?, retention_days = ?, require_reason = ?, allow_download = ?, max_duration_minutes = ?, updated_by = ?, updated_at = ? WHERE id = 'global'", enabled ? 1 : 0, retentionDays, body.requireReason === false ? 0 : 1, body.allowDownload ? 1 : 0, maxDurationMinutes, user.id, Date.now());
+  await dbRun(env, "UPDATE recording_policies SET enabled = ?, retention_days = ?, require_reason = ?, allow_download = ?, max_duration_minutes = ?, updated_by = ?, updated_at = ? WHERE id = ?", enabled ? 1 : 0, retentionDays, body.requireReason === false ? 0 : 1, body.allowDownload ? 1 : 0, maxDurationMinutes, user.id, Date.now(), user.workspaceId);
   await writeAudit(env, { actorType: "admin", actorId: user.id, action: "recording.policy_updated", targetType: "recording_policy", targetId: "global", detail: { enabled, retentionDays, maxDurationMinutes, allowDownload: Boolean(body.allowDownload) } });
   return json({ ok: true });
 }
@@ -2411,7 +2519,7 @@ async function cleanupExpiredRecordings(env) {
 async function recordings(request, env, user) {
   await cleanupExpiredRecordings(env);
   if (request.method === "GET") {
-    const conditions = ["d.revoked_at IS NULL"], values = [];
+    const conditions = ["d.revoked_at IS NULL", "d.workspace_id = ?"], values = [user.workspaceId];
     if (user.nativeDeviceId) { conditions.push("r.device_id = ?"); values.push(user.nativeDeviceId); }
     if (user.role !== "administrator") {
       conditions.push("(EXISTS (SELECT 1 FROM device_permissions dp WHERE dp.device_id = r.device_id AND dp.technician_id = ? AND dp.can_view = 1) OR EXISTS (SELECT 1 FROM group_permissions gp JOIN device_group_members gm ON gm.group_id = gp.group_id WHERE gm.device_id = r.device_id AND gp.technician_id = ? AND gp.can_view = 1))");
@@ -2423,10 +2531,11 @@ async function recordings(request, env, user) {
   const body = await parseBody(request);
   const deviceId = cleanText(body.deviceId, 80);
   const device = await ownedDevice(env, user, deviceId, false, "control");
-  const policy = await dbFirst(env, "SELECT * FROM recording_policies WHERE id = 'global'");
+  const policy = await dbFirst(env, "SELECT * FROM recording_policies WHERE id = ?", user.workspaceId);
   if (!policy?.enabled) throw new HttpError(409, "Session recording is disabled. An administrator must first enable retention and consent policy.");
   const reason = cleanText(body.reason, 300);
   if (policy.require_reason && !reason) throw new HttpError(400, "Enter a reason before recording this session.");
+  await saas(env).requireAccess(user.workspaceId);
   const id = randomToken("recording", 14);
   const now = Date.now();
   const expiresAt = now + Number(policy.retention_days) * 24 * 60 * 60_000;
@@ -2456,7 +2565,7 @@ async function recordingContent(request, env, user, recordingId) {
   if (!row) throw new HttpError(404, "Recording not found.");
   await ownedDevice(env, user, row.device_id, false, "view");
   if (row.status === "expired" || row.expires_at <= Date.now()) throw new HttpError(410, "This recording has expired.");
-  const policy = await dbFirst(env, "SELECT * FROM recording_policies WHERE id = 'global'");
+  const policy = await dbFirst(env, "SELECT * FROM recording_policies WHERE id = ?", user.workspaceId);
   if (request.method === "GET") {
     if (!policy?.allow_download || user.role !== "administrator") throw new HttpError(403, "Recording downloads are disabled by policy.");
     const playback = new URL(request.url).searchParams.get("playback") === "1";
@@ -2594,6 +2703,7 @@ async function queueFileTransferCommand(env, user, deviceId, type, payload) {
 }
 
 async function uploadFileToDevice(request, env, user, deviceId) {
+  await saas(env).requireAccess(user.workspaceId);
   requireReauth(user);
   const device = await ownedDevice(env, user, deviceId, false, "control");
   if (deviceAccessPolicy(device).fileMode === "disabled") throw new HttpError(403, "File transfer is disabled by device policy.");
@@ -2615,6 +2725,7 @@ async function uploadFileToDevice(request, env, user, deviceId) {
 }
 
 async function requestFileFromDevice(request, env, user, deviceId) {
+  await saas(env).requireAccess(user.workspaceId);
   requireReauth(user);
   const device = await ownedDevice(env, user, deviceId, false, "control");
   if (deviceAccessPolicy(device).fileMode === "disabled") throw new HttpError(403, "File transfer is disabled by device policy.");
@@ -2671,6 +2782,7 @@ async function agentFileUpload(request, env, agentId) {
 }
 
 async function refreshPreview(request, env, user, deviceId) {
+  await saas(env).requireAccess(user.workspaceId);
   const device = await ownedDevice(env, user, deviceId);
   const row = await ensureRealtimeRow(env, deviceId);
   if (row.local_paused) throw new HttpError(409, "Remote access is paused on this computer.");
@@ -2709,6 +2821,7 @@ async function authenticateAgent(request, env, expectedId) {
   const row = await dbFirst(env, "SELECT * FROM devices WHERE id = ? AND revoked_at IS NULL", expectedId);
   const suppliedHash = await hashToken(secret);
   if (!row || (row.secret_hash !== suppliedHash && row.pending_secret_hash !== suppliedHash)) throw new HttpError(401, "Agent credentials are invalid or revoked.");
+  env._workspaceId = row.workspace_id;
   row.pendingSecretAuthenticated = Boolean(row.pending_secret_hash && row.pending_secret_hash === suppliedHash);
   return row;
 }
@@ -3031,6 +3144,7 @@ async function agentFrame(request, env, agentId, url) {
 }
 
 async function createSupportSession(request, env, user) {
+  await saas(env).requireAccess(user.workspaceId);
   let code;
   for (let attempt = 0; attempt < 12; attempt += 1) {
     code = String(Math.floor(100000 + Math.random() * 900000));
@@ -3045,13 +3159,14 @@ async function createSupportSession(request, env, user) {
   const expiresAt = createdAt + SESSION_TTL_MS;
   await dbRun(
     env,
-    "INSERT INTO support_sessions (id, code, admin_user_id, admin_token_hash, status, consent_json, created_at, expires_at) VALUES (?, ?, ?, ?, 'waiting', '{}', ?, ?)",
+    "INSERT INTO support_sessions (id, code, admin_user_id, admin_token_hash, status, consent_json, created_at, expires_at, workspace_id) VALUES (?, ?, ?, ?, 'waiting', '{}', ?, ?, ?)",
     sessionId,
     code,
     user.id,
     await hashToken(token),
     createdAt,
     expiresAt,
+    user.workspaceId,
   );
   await writeAudit(env, { actorType: "admin", actorId: user.id, action: "session.created", targetType: "session", targetId: sessionId, detail: { code, expiresAt } });
   const origin = new URL(request.url).origin;
@@ -3083,6 +3198,7 @@ async function joinSupportSession(request, env) {
   if (!body.consent?.screenShare) throw new HttpError(400, "Screen-sharing consent is required.");
   const session = await dbFirst(env, "SELECT * FROM support_sessions WHERE code = ? AND status != 'ended' AND expires_at > ?", code, Date.now());
   if (!session) throw new HttpError(404, "This support code is invalid or has expired.");
+  await saas(env).requireAccess(session.workspace_id);
   if (session.customer_token_hash) throw new HttpError(409, "A customer has already joined this support session.");
   const token = randomToken("customer", 20);
   const tokenHash = await hashToken(token);
@@ -3115,6 +3231,7 @@ async function validateSignalPeer(request, env, body) {
   } else if (!session.customer_token_hash || session.customer_token_hash !== (await hashToken(token))) {
     throw new HttpError(403, "Customer session credentials are invalid.");
   }
+  await saas(env).requireAccess(session.workspace_id);
   return { session, sessionId, role };
 }
 
@@ -3211,8 +3328,8 @@ function auditSummary(detail) {
 async function auditLog(env, user, url) {
   const limit = Math.round(clamp(url.searchParams.get("limit"), 1, 1000, 100));
   const rows = user.role === "administrator"
-    ? await dbAll(env, "SELECT * FROM audit_events ORDER BY created_at DESC LIMIT ?", Math.min(2000, limit * 5))
-    : await dbAll(env, "SELECT * FROM audit_events WHERE (actor_type = 'admin' AND actor_id = ?) OR target_id IN (SELECT device_id FROM device_permissions WHERE technician_id = ? AND can_view = 1) OR target_id IN (SELECT gm.device_id FROM device_group_members gm JOIN group_permissions gp ON gp.group_id = gm.group_id WHERE gp.technician_id = ? AND gp.can_view = 1) OR target_id IN (SELECT id FROM support_sessions WHERE admin_user_id = ?) ORDER BY created_at DESC LIMIT ?", user.id, user.technicianId, user.technicianId, user.id, Math.min(2000, limit * 5));
+    ? await dbAll(env, "SELECT * FROM audit_events WHERE workspace_id = ? ORDER BY created_at DESC LIMIT ?", user.workspaceId, Math.min(2000, limit * 5))
+    : await dbAll(env, "SELECT * FROM audit_events WHERE workspace_id = ? AND ((actor_type = 'admin' AND actor_id = ?) OR target_id IN (SELECT device_id FROM device_permissions WHERE technician_id = ? AND can_view = 1) OR target_id IN (SELECT gm.device_id FROM device_group_members gm JOIN group_permissions gp ON gp.group_id = gm.group_id WHERE gp.technician_id = ? AND gp.can_view = 1) OR target_id IN (SELECT id FROM support_sessions WHERE admin_user_id = ?)) ORDER BY created_at DESC LIMIT ?", user.workspaceId, user.id, user.technicianId, user.technicianId, user.id, Math.min(2000, limit * 5));
   const query = cleanText(url.searchParams.get("q"), 200).toLowerCase();
   const events = rows.map((row) => ({
     id: row.id,
@@ -3287,7 +3404,7 @@ function routeAdminSession(pathname) {
 const DUMMY_PASSWORD_HASH = '$2b$12$HL8wOKy8BExB3QjsEs5kx.MpbT9y6uS2g8zwatwR31H3IfoRo7iym';
 const clearLoginCookie = 'rd_session=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0';
 function passwordPrincipal(tech) {
-  return { id: tech.user_id, technicianId: tech.id, email: tech.email, name: tech.name, role: tech.role, totpEnabled: Boolean(tech.totp_enabled), technician: tech };
+  return { id: tech.user_id, technicianId: tech.id, email: tech.email, name: tech.name, role: tech.role, totpEnabled: Boolean(tech.totp_enabled), technician: tech, workspaceId: tech.workspace_id, platformAdmin: Boolean(tech.platform_admin) };
 }
 async function localPasswordSession(request, env) {
   const token = cookieValue(request, 'rd_session'); if (!token) return null;
@@ -3295,7 +3412,7 @@ async function localPasswordSession(request, env) {
   if (!session) return null;
   const tech = await dbFirst(env, "SELECT * FROM technicians WHERE user_id = ? AND status = 'active'", session.user_id);
   if (!tech?.password_hash || Number(tech.password_updated_at) > Number(session.created_at)) return null;
-  const settings = await securitySettings(env);
+  const settings = await securitySettings(env, tech.workspace_id);
   if (!ipAllowed(requestIp(request), settings.ip_allowlist)) throw new HttpError(403, 'This network is not allowed by your administrator.');
   return { ...passwordPrincipal(tech), securitySessionId: session.id, reauthUntil: Number(session.reauth_until || 0), localPassword: true, session, securitySettings: settings };
 }
@@ -3321,7 +3438,7 @@ async function passwordLogin(request, env) {
     await securityEvent(env,{email},request,'password.login_failed');
     throw new HttpError(401,'Email, password or authenticator code is incorrect.');
   }
-  const settings = await securitySettings(env);
+  const settings = await securitySettings(env, tech.workspace_id);
   if (!ipAllowed(requestIp(request), settings.ip_allowlist)) throw new HttpError(403,'This network is not allowed by your administrator.');
   const token=bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32))), now=Date.now(), id=randomToken('sess',12);
   const timeout=Math.round(clamp(settings.session_timeout_minutes,5,720,30))*60_000;
@@ -3368,7 +3485,7 @@ async function createPasswordLink(request,env,user) {
   const actor=await dbFirst(env,'SELECT * FROM technicians WHERE id = ?',user.technicianId);
   if(!actor?.password_hash)throw new HttpError(409,'Set up your own password before creating account links.');
   if(typeof body.currentPassword!=='string'||encoder.encode(body.currentPassword).length>72||!await verifyPassword(body.currentPassword,actor.password_hash)||!await confirmPasswordTotp(env,actor,body.code))throw new HttpError(403,'Confirm your current password and authenticator code.');
-  const target=await dbFirst(env,"SELECT * FROM technicians WHERE id = ? AND status = 'active'",cleanText(body.technicianId,80));
+  const target=await dbFirst(env,"SELECT * FROM technicians WHERE id = ? AND status = 'active' AND workspace_id = ?",cleanText(body.technicianId,80),user.workspaceId);
   if(!target)throw new HttpError(404,'Active technician not found.');
   const token=bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32))),now=Date.now();
   await database(env).batch([
@@ -3413,7 +3530,7 @@ async function bootstrapAdministrator(request, env) {
   const passwordHash=await hashPassword(body.password),now=Date.now();
   const id=randomToken('tech',16),userId=randomToken('local',16);
   // The existence check is repeated inside this single atomic write to prevent two initial admins.
-  const result=await dbRun(env,"INSERT INTO technicians (id,user_id,email,name,role,status,password_hash,password_updated_at,created_at) SELECT ?,?,?,?,'administrator','active',?,?,? WHERE NOT EXISTS (SELECT 1 FROM technicians)",id,userId,email,email,passwordHash,now,now);
+  const result=await dbRun(env,"INSERT INTO technicians (id,user_id,email,name,role,status,password_hash,password_updated_at,created_at,platform_admin) SELECT ?,?,?,?,'administrator','active',?,?,?,1 WHERE NOT EXISTS (SELECT 1 FROM technicians)",id,userId,email,email,passwordHash,now,now);
   if(!result.meta?.changes)throw new HttpError(409,'Setup has already been completed.');
   await securityEvent(env,{id:userId,email},request,'administrator.bootstrapped');
   return json({ok:true});
@@ -3495,6 +3612,18 @@ async function router(request, env, ctx) {
     if (pathname === "/downloads/realtime-renderer.html") return download(realtimeRenderer, "renderer.html", "text/html; charset=utf-8");
   }
 
+  if (pathname === "/api/admin/subscription" && request.method === "GET") return saas(env).summary(await requireAdmin(request, env));
+  if (pathname === "/api/admin/saas/workspaces" && ["GET", "POST"].includes(request.method)) {
+    const user = await requireAdmin(request, env), service = saas(env, request, user);
+    return request.method === "GET" ? service.companies(user) : service.createCompany(request, user);
+  }
+  const subscriptionRoute = pathname.match(/^\/api\/admin\/saas\/subscriptions\/([^/]+)$/);
+  if (subscriptionRoute && request.method === "PATCH") { const user=await requireAdmin(request,env); return saas(env,request,user).updateSubscription(request,user,decodeURIComponent(subscriptionRoute[1])); }
+  const planRoute = pathname.match(/^\/api\/admin\/saas\/plans\/([^/]+)$/);
+  if (planRoute && request.method === "PUT") { const user=await requireAdmin(request,env); return saas(env,request,user).savePlan(request,user,decodeURIComponent(planRoute[1])); }
+  const companySetupRoute = pathname.match(/^\/api\/admin\/saas\/workspaces\/([^/]+)\/setup-link$/);
+  if(companySetupRoute && request.method === "POST") { const user=await requireAdmin(request,env); return saas(env,request,user).setupLink(request,user,decodeURIComponent(companySetupRoute[1])); }
+
   if (pathname === "/api/admin/overview" && request.method === "GET") return adminOverview(env, await requireAdmin(request, env));
   if (pathname === "/api/admin/connection-events" && request.method === "GET") return connectionEvents(env, await requireAdmin(request, env), url);
   const connectionEventRoute = pathname.match(/^\/api\/admin\/devices\/([^/]+)\/connection-events$/);
@@ -3502,6 +3631,7 @@ async function router(request, env, ctx) {
   if (pathname === "/api/admin/agents" && request.method === "POST") { const user = await requireAdmin(request, env); requireRole(user, ["administrator"]); return createEnrollment(request, env, user); }
   if (pathname === "/api/admin/installer-package") {
     const user = await requireAdmin(request, env);
+    if(request.method !== "GET") requirePlatform(user);
     return installerAdmin(request, env, user, { HttpError, json, audit: (action, detail) => securityEvent(env, user, request, action, detail), publishRelease: release => registerNativeRelease(env, release) });
   }
   if (pathname === "/api/admin/install-invites" && request.method === "POST") { const user = await requireAdmin(request, env); requireRole(user, ["administrator"]); return createInstallInvite(request, env, user); }
@@ -3641,9 +3771,11 @@ export default {
       }
       return response;
     } catch (error) {
-      const status = error instanceof HttpError ? error.status : 500;
+      const limits = { SAAS_LAST_ADMIN: [409,"Keep at least one active company administrator."], "UNIQUE constraint failed: technicians.email": [409,"This email already has a RelayDesk account."], SAAS_PLAN_BELOW_USAGE: [409,"This plan is below current company usage. Disable extra resources before reducing its limits."], SAAS_DEVICE_LIMIT: [409,"The company device limit has been reached. Upgrade its plan or disable an unused device."], SAAS_TECHNICIAN_LIMIT: [409,"The company account limit has been reached. Upgrade its plan or disable an unused account."], SAAS_SUBSCRIPTION_INACTIVE: [402,"The company subscription is inactive or expired. Ask the platform administrator to renew it."], SAAS_WORKSPACE_NOT_FOUND: [403,"Company workspace is unavailable."], SAAS_WORKSPACE_IMMUTABLE: [409,"Devices and accounts cannot be moved between companies."] };
+      const limit = Object.entries(limits).find(([code]) => String(error?.message || "").includes(code))?.[1];
+      const status = limit ? limit[0] : error instanceof HttpError ? error.status : 500;
       if (status >= 500) console.error("RelayDesk request failed", error);
-      const response = json({ error: status === 500 ? "RelayDesk could not complete this request." : error.message, ...(error.sfu ? { sfu: error.sfu } : {}) }, { status });
+      const response = json({ error: limit ? limit[1] : status === 500 ? "RelayDesk could not complete this request." : error.message, ...(error.sfu ? { sfu: error.sfu } : {}) }, { status });
       if (timed) {
         addTiming(localEnv, "worker_total", performance.now() - started);
         response.headers.set("server-timing", Object.entries(localEnv._timings).map(([name, ms]) => `${name};dur=${ms.toFixed(1)}`).join(", "));

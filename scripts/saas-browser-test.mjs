@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import {mkdir} from 'node:fs/promises';
+await mkdir('test-results',{recursive:true});
+import {chromium} from 'playwright';
+const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+const page=await browser.newPage({viewport:{width:1440,height:1000}});
+const errors=[];page.on('pageerror',error=>errors.push(error.message));
+for(let attempt=0;attempt<60;attempt++){
+ try{const ready=await fetch('http://127.0.0.1:4178/admin');if(ready.ok)break;}catch{}
+ if(attempt===59)throw new Error('Browser verification server did not start.');
+ await new Promise(resolve=>setTimeout(resolve,500));
+}
+await page.goto('http://127.0.0.1:4178/admin?view=billing');
+await page.getByRole('heading',{name:'Customer companies',exact:true}).waitFor();
+await page.getByLabel('Company name',{exact:true}).fill('Browser beta company');
+await page.getByLabel('Administrator name',{exact:true}).fill('Browser admin');
+await page.getByLabel('Administrator email',{exact:true}).fill('browser-admin@example.test');
+await page.getByRole('button',{name:'Create company trial',exact:true}).click();
+await page.getByRole('heading',{name:'Administrator setup link',exact:true}).waitFor();
+assert.ok((await page.getByLabel('Administrator setup link',{exact:true}).inputValue()).includes('#token=setup_'));
+await page.getByRole('button',{name:'Dismiss link',exact:true}).click();
+const row=page.getByRole('row').filter({has:page.getByText('Browser beta company',{exact:true})});
+await row.getByRole('button',{name:'Manage access',exact:true}).click();
+const dialog=page.getByRole('dialog');await dialog.waitFor();
+await dialog.getByLabel('Subscription status',{exact:true}).selectOption('active');
+await dialog.getByLabel('Reason / billing reference',{exact:true}).fill('Browser beta manual activation');
+await dialog.getByRole('button',{name:'Save manual access',exact:true}).click();
+await dialog.waitFor({state:'hidden'});
+await row.getByText('active',{exact:true}).first().waitFor();
+await page.screenshot({path:'test-results/relaydesk-billing-desktop.png',fullPage:true});
+await page.setViewportSize({width:390,height:844});
+await page.screenshot({path:'test-results/relaydesk-billing-mobile.png',fullPage:true});
+assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'Billing causes horizontal page overflow on mobile');
+await row.getByRole('button',{name:'Manage access',exact:true}).click();
+await dialog.waitFor();
+assert.ok(await dialog.getByRole('button',{name:'Save manual access',exact:true}).isVisible());
+await page.screenshot({path:'test-results/relaydesk-billing-mobile-dialog.png',fullPage:true});
+await dialog.getByRole('button',{name:'Close',exact:true}).click();
+assert.deepEqual(errors,[],`Browser page errors: ${errors.join('; ')}`);
+console.log('Browser checks passed: billing navigation, actual API company creation, setup link, activation, mobile dialog and no horizontal page overflow.');
+await browser.close();
