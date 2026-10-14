@@ -35,7 +35,9 @@ jobs:
         run: |
           dotnet tool install --global wix --version 4.0.6
           if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
-          ./agent/windows-native/build-release.ps1 -DevelopmentSigning -BuildMsi
+          # CurrentUser root trust can show a Windows security dialog on a headless runner.
+          # This certificate is confined to the disposable CI machine and test artifact.
+          ./agent/windows-native/build-release.ps1 -DevelopmentSigning -DevelopmentTrustScope LocalMachine -BuildMsi
           if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
       - uses: actions/upload-artifact@v4
         with:
