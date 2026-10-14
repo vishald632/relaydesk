@@ -1,6 +1,6 @@
 namespace RelayDesk.Viewer;
 
-// Only one HTTP input command is in flight. Motion is coalesced; key/button
+// One compatibility HTTP input command is in flight; live input is batched. Motion is coalesced; key/button
 // transitions remain ordered. An overflow stops control instead of replaying stale clicks.
 internal sealed class InputPump(SessionClient session,Action<string> failed)
 {
@@ -29,9 +29,10 @@ internal sealed class InputPump(SessionClient session,Action<string> failed)
         try {
             while(_events.Count>0 || _move is not null)
             {
+                if(_events.Count==0&&_move is not null)await Task.Delay(8);
                 object payload;
                 if(_events.TryDequeue(out var item)){
-                    if(Environment.TickCount64-item.At>2000)throw new TimeoutException("Remote input fell behind. Reconnect before sending more input.");
+                    if(Environment.TickCount64-item.At>500)throw new TimeoutException("Remote input fell behind. Reconnect before sending more input.");
                     payload=item.Payload;
                 } else {payload=_move!;_move=null;}
                 using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(3));

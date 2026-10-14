@@ -3,7 +3,7 @@ on:
   push:
     branches: [feature/saas-beta, feature/subscription-release, feature/ui-critical-fixes, feature/live-input]
   pull_request:
-    branches: [main, feature/native-viewer, feature/saas-beta, feature/subscription-release]
+    branches: [main, feature/native-viewer, feature/saas-beta, feature/subscription-release, feature/ui-critical-fixes]
   workflow_dispatch:
 permissions:
   contents: read
