@@ -46,7 +46,7 @@ internal sealed class ViewerWindow : Window
     private WindowState _oldState;
     public ViewerWindow(LaunchRequest launch)
     {
-        _launch=launch;_session=new SessionClient(launch.Server);_input=new InputPump(_session,InputFailed);
+        _launch=launch;_session=new SessionClient(launch.Server);_input=new InputPump(_session,InputFailed);_session.InputFailure+=message=>Dispatcher.InvokeAsync(()=>InputFailed(message));
         Title="RelayDesk Native Viewer 0.1.2 · preview";Width=1440;Height=900;MinWidth=820;MinHeight=550;
         Background=new SolidColorBrush(Color.FromRgb(10,18,28));Foreground=Brushes.Gainsboro;
         var root=new DockPanel();var top=new StackPanel();DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);

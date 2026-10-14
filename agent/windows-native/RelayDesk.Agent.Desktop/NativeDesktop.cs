@@ -149,6 +149,7 @@ internal static class NativeDesktop
     {
         var virtualKey = key.ToUpperInvariant() switch
         {
+            "OEM_1" => 0xBA,"OEM_PLUS" => 0xBB,"OEM_COMMA" => 0xBC,"OEM_MINUS" => 0xBD,"OEM_PERIOD" => 0xBE,"OEM_2" => 0xBF,"OEM_3" => 0xC0,"OEM_4" => 0xDB,"OEM_5" => 0xDC,"OEM_6" => 0xDD,"OEM_7" => 0xDE,
             "CTRL" => 0x11,
             "ALT" => 0x12,
             "SHIFT" => 0x10,

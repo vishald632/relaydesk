@@ -20,7 +20,7 @@ internal interface ILocalAgentUi
 
 internal sealed class AgentRuntime : IDisposable
 {
-    public const string Version = "2.6.11";
+    public const string Version = "2.6.12";
     private AgentConfig _config;
     private DeviceAccessPolicy _accessPolicy = new();
     private readonly ILocalAgentUi _ui;
@@ -82,6 +82,7 @@ internal sealed class AgentRuntime : IDisposable
         // ICE gathering/publication can take tens of seconds. It must not block
         // heartbeat, command acknowledgements, or the service's safety controls.
         var mediaLoop = RunNativeMediaLoopAsync(cancellationToken);
+        var inputLoop = new LiveInputClient(() => _config, ExecuteLiveInput, NativeDesktop.ReleaseInjectedInput, Log).RunAsync(cancellationToken);
         var signalLoop = new LiveSignalClient(() => _config, WakeForSignal, Log).RunAsync(cancellationToken);
         // Inventory/DNS collection must not delay the live signaling connection.
         var heartbeatLoop = Task.Run(() => RunHeartbeatLoopAsync(cancellationToken), cancellationToken);
@@ -137,7 +138,7 @@ internal sealed class AgentRuntime : IDisposable
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
         try { await signalLoop; }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
-        try { await Task.WhenAll(_backgroundJobs.Values); }
+        try { await inputLoop; await Task.WhenAll(_backgroundJobs.Values); }
         catch (Exception error) { Log($"Pending operation stopped: {error.Message}"); }
         await _nativeMedia.DisposeAsync();
         _ui.ClosePrivacyScreen();
@@ -459,6 +460,12 @@ internal sealed class AgentRuntime : IDisposable
         _completedCommands[command.Id] = result;
         if (_completedCommands.Count > 500) _completedCommands.TryRemove(_completedCommands.Keys.First(), out _);
         await _transport.PostResultAsync(result, cancellationToken);
+    }
+
+    private bool ExecuteLiveInput(JsonElement payload)
+    {
+        if (Paused || _nativeMedia.State != NativeMediaPipelineState.Capturing) return false;
+        try {ExecuteInput(payload);return true;} catch {NativeDesktop.ReleaseInjectedInput();return false;}
     }
 
     private string ExecuteInput(JsonElement payload)

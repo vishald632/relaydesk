@@ -25,6 +25,7 @@ await cp(resolve(worker, "pages.js"), resolve(output, "pages.js"));
 await cp(resolve(worker, "viewer-lifecycle.js"), resolve(output, "viewer-lifecycle.js"));
 await cp(resolve(worker, "operation-reports.js"), resolve(output, "operation-reports.js"));
 await cp(resolve(worker, "recording-client.js"), resolve(output, "recording-client.js"));
+for(const file of ["live-input.js","live-input-client.js","input-hub.js"])await cp(resolve(worker,file),resolve(output,file));
 await cp(resolve(worker, "signal-hub.js"), resolve(output, "signal-hub.js"));
 
 const assets = {

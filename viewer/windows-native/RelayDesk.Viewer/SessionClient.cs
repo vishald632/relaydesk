@@ -16,6 +16,8 @@ internal sealed class ApiFailure(HttpStatusCode status,string message,SfuFailure
 internal sealed class SessionClient : IDisposable
 {
     private readonly HttpClient _http;
+    private LiveInputChannel? _liveInput;
+    public event Action<string>? InputFailure;
     private readonly Stopwatch _clock=Stopwatch.StartNew();
     private readonly List<object> _timings=[];
     public string DeviceId {get;private set;}="";
@@ -130,7 +132,15 @@ internal sealed class SessionClient : IDisposable
         }
         throw new TimeoutException("The agent did not publish video within 45 seconds. Check the device's Auto HD health.");
     }
-    public Task<JsonElement> CommandAsync(string type,object payload,CancellationToken token)=>CallAsync(DevicePath+"/commands",new {type,payload},token);
+    public Task<JsonElement> CommandAsync(string type,object payload,CancellationToken token)
+    {
+        if(type=="input" && Device.TryGetProperty("agentVersion",out var reported) && Version.TryParse(reported.GetString(),out var version) && version>=new Version(2,6,12)){
+            if(!HasControl||ViewOnly)throw new InvalidOperationException("Acquire control first.");
+            _liveInput??=new LiveInputChannel(_http.BaseAddress!,DevicePath+"/input-socket",_http.DefaultRequestHeaders.Authorization!.ToString(),message=>{HasControl=false;InputFailure?.Invoke(message);},Record);
+            return _liveInput.SendAsync(payload,token);
+        }
+        return CallAsync(DevicePath+"/commands",new {type,payload},token);
+    }
     public async Task<JsonElement> ConfirmedCommandAsync(string type,object payload,CancellationToken token)
     {
         using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);deadline.CancelAfter(TimeSpan.FromSeconds(12));
@@ -153,7 +163,7 @@ internal sealed class SessionClient : IDisposable
     }
     public async Task StopAsync(bool endSession)
     {
-        HasControl=false;
+        HasControl=false;_liveInput?.Dispose();_liveInput=null;
         using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(8));
         try
         {
@@ -172,5 +182,5 @@ internal sealed class SessionClient : IDisposable
         object[] timings;lock(_timings)timings=_timings.ToArray();
         return JsonSerializer.Serialize(new {viewerVersion="0.1.2",generatedAt=DateTimeOffset.UtcNow,stages=timings,media},new JsonSerializerOptions{WriteIndented=true});
     }
-    public void Dispose()=>_http.Dispose();
+    public void Dispose(){_liveInput?.Dispose();_http.Dispose();}
 }

@@ -31,7 +31,7 @@ function harness() {
   }
   ctx.pc = new FakePeer();
   h.context = vm.createContext({
-    state, $: h.element, crypto: webcrypto, AbortSignal, RTCPeerConnection: FakePeer, MediaStream: class {}, rtcConfig: {}, Date: class extends Date { static now() { return now; } },
+    state, liveInput:{deviceId:"",started:false,start(){},stop(){}}, $: h.element, crypto: webcrypto, AbortSignal, RTCPeerConnection: FakePeer, MediaStream: class {}, rtcConfig: {}, Date: class extends Date { static now() { return now; } },
     setTimeout(callback, ms) { const id = ++timerId; timers.set(id, { callback, at: now + ms }); return id; }, clearTimeout(id) { timers.delete(id); }, setInterval() { return ++timerId; }, clearInterval() {},
     api: async (path, options) => { requests.push({ path, body: options?.body ? JSON.parse(options.body) : null }); return h.api(path, options); }, fetch: async () => ({ ok: true }), loadIceConfiguration: async () => {},
     updateControlState(value) { if (value) state.controlMode = value.mode; }, closeRealtimeViewer() { h.ended++; ctx.closed = true; ctx.pc?.close(); },
