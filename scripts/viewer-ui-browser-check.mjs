@@ -68,7 +68,7 @@ export async function checkViewerUi(browser,cookies,deviceId,browserName){
   const [transferResponse]=await Promise.all([page.waitForResponse(response=>new URL(response.url()).pathname.endsWith('/files/transfers')),page.locator('#refreshTransfers').click()]);
   assert.equal((await transferResponse.json()).transfers[0]?.id,'sent-fixture','Transfer fixture response was not delivered');
   await page.waitForFunction(()=>document.getElementById('transferRows').textContent.includes('Saved on remote PC:'),null,{timeout:5000}).catch(async error=>{console.log('Files diagnostics',browserName,await page.locator('#transferRows').textContent(),await page.locator('#toasts').textContent(),errors);throw error});
-  await page.getByText('Saved on remote PC:',{exact:false}).scrollIntoViewIfNeeded();
+  await page.locator('#transferRows').scrollIntoViewIfNeeded();
   await page.getByText('Saved on remote PC:',{exact:false}).waitFor();
   assert.equal(await page.locator('#openRemoteExplorer').count(),1);
   assert.equal(await page.getByRole('button',{name:'Copy path',exact:true}).count(),2);
