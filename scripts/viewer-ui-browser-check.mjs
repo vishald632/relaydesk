@@ -21,6 +21,7 @@ export async function checkViewerUi(browser,cookies,deviceId,browserName){
   assert.equal(await page.locator('#toggleViewerStats').isVisible(),false,'Duplicate statistics button remains');
   assert.equal(await page.locator('#toolPanelDisplay #pointerSensitivity').count(),0);
   assert.equal(await page.locator('#toolPanelDisplay #mobileCursor').count(),0);
+  assert.equal(await page.locator('#toolPanelDisplay #capabilityNotice').count(),0);
   const actionButtons=await page.locator('.viewer-display-actions .button').evaluateAll(buttons=>buttons.map(button=>{const r=button.getBoundingClientRect();return {text:button.textContent,width:r.width,height:r.height}}));
   for(const button of actionButtons)assert.ok(button.height>=39&&button.height<=56,`Stretched display action: ${button.text} ${button.height}px`);
   const outOfBounds=await page.locator('#toolPanelDisplay').evaluate(panel=>[...panel.querySelectorAll('select,input,.viewer-display-actions')].filter(el=>el.getClientRects().length).some(el=>el.getBoundingClientRect().right>panel.getBoundingClientRect().right+1));

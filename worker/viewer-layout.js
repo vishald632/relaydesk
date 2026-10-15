@@ -32,7 +32,7 @@ body.viewer-window.viewer-layout-ready [data-panel="Display"]{display:flex;flex-
 body.viewer-window.viewer-layout-ready [data-panel="Display"]>label{flex:none}
 body.viewer-window.viewer-layout-ready .viewer-display-actions,body.viewer-window.viewer-layout-ready .viewer-zoom-controls{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;min-width:0}
 body.viewer-window.viewer-layout-ready .viewer-zoom-controls{flex-wrap:nowrap}
-body.viewer-window.viewer-layout-ready .viewer-display-actions .zoom-level{display:inline-flex;align-items:center;justify-content:center;min-width:2.5rem;min-height:2.5rem}
+body.viewer-window.viewer-layout-ready .viewer-display-actions .zoom-level{display:inline-flex;align-items:center;justify-content:center;min-width:2.5rem;min-height:2.5rem;color:var(--text)}
 body.viewer-window.viewer-layout-ready [data-panel="Display"]>.mobile-setting-grid{width:100%;margin:0;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
 body.viewer-window.viewer-layout-ready .mobile-setting-grid>label{min-width:0}
 body.viewer-window.viewer-layout-ready .mobile-setting-grid select,body.viewer-window.viewer-layout-ready .mobile-setting-grid input{width:100%;max-width:100%;min-width:0}
@@ -50,6 +50,7 @@ html[data-theme="light"] body.viewer-layout-ready .toolbar-drawer-head,html[data
 html[data-theme="light"] body.viewer-layout-ready .viewer-empty strong{color:#f1f5f9}html[data-theme="light"] body.viewer-layout-ready .viewer-empty p{color:#cbd5e1}
 html[data-theme="light"] body.viewer-window.viewer-layout-ready .viewer-toolbar #mobileInputMode.primary{background:#5b21b6;color:#fff;border-color:#5b21b6}
 body.viewer-layout-ready .viewer-tool-tabs .button[aria-selected="true"]{border-color:var(--accent);color:var(--accent)}
+html[data-theme="light"] body.viewer-window.viewer-layout-ready .viewer-tool-tabs .button[aria-selected="true"]{background:#ede9fe;color:#4c1d95;border-color:#8b5cf6}
 `;
 export const viewerLayoutScript=String.raw`
   function loadViewerToolPanel(){
@@ -67,6 +68,7 @@ export const viewerLayoutScript=String.raw`
     settings.querySelectorAll(".gesture-help").forEach(function(item){input.appendChild(item)});
     var operations=document.querySelector('[data-panel="Operations"]'),files=document.querySelector('[data-panel="Files"]'),privacy=document.querySelector('[data-panel="Privacy"]');
     function cardFor(id){return $(id).closest("section.card")}
+    operations.prepend($("capabilityNotice"));
     files.appendChild(cardFor("transferFile"));
     ["inventoryOs","operationHealth"].forEach(function(id){operations.appendChild(cardFor(id))});
     var advanced=document.createElement("details"),summary=document.createElement("summary");summary.textContent="Power and device management";advanced.appendChild(summary);
