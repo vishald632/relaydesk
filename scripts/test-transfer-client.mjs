@@ -6,7 +6,7 @@ function harness(){
  const elements=new Map(), timers=new Map(), requests=[], messages=[], uploads=[], links=[];
  let timerId=0;
  const h={state:{selected:{id:'pc-1'}},statuses:[202],transfers:[],reauth:0,requests,messages,uploads,timers,links};
- function element(){return {value:'',disabled:false,hidden:true,files:[],children:[],appendChild(n){this.children.push(n)},lastElementChild:{appendChild(n){links.push(n)}},set innerHTML(v){this.html=v;this.children=[]},get innerHTML(){return this.html},click(){this.clicked=true},remove(){this.removed=true}}}
+ function element(){return {value:'',disabled:false,hidden:true,files:[],children:[],appendChild(n){this.children.push(n)},firstElementChild:{appendChild(n){links.push(n)}},lastElementChild:{appendChild(n){links.push(n)}},set innerHTML(v){this.html=v;this.children=[]},get innerHTML(){return this.html},click(){this.clicked=true},remove(){this.removed=true}}}
  const $=id=>{if(!elements.has(id))elements.set(id,element());return elements.get(id)};
  class XHR{
   constructor(){this.upload={};this.headers={}}
@@ -17,7 +17,7 @@ function harness(){
  const ctx=vm.createContext({state:h.state,$,XMLHttpRequest:XHR,AbortSignal,encodeURIComponent,clearTimeout:id=>timers.delete(id),setTimeout:fn=>{timers.set(++timerId,fn);return timerId},
  api:async(path,options)=>{requests.push({path,options});if(path.endsWith('/transfers'))return {transfers:h.transfers};return {message:'Requested'}},
  reauthenticateInteractive:async()=>{h.reauth++},syncCapabilities:()=>{$('uploadTransfer').disabled=false;$('requestTransfer').disabled=false},applyPlanUi(){},toast:(...args)=>messages.push(args),escapeHtml:x=>String(x),formatBytes:x=>String(x),
- document:{body:{appendChild(n){links.push(n)}},createElement:()=>element()},URL:{createObjectURL:()=> 'blob:test',revokeObjectURL(){}},
+ window:{isSecureContext:false},command:async(type,payload)=>requests.push({type,payload}),navigator:{clipboard:{writeText:async value=>{h.copied=value}}},document:{body:{appendChild(n){links.push(n)}},createElement:()=>element()},URL:{createObjectURL:()=> 'blob:test',revokeObjectURL(){}},
  fetch:async()=>({status:h.downloadStatus??200,ok:!h.downloadStatus||h.downloadStatus===200,json:async()=>({error:'Denied'}),blob:async()=>new Blob(['payload'])})
  });
  vm.runInContext(transferClientScript,ctx);return Object.assign(h,{ctx,$});
@@ -60,5 +60,21 @@ for(const failure of ['network','timeout']){
 }
 {
  const h=harness();h.downloadStatus=403;await h.ctx.downloadTransfer({id:'t1',filename:name});assert.equal(h.links.length,0);assert.equal(h.messages.at(-1)[1],true);
+}
+{
+ const h=harness();h.state.controlMode='controller';await h.ctx.openRemoteExplorer();
+ assert.deepEqual(h.requests.map(r=>[r.payload.key,r.payload.pressed]),[['WIN',true],['E',true],['E',false],['WIN',false]]);
+ h.requests.length=0;h.state.viewerReadOnly=true;await h.ctx.openRemoteExplorer();assert.equal(h.requests.length,0,'View-only cannot open Explorer');
+}
+{
+ const h=harness();h.transfers=[{filename:name,status:'completed',direction:'to_device',destinationPath:'C:\\Users\\Test\\Downloads\\RelayDesk\\transfer_1\\'+name}];await h.ctx.loadTransfers();
+ assert.ok(h.links[0].textContent.startsWith('Saved on remote PC: '));await h.links[1].onclick();assert.equal(h.copied,h.transfers[0].destinationPath);
+}
+{
+ const h=harness();let saved='',closed=false,picked=false;h.ctx.window.showSaveFilePicker=async options=>{picked=true;assert.equal(options.suggestedName,name);return {name,createWritable:async()=>({write:async blob=>{saved=await blob.text()},close:async()=>{closed=true}})}};
+ await h.ctx.saveReceivedTransfer({id:'t1',filename:name});assert.equal(picked,true);assert.equal(saved,'payload');assert.equal(closed,true);
+}
+{
+ const h=harness();h.ctx.window.showSaveFilePicker=async()=>{const e=new Error('Cancelled');e.name='AbortError';throw e};await h.ctx.saveReceivedTransfer({id:'t1',filename:name});assert.equal(h.messages.length,0,'Picker cancellation must be quiet');
 }
 console.log('File transfer checks passed: Unicode headers, reauthentication, retries, path normalization, receive polling, downloads, and device switching.');

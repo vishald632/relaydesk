@@ -89,4 +89,20 @@ for(let i=0;i<100;i++)await pump.send({action:'move',button:'left',x:i/100,y:0})
 clock=959;sockets[0].onmessage({data:JSON.stringify({type:'input.accepted',sequence:1,authorizationMs:4,serverQueueMs:1})});assert.equal(sockets[0].sent[1].events[0].x,.99);
 clock=961;sockets[0].onmessage({data:JSON.stringify({type:'input.result',sequence:1,ok:true,executionMs:1})});assert.equal(ctx.window.relaydeskInputStats.medianMs,10);assert.equal(ctx.window.relaydeskInputStats.acceptanceMedianMs,8);assert.equal(ctx.window.relaydeskInputStats.authorizationMedianMs,4);assert.equal(ctx.window.relaydeskInputStats.serverQueueMedianMs,1);assert.equal(ctx.window.relaydeskInputStats.executionMedianMs,1);
 sockets[0].onclose();assert.equal(faults,1);await assert.rejects(pump.send(key(true)));assert.equal(pump.queue.length,0);pump.start(deviceId);assert.equal(sockets.length,2,'Closed socket prevented reconnect');assert.equal(pump.blocked,false);
+// A normal >500 ms acceptance RTT must not disconnect queued reliable input.
+pump.stop();pump.start(deviceId);const slow=sockets.at(-1);clock=2000;slow.onmessage({data:JSON.stringify({type:'input.ready'})});
+await pump.send(key(true));pump.flush();await pump.send(key(false));pump.flush();
+assert.equal(slow.sent.filter(m=>m.type==='input.batch').length,2,'Second batch waits unnecessarily for network acceptance');
+clock=2050;await pump.send({action:'key',key:'ENTER'});pump.flush();assert.equal(pump.queue.length,1,'Acceptance window must stay bounded at two');
+clock=2700;slow.onmessage({data:JSON.stringify({type:'input.accepted',sequence:1})});
+assert.equal(pump.blocked,false,'650 ms queue wait caused a needless reconnect');
+assert.equal(slow.sent.at(-1).events[0].key,'ENTER');
+await pump.send({action:'move',button:'left',x:.2,y:.4});clock=3301;
+slow.onmessage({data:JSON.stringify({type:'input.accepted',sequence:2})});
+assert.equal(pump.queue.length,0,'Stale pointer moves must be discarded');assert.equal(pump.blocked,false,'Discarding stale motion must not disconnect keys');
+// A genuinely stale reliable event is still rejected, never replayed.
+pump.stop();pump.start(deviceId);const stalled=sockets.at(-1);clock=4000;stalled.onmessage({data:JSON.stringify({type:'input.ready'})});
+await pump.send(key(true));pump.flush();await pump.send(key(false));pump.flush();await pump.send({action:'key',key:'ENTER'});
+clock=5601;stalled.onmessage({data:JSON.stringify({type:'input.accepted',sequence:1})});assert.equal(pump.blocked,true);assert.equal(pump.queue.length,0);
+assert.equal(stalled.sent.filter(m=>m.type==='input.batch').length,2,'Expired key was sent after a stall');
 console.log('Live input passed: no command writes, ordered events, acknowledgements, count-only audit, replay denial, current permission/revocation/takeover checks, pointer coalescing, metrics and no fallback after disconnect.');

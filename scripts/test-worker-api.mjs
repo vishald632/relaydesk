@@ -1120,7 +1120,7 @@ assert.equal(outboundDownload.status, 200);
 assert.equal(decodeURIComponent(outboundDownload.headers.get("x-relaydesk-filename-utf8")), "निर्देश 📄 instructions.txt");
 assert.match(outboundDownload.headers.get("x-relaydesk-filename"), /^[\x20-\x7e]+$/);
 assert.equal(await outboundDownload.text(), outboundBytes.toString());
-assert.equal((await request(`/api/agent/results?agentId=${enrollment.agentId}`, { method: "POST", headers: { authorization: `Bearer ${enrollment.config.secret}`, "content-type": "application/json" }, body: JSON.stringify({ commandId: outbound.commandId, status: "completed", message: "Saved" }) })).status, 200);
+assert.equal((await request(`/api/agent/results?agentId=${enrollment.agentId}`, { method: "POST", headers: { authorization: `Bearer ${enrollment.config.secret}`, "content-type": "application/json" }, body: JSON.stringify({ commandId: outbound.commandId, status: "completed", message: "Saved", data: {savedPath:"C:\\Users\\Test\\Downloads\\RelayDesk\\"+outbound.transfer.id+"\\"+outbound.transfer.filename} }) })).status, 200);
 
 const inboundRequest = await request(`/api/admin/devices/${enrollment.agentId}/files/request`, {
   admin: true,
@@ -1140,6 +1140,8 @@ assert.equal((await request(`/api/agent/files/upload?agentId=${enrollment.agentI
 assert.equal((await request(`/api/agent/results?agentId=${enrollment.agentId}`, { method: "POST", headers: { authorization: `Bearer ${enrollment.config.secret}`, "content-type": "application/json" }, body: JSON.stringify({ commandId: inbound.commandId, status: "approved", message: "Approved locally" }) })).status, 200);
 const transferList = await (await request(`/api/admin/devices/${enrollment.agentId}/files/transfers`, { admin: true })).json();
 assert.equal(transferList.transfers.find((transfer) => transfer.id === outbound.transfer.id)?.status, "completed");
+assert.ok(transferList.transfers.find(t=>t.id===outbound.transfer.id).destinationPath.endsWith(outbound.transfer.filename));
+assert.equal(transferList.transfers.find(t=>t.id===inbound.transfer.id).sourcePath,inboundCommand.payload.remotePath);
 assert.equal(transferList.transfers.find((transfer) => transfer.id === inbound.transfer.id)?.downloadable, true);
 const inboundDownload = await request(`/api/admin/transfers/${inbound.transfer.id}/download`, { admin: true });
 assert.equal(inboundDownload.status, 200);

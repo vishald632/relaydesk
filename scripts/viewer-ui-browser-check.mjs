@@ -63,6 +63,15 @@ export async function checkViewerUi(browser,cookies,deviceId,browserName){
    await page.screenshot({path:`test-results/relaydesk-viewer-display-${browserName}-${width}-${theme}.png`,fullPage:true});
    await page.locator('#closeViewerTools').click();
   }
+  await page.route('**/api/admin/devices/'+deviceId+'/files/transfers',route=>route.fulfill({json:{transfers:[{id:'sent-fixture',filename:'report.txt',direction:'to_device',status:'completed',sizeBytes:12,destinationPath:'C:\\Users\\Remote\\Downloads\\RelayDesk\\transfer_fixture\\report.txt'},{id:'received-fixture',filename:'source.txt',direction:'from_device',status:'ready',downloadable:true,sizeBytes:12,sourcePath:'C:\\Users\\Remote\\Documents\\source.txt'}]}}));
+  await page.locator('#toggleViewerTools').click();await page.getByRole('tab',{name:'Files',exact:true}).click();
+  await page.getByText('Saved on remote PC:',{exact:false}).waitFor();
+  assert.equal(await page.locator('#openRemoteExplorer').isVisible(),true);
+  assert.equal(await page.getByRole('button',{name:'Copy path',exact:true}).count(),2);
+  assert.equal(await page.getByRole('button',{name:'Download',exact:true}).count(),1);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Files controls overflow page');
+  await page.screenshot({path:`test-results/relaydesk-viewer-files-${browserName}-${width}.png`,fullPage:true});
+  await page.locator('#closeViewerTools').click();
   await page.getByRole('button',{name:'Collapse session controls',exact:true}).click();
   assert.equal(await page.locator('#togglePopupDetails').isVisible(),false,'Collapse leaves Connection visible');
   const expand=page.getByRole('button',{name:'Show remote session controls',exact:true});assert.equal(await expand.isVisible(),true,'Collapsed controls cannot be reopened');
