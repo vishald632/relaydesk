@@ -31,6 +31,7 @@ html[data-theme="light"] body.viewer-layout-ready .viewer-toolbar .button{backgr
 html[data-theme="light"] body.viewer-layout-ready .viewer-toolbar .button.danger{color:var(--danger)}
 html[data-theme="light"] body.viewer-layout-ready .toolbar-drawer-head,html[data-theme="light"] body.viewer-layout-ready .mobile-drawer-head{background:var(--panel);color:var(--text)}
 html[data-theme="light"] body.viewer-layout-ready .viewer-empty strong{color:#f1f5f9}html[data-theme="light"] body.viewer-layout-ready .viewer-empty p{color:#cbd5e1}
+html[data-theme="light"] body.viewer-window.viewer-layout-ready .viewer-toolbar #mobileInputMode.primary{background:#5b21b6;color:#fff;border-color:#5b21b6}
 body.viewer-layout-ready .viewer-tool-tabs .button[aria-selected="true"]{border-color:var(--accent);color:var(--accent)}
 `;
 export const viewerLayoutScript=String.raw`
