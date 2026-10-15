@@ -117,6 +117,13 @@ await page.waitForFunction(()=>!document.querySelector('.main').inert);
 const detailButton=page.getByRole('button',{name:'Details for Bravo device',exact:true});await detailButton.waitFor();
 await detailButton.focus();assert.equal(await detailButton.evaluate(el=>el===document.activeElement),true);await page.keyboard.press('Enter');
 const drawer=page.getByRole('dialog',{name:'Device details for Bravo device',exact:true});await drawer.waitFor();
+// Diagnosis must never invoke the mutating video-reset endpoint.
+const unexpectedResets=[];const watchReset=request=>{if(request.method()==='POST'&&/\/devices\/[^/]+\/repair$/.test(new URL(request.url()).pathname))unexpectedResets.push(request.url())};
+page.on('request',watchReset);
+await drawer.getByRole('button',{name:'Diagnose',exact:true}).click();
+await drawer.getByText('No reset was performed.',{exact:false}).waitFor();
+assert.deepEqual(unexpectedResets,[],'Diagnose unexpectedly reset video');
+page.off('request',watchReset);
 // Refreshing metadata and changing optional sections must not duplicate keyed drawer components.
 for(let update=0;update<20;update++){
  await page.evaluate(i=>{const next=structuredClone(window.__drawerSnapshot);next.features={...next.features,nativeViewer:i%2===0};next.devices=next.devices.map(d=>({...d,readiness:{...d.readiness,videoState:i%2?'ready':'capturing'}}));window.dispatchEvent(new CustomEvent('relaydesk:dashboard',{detail:next}));},update);

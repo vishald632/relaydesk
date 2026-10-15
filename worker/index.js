@@ -2165,12 +2165,12 @@ async function queueRepair(env, user, deviceId) {
   await saas(env).requireFeature(user.workspaceId,"operations");
   await saas(env).requireAccess(user.workspaceId);
   const device = await ownedDevice(env, user, deviceId, false, "control");
-  if (!supportsCommand(device, "diagnose-repair")) throw new HttpError(409, "Upgrade this native agent to 2.6.0 for Diagnose and Repair.");
+  if (!supportsCommand(device, "diagnose-repair")) throw new HttpError(409, "Upgrade this native agent to 2.6.0 or later with video reset support.");
   if (!device.last_seen_at || Date.now() - Number(device.last_seen_at) >= AGENT_ONLINE_MS) throw new HttpError(409, "The controller is offline. Start RelayDesk on the Windows computer before running repair.");
   const id = randomToken("cmd", 10);
   await dbRun(env, "INSERT INTO commands (id, device_id, actor_user_id, type, payload_json, status, created_at, attempts) VALUES (?, ?, ?, 'diagnose-repair', '{}', 'pending', ?, 0)", id, deviceId, user.id, Date.now());
   await writeAudit(env, { actorType: "admin", actorId: user.id, action: "diagnostics.repair.queued", targetType: "device", targetId: deviceId, detail: { deviceName: device.name } });
-  return json({ commandId: id, status: "pending", message: "Diagnostics started. RelayDesk will verify and restart Auto HD if needed." }, { status: 202 });
+  return json({ commandId: id, status: "pending", message: "Video reset queued. Completion and video recovery have not yet been verified." }, { status: 202 });
 }
 
 const connectionEventCatalog = {

@@ -14,3 +14,10 @@ import type { Device } from "../frontend/admin/src/types";
 export function renderReadiness(device: Device, role: string) { return renderToStaticMarkup(<DeviceReadiness device={device} role={role} controller={null}/>); }
 
 export {permissionReason} from "../frontend/admin/src/permissions";
+
+import { DeviceDrawer } from "../frontend/admin/src/DeviceDrawer";
+import type {DashboardController} from "../frontend/admin/src/types";
+export function renderRepairDrawer(device: Device, features: Record<string,boolean>, role="administrator") {
+  const controller={repair:async()=>{},resetVideo:async()=>{}} as DashboardController;
+  return renderToStaticMarkup(<DeviceDrawer device={device} controller={controller} role={role} features={features} permissionsReady subscriptionActive/>);
+}

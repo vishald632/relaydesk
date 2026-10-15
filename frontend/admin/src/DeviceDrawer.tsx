@@ -11,6 +11,13 @@ import { ConnectionTimeline } from "./ConnectionTimeline";
 
 export function DeviceDrawer({ device, controller, role, features = {}, subscriptionActive = true, permissionsReady = true }: { device: Device; controller: DashboardController | null; role: string; features?: Record<string,boolean>; subscriptionActive?: boolean; permissionsReady?: boolean }) {
   const [busy, setBusy] = useState("");
+  const [repairMessage, setRepairMessage] = useState("");
+  useEffect(() => {
+    setRepairMessage("");
+    const update = (event: Event) => { const detail = (event as CustomEvent<{deviceId:string;message:string}>).detail; if(detail?.deviceId===device.id)setRepairMessage(detail.message); };
+    window.addEventListener("relaydesk:repair-status",update);
+    return () => window.removeEventListener("relaydesk:repair-status",update);
+  }, [device.id]);
   const [removal, setRemoval] = useState("");
   const [updateRing, setUpdateRing] = useState(device.updateRing || "general");
   useEffect(() => { setRemoval(""); setUpdateRing(device.updateRing || "general"); }, [device.id, device.updateRing]);
@@ -32,6 +39,7 @@ export function DeviceDrawer({ device, controller, role, features = {}, subscrip
   const access = {features, active:subscriptionActive, ready:permissionsReady, role};
   const viewReason = permissionReason(access,"remoteView",{device});
   const controlReason = permissionReason(access,"remoteControl",{device,control:true});
+  const repairReason = permissionReason(access,"operations",{device}) || (role === "viewer" ? "Your role allows viewing only." : device.permissions?.canControl === false ? "Control permission is required to reset video." : device.capabilities?.commands && !device.capabilities.commands.includes("diagnose-repair") ? "Upgrade this agent for video reset." : "");
   async function action(label: string, run: () => Promise<unknown>) {
     setBusy(label); try { await run(); } catch (problem) { controller?.notify(problem instanceof Error ? problem.message : "Action failed.", true); } finally { setBusy(""); }
   }
@@ -50,7 +58,7 @@ export function DeviceDrawer({ device, controller, role, features = {}, subscrip
       <DevicePreview key={`preview:${device.id}`} device={device} controller={controller} permission={viewReason}/>
       <dl className="device-properties"><dt>Computer</dt><dd>{device.hostname || "Not reported"}</dd><dt>System</dt><dd>{device.platform || "Not reported"}</dd><dt>Installed agent</dt><dd>{device.agentVersion || "Not reported"}</dd><dt>Latest agent</dt><dd>{device.latestAgentVersion || "—"}</dd><dt>Last seen</dt><dd>{formatTime(device.lastSeenAt)}</dd><dt>Displays</dt><dd>{device.monitors?.length || "Not reported"}</dd><dt>Groups</dt><dd>{device.groups?.map((group) => group.name).join(", ") || "Ungrouped"}</dd></dl>
       <section className="drawer-section"><h3>Agent health</h3>{["controller", "autoHd", "update"].map((key) => <div className="drawer-health" key={key}><span>{key === "autoHd" ? "Auto HD" : key === "update" ? "Updater" : "Controller"}</span><Status tone={/running|capturing|healthy/i.test(device.diagnostics?.[key]?.state ?? "") ? "good" : "neutral"}>{device.diagnostics?.[key]?.state || "Not reported"}</Status></div>)}{device.updateAvailable && <p className="muted">{device.automaticUpdateConfigured ? "A signed automatic update is configured." : "Build and install the latest native MSI to update this computer."}</p>}</section>
-      <section className="drawer-section"><h3>Diagnostics</h3><div className="drawer-actions"><a className="button" href={`/api/admin/devices/${encodeURIComponent(device.id)}/diagnostics`}><Icon name="download"/>Download log</a>{role !== "viewer" && features.operations!==false && subscriptionActive && <Button disabled={!!controlReason || !!busy || !controller || (!!device.capabilities?.commands && !device.capabilities.commands.includes("diagnose-repair"))} onClick={() => void action("repair", () => controller!.repair())}>{busy === "repair" ? "Repair queued…" : "Diagnose and repair"}</Button>}</div></section>
+      <section className="drawer-section"><h3>Diagnostics</h3><p className="muted">Check recent health reports first. Reset video only when needed; active viewers will briefly disconnect.</p><div className="drawer-actions"><a className="button" href={`/api/admin/devices/${encodeURIComponent(device.id)}/diagnostics`}><Icon name="download"/>Download log</a><Button disabled={!!busy || !controller || !permissionsReady} onClick={() => void action("diagnose", () => controller!.repair())}>{busy === "diagnose" ? "Checking…" : "Diagnose"}</Button><Button title={repairReason} disabled={!!repairReason || !!busy || !controller?.resetVideo} onClick={() => void action("repair", () => controller!.resetVideo!())}>{busy === "repair" ? "Waiting for result…" : "Reset video…"}</Button></div>{repairReason && <p className="permission-feedback">{repairReason}</p>}<p role="status" aria-live="polite">{repairMessage}</p></section>
       {!!device.inventory && Object.keys(device.inventory).length > 0 && <details className="inventory-details"><summary>Reported system inventory</summary><pre>{JSON.stringify(device.inventory, null, 2)}</pre></details>}
       <WakeSettings key={`wake:${device.id}`} device={device} controller={controller} role={role} features={features} subscriptionActive={subscriptionActive}/>
       <ConnectionTimeline controller={controller} deviceId={device.id} compact/>

@@ -65,3 +65,15 @@ for (const label of ['Device readiness','Service ready','Desktop ready','Unatten
 assert.ok(!renderReadiness(readyDevice,'viewer').includes('Save device policy'),'View-only users cannot edit unattended policy');
 assert.ok(renderReadiness({...readyDevice,readiness:{...readyDevice.readiness,desktopState:'no-user-signed-in'}},'administrator').includes('No user signed in'));
 console.log('Readiness and administrator-only policy rendering passed.');
+
+const {renderRepairDrawer}=await import('../dist/dashboard-tests/fixture.js');
+const repairDevice={id:'repair-device',name:'Repair test',online:true,permissions:{canView:true,canControl:true},capabilities:{commands:['diagnose-repair']}};
+const resetDisabled=markup=>/disabled/.test(markup.match(/<button[^>]*>Reset video…<\/button>/)?.[0]||'missing disabled');
+const operationsOnly=renderRepairDrawer(repairDevice,{operations:true,remoteControl:false,remoteView:false});
+assert.equal(resetDisabled(operationsOnly),false,'Operations-only plan may reset video with device control permission');
+assert.equal(resetDisabled(renderRepairDrawer(repairDevice,{operations:false})),true);
+assert.equal(resetDisabled(renderRepairDrawer(repairDevice,{operations:true},'viewer')),true);
+assert.equal(resetDisabled(renderRepairDrawer({...repairDevice,permissions:{canView:true,canControl:false}},{operations:true})),true);
+assert.equal(resetDisabled(renderRepairDrawer({...repairDevice,online:false},{operations:true})),true);
+assert.ok(operationsOnly.includes('Diagnose</button>'));
+console.log('Repair controls: operation-specific plan permission, view-only/device denial, offline denial and separate diagnosis passed.');
