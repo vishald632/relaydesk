@@ -11,7 +11,14 @@ export function saasService(env, dependencies) {
     if (!user.platformAdmin || user.role !== 'administrator' || user.nativeLaunchId) throw new HttpError(403, 'Only the RelayDesk platform administrator can manage companies and subscriptions.');
   }
   async function license(workspaceId) {
-    const row = await first('SELECT s.*, w.name AS workspace_name, w.status AS workspace_status, p.name AS plan_name, p.device_limit, p.technician_limit, p.trial_days, p.features_json, p.price_minor, p.currency, p.billing_interval FROM workspace_subscriptions s JOIN workspaces w ON w.id=s.workspace_id JOIN subscription_plans p ON p.id=s.plan_id WHERE s.workspace_id=?', workspaceId);
+    // Shared only by service instances inside this startup HTTP request.
+    const reads = env._startupLicenseReads;
+    let pending = reads?.get(workspaceId);
+    if (!pending) {
+      pending = first('SELECT s.*, w.name AS workspace_name, w.status AS workspace_status, p.name AS plan_name, p.device_limit, p.technician_limit, p.trial_days, p.features_json, p.price_minor, p.currency, p.billing_interval FROM workspace_subscriptions s JOIN workspaces w ON w.id=s.workspace_id JOIN subscription_plans p ON p.id=s.plan_id WHERE s.workspace_id=?', workspaceId);
+      reads?.set(workspaceId, pending);
+    }
+    const row = await pending;
     if (!row) throw new HttpError(403, 'This account has no company workspace. Contact your administrator.');
     return row;
   }

@@ -3852,7 +3852,7 @@ export default {
   },
   async fetch(request, env, ctx) {
     const timed = /\/(realtime\/(start|state|subscribe|answer)|viewer-bootstrap)$/.test(new URL(request.url).pathname);
-    const localEnv = Object.assign(Object.create(env || null), { _timings: timed ? {} : null });
+    const localEnv = Object.assign(Object.create(env || null), { _timings: timed ? {} : null, _startupLicenseReads: timed ? new Map() : null });
     const started = performance.now();
     try {
       const response = await router(request, localEnv, ctx);

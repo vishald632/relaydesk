@@ -198,6 +198,10 @@ function dashboardFunction(name) {
   check(prepared.body.viewerId===launch.searchParams.get('launchViewer'),'Launch request and popup share the same viewer identifier');
   check(!!h.context.window.relaydeskLaunches[launch.searchParams.get('launchViewer')],'Popup can reuse the pending launch result');
   check(prepared.body.fps===30&&prepared.body.maxWidth===960,'Early preparation respects the network quality profile');
+  prepared=null;h.context.isMobileViewer=()=>true;h.context.location.assign=url=>{check(prepared!==null,'Mobile starts preparation before navigating');launched=url};
+  h.context.openViewerWindow('device-1',true);
+  check(prepared.body.viewerId===new URL(launched,'https://example.test').searchParams.get('launchViewer')&&prepared.body.viewOnly===true,'Mobile retry uses the same viewer lease and view-only intent');
+  h.context.isMobileViewer=()=>false;
   prepared=null;h.state.devices[0].online=false;h.context.openViewerWindow('device-1');
   check(prepared===null,'Opening an offline device cannot create a background publisher');
 }
@@ -218,8 +222,8 @@ function dashboardFunction(name) {
   await h.context.startRealtimeStream('device-1',{fps:60,maxWidth:1920},1);
   check(h.requests.find(r=>r.path.endsWith('/start')).body.viewOnly===true,'View-only intent reaches the server on standalone/mobile starts');
 }
-{
-  const h=harness();let resolveReady;
+for (const warmResume of [false,true]) {
+  const h=harness();h.ctx.warmResume=warmResume;let resolveReady;
   h.api=async(path,options)=>{
     if(path.includes('/state'))return new Promise(resolve=>{resolveReady=resolve});
     if(path.endsWith('/subscribe')&&JSON.parse(options.body).prepareOnly)return {preparedSessionId:'prepared-one'};

@@ -1,0 +1,41 @@
+name: Admin feature audit across browser engines
+on:
+  push:
+    branches: [review/admin-feature-audit, feature/faster-startup]
+  pull_request:
+    branches: [feature/product-website]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm install --no-save --package-lock=false playwright@1.62.1
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Test fixture flows, navigation and responsive compatibility
+        env:
+          RELAYDESK_TEST_BROWSER: ${{ matrix.browser }}
+        run: |
+          node scripts/saas-browser-server.mjs > /tmp/admin-audit-server.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          node scripts/saas-browser-test.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Admin-audit-${{ matrix.browser }}
+          path: test-results/*.png
+          retention-days: 7
