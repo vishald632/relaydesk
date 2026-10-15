@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 await mkdir('test-results',{recursive:true});
-import {chromium} from 'playwright';
+import {chromium,firefox,webkit} from 'playwright';
 function renderedContrast(selectors){
   const rgb=v=>[...v.matchAll(/[\d.]+/g)].slice(0,3).map(x=>Number(x[0])/255);
   const luminance=v=>{const c=rgb(v).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4);return .2126*c[0]+.7152*c[1]+.0722*c[2];};
@@ -10,7 +10,11 @@ function renderedContrast(selectors){
    const fg=luminance(getComputedStyle(el).color),back=luminance(bg);return {text:el.textContent.slice(0,60),contrast:(Math.max(fg,back)+.05)/(Math.min(fg,back)+.05)};
   });
 }
-const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+const browserName=process.env.RELAYDESK_TEST_BROWSER||'chromium';
+const browserType={chromium,firefox,webkit}[browserName];
+assert.ok(browserType,'Choose chromium, firefox or webkit');
+const browser=await browserType.launch({headless:true,...(browserName==='chromium'?{args:['--no-sandbox']}: {})});
+console.log('Audit browser:',browserName,await browser.version());
 const page=await browser.newPage({viewport:{width:1440,height:1000}});
 await page.addInitScript(()=>window.addEventListener('relaydesk:dashboard',event=>{window.__drawerSnapshot=structuredClone(event.detail)}));
 const errors=[];page.on('pageerror',error=>errors.push(error.message));
@@ -172,8 +176,18 @@ await page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{na
 assert.equal(new URL(page.url()).pathname,'/pricing');
 await page.goto('http://127.0.0.1:4178/contact?topic=support');assert.equal(await page.locator('select[name=topic]').inputValue(),'support');
 await page.getByLabel('Your name *',{exact:true}).fill('Review tester');await page.getByLabel('Work email *',{exact:true}).fill('tester@example.test');await page.getByLabel('What needs to work better? *',{exact:true}).fill('Test product brief');
-await page.context().grantPermissions(['clipboard-read','clipboard-write']);await page.getByRole('button',{name:'Copy brief',exact:true}).click();
-await page.getByRole('status').getByText('Brief copied.',{exact:false}).waitFor();assert.match(await page.evaluate(()=>navigator.clipboard.readText()),/Test product brief/);
+if(browserName==='chromium'){
+ await page.context().grantPermissions(['clipboard-read','clipboard-write']);await page.getByRole('button',{name:'Copy brief',exact:true}).click();
+ await page.getByRole('status').getByText('Brief copied.',{exact:false}).waitFor();assert.match(await page.evaluate(()=>navigator.clipboard.readText()),/Test product brief/);
+}else console.log('Manual check still required: operating-system clipboard permissions for',browserName);
+await page.goto('http://127.0.0.1:4178/__test/login');
+await page.setViewportSize({width:1440,height:1000});
+for(const [view,title] of Object.entries({devices:'Devices',sessions:'Live support',recordings:'Recordings',diagnostics:'Diagnostics',automation:'Automation',security:'Security',audit:'Audit history',billing:'Company & billing'})){
+ await page.locator('.nav [data-view="'+view+'"]').click();
+ await page.locator('#pageTitle').getByText(title,{exact:true}).waitFor();
+ assert.ok(await page.locator('#'+view+'View').isVisible(),view+' did not open');
+ console.log('Admin navigation passed:',view);
+}
 assert.deepEqual(errors,[],`Browser page errors: ${errors.join('; ')}`);
 console.log('Browser checks passed: billing navigation, actual API company creation, setup link, activation, mobile dialog and no horizontal page overflow.');
 await browser.close();
