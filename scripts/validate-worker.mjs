@@ -33,8 +33,8 @@ if (typeof module.default?.fetch !== "function") {
 }
 
 const root = await module.default.fetch(new Request("https://example.test/"));
-if (root.status !== 302 || root.headers.get("location") !== "/join") {
-  throw new Error("Root route must redirect customers to /join");
+if (root.status !== 200 || !(await root.text()).includes('href="/join"')) {
+  throw new Error("Root product website must keep customer join links reachable");
 }
 
 const manifest = await module.default.fetch(new Request("https://example.test/relaydesk.webmanifest"));

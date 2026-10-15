@@ -149,6 +149,31 @@ for(const route of ['join','install'])for(const theme of ['light','dark'])for(co
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),`${route} overflows at ${width}`);
  if(width===390)await page.screenshot({path:`test-results/relaydesk-${route}-${theme}-mobile.png`,fullPage:true});
 }
+// Product pages are tested without the dashboard session cookie.
+await page.context().clearCookies();
+for(const width of [390,768,1440])for(const route of ['/','/features','/pricing','/requirements','/help','/contact'])for(const theme of ['light','dark']){
+ await page.setViewportSize({width,height:1000});await page.goto('http://127.0.0.1:4178'+route);
+ await page.getByLabel('Theme',{exact:true}).selectOption(theme);
+ assert.equal(await page.locator('html').getAttribute('data-theme'),theme);
+ assert.equal(await page.locator('main h1').count(),1);
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),`Product ${route} ${theme} overflows at ${width}`);
+ const contrast=await page.evaluate(renderedContrast,'.hero-copy>p,.feature-card>p,.plan-sub,.pricing-note,.requirements-card>p,.form-note');
+ for(const item of contrast)assert.ok(item.contrast>=4.5,`Product ${route} ${theme}: ${item.text} contrast ${item.contrast}`);
+ if(route==='/'&&width===1440||route==='/'&&width===390)await page.screenshot({path:`test-results/relaydesk-product-${theme}-${width}.png`,fullPage:true});
+}
+await page.setViewportSize({width:1440,height:1000});await page.goto('http://127.0.0.1:4178/');
+await page.getByRole('tab',{name:'Managed devices',exact:true}).click();
+await page.getByRole('tabpanel',{name:'Managed devices'}).waitFor({state:'visible'});
+await page.getByRole('tab',{name:'Managed devices',exact:true}).press('ArrowRight');
+await page.getByRole('tabpanel',{name:'Control & consent'}).waitFor({state:'visible'});
+await page.getByLabel('Theme',{exact:true}).selectOption('dark');await page.reload();assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
+await page.setViewportSize({width:390,height:900});await page.getByRole('button',{name:'Open navigation',exact:true}).click();
+await page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Pricing',exact:true}).click();
+assert.equal(new URL(page.url()).pathname,'/pricing');
+await page.goto('http://127.0.0.1:4178/contact?topic=support');assert.equal(await page.locator('select[name=topic]').inputValue(),'support');
+await page.getByLabel('Your name *',{exact:true}).fill('Review tester');await page.getByLabel('Work email *',{exact:true}).fill('tester@example.test');await page.getByLabel('What needs to work better? *',{exact:true}).fill('Test product brief');
+await page.context().grantPermissions(['clipboard-read','clipboard-write']);await page.getByRole('button',{name:'Copy brief',exact:true}).click();
+await page.getByRole('status').getByText('Brief copied.',{exact:false}).waitFor();assert.match(await page.evaluate(()=>navigator.clipboard.readText()),/Test product brief/);
 assert.deepEqual(errors,[],`Browser page errors: ${errors.join('; ')}`);
 console.log('Browser checks passed: billing navigation, actual API company creation, setup link, activation, mobile dialog and no horizontal page overflow.');
 await browser.close();
