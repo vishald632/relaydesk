@@ -1,9 +1,9 @@
 name: Subscription release checks
 on:
   push:
-    branches: [feature/saas-beta, feature/subscription-release, feature/ui-critical-fixes, feature/live-input]
+    branches: [feature/saas-beta, feature/subscription-release, feature/ui-critical-fixes, feature/live-input, feature/product-website]
   pull_request:
-    branches: [main, feature/native-viewer, feature/saas-beta, feature/subscription-release, feature/ui-critical-fixes]
+    branches: [main, feature/native-viewer, feature/saas-beta, feature/subscription-release, feature/ui-critical-fixes, feature/live-input]
   workflow_dispatch:
 permissions:
   contents: read

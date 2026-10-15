@@ -11,6 +11,7 @@ import { describeSfuFailure } from "./sfu-errors.js";
 import {themeScript} from "./theme.js";
 import {commandFeature,planFeatures} from "./plan-features.js";
 import { saasService } from "./saas.js";
+import { productPage, productPaths, publicProductPlans, productSitemap } from "./product-site.js";
 export { DeviceSignalHub } from "./signal-hub.js";
 
 const joinAttempts = new Map();
@@ -3623,7 +3624,13 @@ async function router(request, env, ctx) {
   if (pathname === "/relaydesk.webmanifest") return new Response(JSON.stringify(relayDeskManifest), { headers: securityHeaders({ "content-type": "application/manifest+json; charset=utf-8", "cache-control": "public, max-age=3600" }) });
   if (pathname === "/relaydesk-icon.svg") return new Response(relayDeskIcon, { headers: securityHeaders({ "content-type": "image/svg+xml; charset=utf-8", "cache-control": "public, max-age=86400" }) });
   if (pathname === "/relaydesk-sw.js") return new Response(relayDeskServiceWorker, { headers: securityHeaders({ "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache", "service-worker-allowed": "/" }) });
-  if (pathname === "/") return redirect("/join");
+  if (productPaths.includes(pathname) && ["GET", "HEAD"].includes(request.method)) {
+    const plans = pathname === "/" || pathname === "/pricing" ? await publicProductPlans(env) : [];
+    const response = html(productPage(pathname, plans, url.origin));
+    return request.method === "HEAD" ? new Response(null, { status: response.status, headers: response.headers }) : response;
+  }
+  if (pathname === "/sitemap.xml" && request.method === "GET") return new Response(productSitemap(url.origin), { headers: securityHeaders({ "content-type": "application/xml; charset=utf-8" }) });
+  if (pathname === "/robots.txt" && request.method === "GET") return new Response("User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /console\nDisallow: /api/\nDisallow: /install\nDisallow: /join\nDisallow: /support\nDisallow: /login\nDisallow: /setup\nDisallow: /password/\nDisallow: /account/\nSitemap: " + url.origin + "/sitemap.xml\n", { headers: securityHeaders({ "content-type": "text/plain; charset=utf-8" }) });
   if (pathname === "/join" || pathname === "/support") return html(joinPage());
   if (pathname === "/install") return html(installPage(url.searchParams.get("code")));
   if (pathname === "/setup" && request.method === "GET") {
