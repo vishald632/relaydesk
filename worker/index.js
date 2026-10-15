@@ -1,3 +1,4 @@
+import { transferFilenameHeader, asciiTransferFilename, encodedTransferFilename, transferDisposition } from "./transfer-filenames.js";
 import {liveInputAuthority} from "./live-input.js";
 import { hashPassword, verifyPassword, validPassword } from "./password-hash.js";
 import { bootstrapPage } from "./bootstrap-page.js";
@@ -2768,7 +2769,9 @@ async function uploadFileToDevice(request, env, user, deviceId) {
   if (versionIsOlder(device.agent_version, "1.7.0")) throw new HttpError(409, "The device must finish its RelayDesk 1.7 background update before file transfer is available.");
   const announced = Number(request.headers.get("content-length") || 0);
   if (announced > MAX_FILE_BYTES) throw new HttpError(413, "RelayDesk file transfers are limited to 50 MB.");
-  const filename = safeFilename(request.headers.get("x-relaydesk-filename"));
+  const rawFilename = transferFilenameHeader(request.headers);
+  if (rawFilename === null) throw new HttpError(400, "Invalid UTF-8 filename header.");
+  const filename = safeFilename(rawFilename);
   const bytes = await request.arrayBuffer();
   if (!bytes.byteLength) throw new HttpError(400, "Choose a non-empty file to transfer.");
   if (bytes.byteLength > MAX_FILE_BYTES) throw new HttpError(413, "RelayDesk file transfers are limited to 50 MB.");
@@ -2789,8 +2792,10 @@ async function requestFileFromDevice(request, env, user, deviceId) {
   if (!supportsCommand(device, "file-upload")) throw new HttpError(409, "File transfer is not supported by this installed native agent.");
   if (!device.last_seen_at || Date.now() - Number(device.last_seen_at) >= AGENT_ONLINE_MS) throw new HttpError(409, "The device is offline. Bring it online before requesting a file.");
   if (versionIsOlder(device.agent_version, "1.7.0")) throw new HttpError(409, "The device must finish its RelayDesk 1.7 background update before file transfer is available.");
-  const body = await parseBody(request); const remotePath = String(body.remotePath || "").trim().slice(0, 500);
-  if (!/^(?:[A-Za-z]:\\|\\\\)/.test(remotePath)) throw new HttpError(400, "Enter a complete Windows file path, such as C:\\Users\\Name\\Documents\\report.pdf.");
+  const body = await parseBody(request); let remotePath = String(body.remotePath || "").trim();
+  if (remotePath.startsWith('"') && remotePath.endsWith('"')) remotePath = remotePath.slice(1, -1).trim();
+  remotePath = remotePath.replace(/\//g, "\\");
+  if (remotePath.length > 500 || /[\u0000-\u001f]/.test(remotePath) || !/^[A-Za-z]:\\[^:]+$/.test(remotePath)) throw new HttpError(400, "Choose an absolute local drive file path, such as C:\\Users\\Name\\Documents\\report.pdf. Network shares and alternate data streams are not supported.");
   const filename = safeFilename(remotePath); const transferId = randomToken("transfer", 12); const now = Date.now();
   await dbRun(env, "INSERT INTO file_transfers (id, device_id, actor_user_id, direction, filename, remote_path, size_bytes, status, created_at, updated_at, expires_at) VALUES (?, ?, ?, 'from_device', ?, ?, 0, 'awaiting_approval', ?, ?, ?)", transferId, deviceId, user.id, filename, remotePath, now, now, now + FILE_TRANSFER_TTL_MS);
   const commandId = await queueFileTransferCommand(env, user, deviceId, "file-upload", { transferId, remotePath, filename, maxBytes: MAX_FILE_BYTES, localApprovalRequired: true });
@@ -2816,7 +2821,7 @@ async function downloadTransferredFile(env, user, transferId) {
   if (!object) throw new HttpError(404, "The transferred file is no longer stored.");
   const filename = safeFilename(transfer.filename);
   await writeAudit(env, { actorType: "admin", actorId: user.id, action: "file.downloaded", targetType: "device", targetId: transfer.device_id, detail: { filename, transferId } });
-  return new Response(object.body, { headers: securityHeaders({ "content-type": "application/octet-stream", "content-disposition": `attachment; filename="${filename.replace(/"/g, "")}"`, "content-length": String(object.size || transfer.size_bytes), "x-content-type-options": "nosniff" }) });
+  return new Response(object.body, { headers: securityHeaders({ "content-type": "application/octet-stream", "content-disposition": transferDisposition(filename), "content-length": String(object.size || transfer.size_bytes), "x-content-type-options": "nosniff" }) });
 }
 
 async function agentFileDownload(request, env, agentId, url) {
@@ -2825,7 +2830,7 @@ async function agentFileDownload(request, env, agentId, url) {
   if (!transfer) throw new HttpError(404, "This file transfer is unavailable or expired.");
   const object = await bucket(env).get(transfer.object_key); if (!object) throw new HttpError(404, "The transfer payload is unavailable.");
   await dbRun(env, "UPDATE file_transfers SET status = 'transferring', updated_at = ? WHERE id = ?", Date.now(), transferId);
-  return new Response(object.body, { headers: securityHeaders({ "content-type": "application/octet-stream", "content-length": String(object.size || transfer.size_bytes), "x-relaydesk-filename": transfer.filename }) });
+  return new Response(object.body, { headers: securityHeaders({ "content-type": "application/octet-stream", "content-length": String(object.size || transfer.size_bytes), "x-relaydesk-filename": asciiTransferFilename(transfer.filename), "x-relaydesk-filename-utf8": encodedTransferFilename(transfer.filename) }) });
 }
 
 async function agentFileUpload(request, env, agentId) {

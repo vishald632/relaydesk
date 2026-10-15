@@ -1106,7 +1106,7 @@ const outboundBytes = Buffer.from("secure transfer to device");
 const outboundResponse = await request(`/api/admin/devices/${enrollment.agentId}/files/upload`, {
   admin: true,
   method: "POST",
-  headers: { "content-type": "application/octet-stream", "content-length": String(outboundBytes.byteLength), "x-relaydesk-filename": "instructions.txt" },
+  headers: { "content-type": "application/octet-stream", "content-length": String(outboundBytes.byteLength), "x-relaydesk-filename-utf8": encodeURIComponent("निर्देश 📄 instructions.txt") },
   body: outboundBytes,
 });
 assert.equal(outboundResponse.status, 202);
@@ -1114,9 +1114,11 @@ const outbound = await outboundResponse.json();
 const outboundCommands = await (await request(`/api/agent/commands?agentId=${enrollment.agentId}`, { headers: { authorization: `Bearer ${enrollment.config.secret}` } })).json();
 const outboundCommand = outboundCommands.commands.find((command) => command.id === outbound.commandId);
 assert.equal(outboundCommand.type, "file-download");
-assert.equal(outboundCommand.payload.filename, "instructions.txt");
+assert.equal(outboundCommand.payload.filename, "निर्देश 📄 instructions.txt");
 const outboundDownload = await request(`/api/agent/files/download?agentId=${enrollment.agentId}&transferId=${outbound.transfer.id}`, { headers: { authorization: `Bearer ${enrollment.config.secret}` } });
 assert.equal(outboundDownload.status, 200);
+assert.equal(decodeURIComponent(outboundDownload.headers.get("x-relaydesk-filename-utf8")), "निर्देश 📄 instructions.txt");
+assert.match(outboundDownload.headers.get("x-relaydesk-filename"), /^[\x20-\x7e]+$/);
 assert.equal(await outboundDownload.text(), outboundBytes.toString());
 assert.equal((await request(`/api/agent/results?agentId=${enrollment.agentId}`, { method: "POST", headers: { authorization: `Bearer ${enrollment.config.secret}`, "content-type": "application/json" }, body: JSON.stringify({ commandId: outbound.commandId, status: "completed", message: "Saved" }) })).status, 200);
 
@@ -1124,13 +1126,14 @@ const inboundRequest = await request(`/api/admin/devices/${enrollment.agentId}/f
   admin: true,
   method: "POST",
   headers: { "content-type": "application/json" },
-  body: JSON.stringify({ remotePath: "C:\\Users\\Test\\Documents\\report.txt" }),
+  body: JSON.stringify({ remotePath: '"C:/Users/Test/Documents/रिपोर्ट 📄.txt"' }),
 });
 assert.equal(inboundRequest.status, 202);
 const inbound = await inboundRequest.json();
 const inboundCommands = await (await request(`/api/agent/commands?agentId=${enrollment.agentId}`, { headers: { authorization: `Bearer ${enrollment.config.secret}` } })).json();
 const inboundCommand = inboundCommands.commands.find((command) => command.id === inbound.commandId);
 assert.equal(inboundCommand.type, "file-upload");
+assert.equal(inboundCommand.payload.remotePath, "C:\\Users\\Test\\Documents\\रिपोर्ट 📄.txt");
 assert.equal(inboundCommand.payload.localApprovalRequired, true);
 const inboundBytes = Buffer.from("remote report contents");
 assert.equal((await request(`/api/agent/files/upload?agentId=${enrollment.agentId}`, { method: "POST", headers: { authorization: `Bearer ${enrollment.config.secret}`, "content-type": "application/octet-stream", "content-length": String(inboundBytes.byteLength), "x-relaydesk-transfer-id": inbound.transfer.id }, body: inboundBytes })).status, 200);
@@ -1140,6 +1143,11 @@ assert.equal(transferList.transfers.find((transfer) => transfer.id === outbound.
 assert.equal(transferList.transfers.find((transfer) => transfer.id === inbound.transfer.id)?.downloadable, true);
 const inboundDownload = await request(`/api/admin/transfers/${inbound.transfer.id}/download`, { admin: true });
 assert.equal(inboundDownload.status, 200);
+assert.ok(inboundDownload.headers.get("content-disposition").includes("filename*=UTF-8''"));
+assert.ok(inboundDownload.headers.get("content-disposition").endsWith(encodeURIComponent("रिपोर्ट 📄.txt")));
+for (const remotePath of ["\\\\server\\share\\file.txt", "C:\\test.txt:secret", "relative.txt", "C:\\bad\nname.txt"]) {
+  assert.equal((await request(`/api/admin/devices/${enrollment.agentId}/files/request`, {admin:true,method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({remotePath})})).status,400);
+}
 assert.equal(await inboundDownload.text(), inboundBytes.toString());
 
 const restartResponse = await request(`/api/admin/devices/${enrollment.agentId}/commands`, {
