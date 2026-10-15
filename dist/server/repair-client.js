@@ -27,10 +27,11 @@ export const repairClientScript=String.raw`
     // Server readiness alone cannot prove recovery. Require two increasing decoded-frame samples.
     var deadline=Date.now()+25000,lastPc=null,lastFrames=null;
     while(Date.now()<deadline){
-      if(!state.selected||state.selected.id!==deviceId||!state.streaming||!state.realtimePc){repairProgress(deviceId,"Video reset completed by the computer. Connect in this window to verify video recovery.");return}
+      if(!state.selected||state.selected.id!==deviceId||!state.streaming||!state.realtimeContext||state.realtimeContext.deviceId!==deviceId||state.realtimeContext.closed){repairProgress(deviceId,"Video reset completed by the computer. Connect in this window to verify video recovery.");return}
       var health=await api("/api/admin/devices/"+encodeURIComponent(deviceId)+"/realtime/state",{signal:AbortSignal.timeout(10000)});
       if(health.localPaused||!health.desiredActive)throw new Error("Reset completed, but video is paused or stopped. Recovery is not verified.");
       var pc=state.realtimePc,video=$("realtimeScreen"),frames=null;
+      if(!pc){await waitRealtime(500);continue}
       try{var stats=await pc.getStats();stats.forEach(function(report){if(report.type==="inbound-rtp"&&(report.kind==="video"||report.mediaType==="video")&&Number.isFinite(report.framesDecoded))frames=report.framesDecoded})}catch(error){}
       if(pc!==lastPc){lastPc=pc;lastFrames=null}
       if(health.publisherReady&&pc===state.realtimePc&&pc.connectionState==="connected"&&video&&video.readyState>=2&&video.videoWidth>0&&frames!==null&&lastFrames!==null&&frames>lastFrames){repairProgress(deviceId,"Recovery verified: the computer completed the reset and this viewer is decoding new video frames.");return}

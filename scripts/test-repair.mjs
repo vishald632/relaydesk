@@ -33,7 +33,7 @@ function harness(){
  const h=harness();await h.context.resetDeviceVideo();assert.match(h.last(),/Connect in this window/);assert.doesNotMatch(h.last(),/Recovery verified/);
  assert.ok(h.requests.find(r=>r.path==='/api/admin/commands/cmd-one'),'Polls exact returned command');
 }
-function video(h,advance){h.state.streaming=true;h.state.realtimePc={connectionState:'connected',getStats:async()=>new Map([['video',{type:'inbound-rtp',kind:'video',framesDecoded:advance?h.frames++:h.frames}]])};}
+function video(h,advance){h.state.streaming=true;h.state.realtimeContext={deviceId:'one',closed:false};h.state.realtimePc={connectionState:'connected',getStats:async()=>new Map([['video',{type:'inbound-rtp',kind:'video',framesDecoded:advance?h.frames++:h.frames}]])};}
 {
  const h=harness();video(h,true);await h.context.resetDeviceVideo();assert.match(h.last(),/Recovery verified/);
 }
@@ -45,5 +45,8 @@ function video(h,advance){h.state.streaming=true;h.state.realtimePc={connectionS
 }
 {
  const h=harness();h.health.configured=false;await assert.rejects(h.context.resetDeviceVideo(),/Configure the video relay/);assert.ok(h.requests.every(r=>r.method==='GET'));
+}
+{
+ const h=harness();h.state.streaming=true;h.state.realtimeContext={deviceId:'one',closed:false};h.wait=()=>{video(h,true);h.wait=null};await h.context.resetDeviceVideo();assert.match(h.last(),/Recovery verified/,'An active viewer waits for its reconnecting peer');
 }
 console.log('Repair lifecycle passed: read-only diagnosis, explicit confirmation, exact command tracking, approval/failure/timeout handling, decoded-frame verification and device-switch isolation.');
