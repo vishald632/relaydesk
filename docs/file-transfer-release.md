@@ -1,0 +1,13 @@
+# RelayDesk 2.5.10 — file transfer fixes
+
+Sending failed before any request was sent when a filename contained Unicode (for example Hindi, emoji, or the narrow space in a macOS timestamp). The viewer now sends an ASCII, percent-encoded UTF-8 filename header, decoded once by the Worker. Legacy filename headers remain accepted. Agent download response headers and browser Content-Disposition now also use ASCII fallbacks plus UTF-8 metadata, preserving the stored filename and queued command payload.
+
+Pending sends and receives refresh every 2.5 seconds until they reach a terminal state. Download appears automatically when a received file is ready. Refresh transfers allows manual recovery after an interrupted status request. Switching devices discards stale transfer-list responses and prevents the previous device's scheduled poll from continuing. The Files panel loads transfers when opened; session startup does not add another file-list request.
+
+Receiving accepts quoted Copy as path input and Windows paths with forward slashes. The Worker rejects unsupported network shares, alternate data streams, control characters and overlong paths instead of silently truncating or queueing a request the native agent rejects. The remote agent still requires local approval unless the existing authorized unattended policy applies.
+
+Uploads and downloads prompt for reauthentication on HTTP 428, retrying once after verification. Upload network failure, timeout and cancellation restore controls and retain the selected file for manual retry. There is no automatic retry after an uncertain network outcome. Browser downloads attach their temporary link to the document and retain the blob URL for 60 seconds for browser compatibility.
+
+Validation: production controller regression tests and full Worker API tests cover UTF-8 send/receive headers, filenames, remote paths and file bytes. Browser fixtures exercise actual XMLHttpRequest, a quoted Unicode path, polling to ready, and downloaded filename/bytes in Chromium, Firefox and WebKit. Existing responsive, input and safety checks remain in place. These fixture tests do not certify physical Windows file permissions, a local approval dialog, or production R2.
+
+This is a Dashboard/Worker update only. No agent upgrade or database migration is required. Deploy from a new folder with Deploy-File-Transfer.ps1, refresh the browser and confirm Dashboard 2.5.10. On one real Windows session, send a small file with spaces/Unicode, approve locally if prompted, and check Downloads/RelayDesk. Request a known local file by copying its full path, approve on the remote PC, wait for Download, and verify the downloaded bytes. Keep the previous working release for code rollback.
