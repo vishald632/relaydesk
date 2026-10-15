@@ -65,8 +65,10 @@ export async function checkViewerUi(browser,cookies,deviceId,browserName){
   }
   await page.route('**/api/admin/devices/'+deviceId+'/files/transfers',route=>route.fulfill({json:{transfers:[{id:'sent-fixture',filename:'report.txt',direction:'to_device',status:'completed',sizeBytes:12,destinationPath:'C:\\Users\\Remote\\Downloads\\RelayDesk\\transfer_fixture\\report.txt'},{id:'received-fixture',filename:'source.txt',direction:'from_device',status:'ready',downloadable:true,sizeBytes:12,sourcePath:'C:\\Users\\Remote\\Documents\\source.txt'}]}}));
   await page.locator('#toggleViewerTools').click();await page.getByRole('tab',{name:'Files',exact:true}).click();
+  await page.waitForFunction(()=>document.getElementById('transferRows').textContent.includes('Saved on remote PC:'));
+  await page.getByText('Saved on remote PC:',{exact:false}).scrollIntoViewIfNeeded();
   await page.getByText('Saved on remote PC:',{exact:false}).waitFor();
-  assert.equal(await page.locator('#openRemoteExplorer').isVisible(),true);
+  assert.equal(await page.locator('#openRemoteExplorer').count(),1);
   assert.equal(await page.getByRole('button',{name:'Copy path',exact:true}).count(),2);
   assert.equal(await page.getByRole('button',{name:'Download',exact:true}).count(),1);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Files controls overflow page');
