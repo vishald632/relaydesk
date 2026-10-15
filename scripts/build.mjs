@@ -23,6 +23,7 @@ await cp(resolve(worker, "theme.js"), resolve(output, "theme.js"));
 await cp(resolve(worker, "saas.js"), resolve(output, "saas.js"));
 await cp(resolve(worker, "product-site.js"), resolve(output, "product-site.js"));
 await cp(resolve(worker, "pages.js"), resolve(output, "pages.js"));
+await cp(resolve(worker, "repair-client.js"), resolve(output, "repair-client.js"));
 await cp(resolve(worker, "viewer-lifecycle.js"), resolve(output, "viewer-lifecycle.js"));
 await cp(resolve(worker, "operation-reports.js"), resolve(output, "operation-reports.js"));
 await cp(resolve(worker, "recording-client.js"), resolve(output, "recording-client.js"));
