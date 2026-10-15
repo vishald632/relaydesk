@@ -1,9 +1,9 @@
 name: Admin feature audit across browser engines
 on:
   push:
-    branches: [review/admin-feature-audit, feature/faster-startup, feature/verified-repair]
+    branches: [review/admin-feature-audit, feature/faster-startup, feature/verified-repair, feature/viewer-cleanup]
   pull_request:
-    branches: [feature/product-website, feature/faster-startup]
+    branches: [feature/product-website, feature/faster-startup, feature/verified-repair]
   workflow_dispatch:
 permissions:
   contents: read
