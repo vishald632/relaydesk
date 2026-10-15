@@ -135,6 +135,9 @@ for(let update=0;update<20;update++){
 await page.screenshot({path:'test-results/relaydesk-device-drawer-single-sections.png',fullPage:true});
 await page.keyboard.press('Shift+Tab');assert.ok(await drawer.evaluate(el=>el.contains(document.activeElement)),'Device drawer focus escaped');
 await page.keyboard.press('Escape');await drawer.waitFor({state:'hidden'});
+const {checkViewerUi}=await import('./viewer-ui-browser-check.mjs');
+const viewerDeviceId=await page.evaluate(()=>window.__drawerSnapshot.devices.find(device=>device.name==='Bravo device').id);
+await checkViewerUi(browser,await page.context().cookies(),viewerDeviceId,browserName);
 assert.equal(await detailButton.evaluate(el=>el===document.activeElement),true,'Device details did not return keyboard focus');
 await page.getByRole('button',{name:'Toggle navigation',exact:true}).click();await page.locator('.sidebar [data-view="billing"]').click();
 await page.getByRole('button',{name:'Enroll device',exact:true}).click();

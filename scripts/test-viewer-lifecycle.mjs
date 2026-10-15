@@ -235,4 +235,10 @@ for (const warmResume of [false,true]) {
   await pending;
   check(h.requests.some(r=>r.body?.preparedSessionId==='prepared-one'),'The subscription consumes the prepared receiving session');
 }
+{
+  const h=harness();h.context.popupMode=true;h.element('viewerToolbar').dataset={controlsInstalled:'1'};
+  vm.runInContext(dashboardFunction('installBrowserViewerControls'),h.context);
+  h.context.installBrowserViewerControls();
+  check(h.element('viewerToolbar').dataset.controlsInstalled==='1','Repeated viewer control initialization stops before creating duplicate nodes');
+}
 console.log(`Viewer/dashboard lifecycle: ${assertions} behavioral regression assertions passed`);

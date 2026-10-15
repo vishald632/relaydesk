@@ -112,7 +112,7 @@ if (
   !adminHtml.includes('var url="/admin?viewer="') ||
   !adminHtml.includes('body.viewer-window') ||
   !adminHtml.includes('function syncViewerActionButtons()') ||
-  !adminHtml.includes('Browser viewer') ||
+  !adminHtml.includes('function installCleanViewerLayout()') ||
   !adminHtml.includes('Native fallback') ||
   !adminHtml.includes('requestViewerWakeLock') ||
   !adminHtml.includes('function networkProfile(override)') ||
