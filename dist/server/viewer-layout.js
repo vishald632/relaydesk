@@ -4,7 +4,7 @@ body.viewer-window.viewer-layout-ready .viewer-head>div:first-child{min-width:0;
 body.viewer-window.viewer-layout-ready .viewer-head h2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 body.viewer-window.viewer-layout-ready .viewer-head-actions{flex-wrap:nowrap;gap:.4rem}
 body.viewer-window.viewer-layout-ready .viewer-head #headerFullscreen{display:inline-flex;min-height:2.4rem;font-size:.76rem}
-body.viewer-window.viewer-layout-ready .viewer-head #controlState{font-size:.72rem;white-space:nowrap}
+body.viewer-window.viewer-layout-ready .viewer-head #controlState{background:var(--panel2);color:var(--text);font-size:.72rem;white-space:nowrap}
 body.viewer-window.viewer-layout-ready .viewer-toolbar{display:flex;flex-wrap:wrap;justify-content:center;width:max-content;max-width:calc(100% - 1rem);left:50%;right:auto;transform:translateX(-50%);gap:.3rem;padding:.35rem;border-radius:.75rem;bottom:max(.5rem,env(safe-area-inset-bottom))}
 body.viewer-window.viewer-layout-ready .viewer-toolbar .button{width:auto;min-height:2.6rem;padding:.45rem .7rem;font-size:.77rem;flex:none}
 body.viewer-window.viewer-layout-ready [hidden]{display:none!important}
@@ -29,6 +29,8 @@ body.viewer-window.viewer-layout-ready .viewer-tool-panel .button{margin:.2rem}
 html[data-theme="light"] body.viewer-layout-ready .viewer-head,html[data-theme="light"] body.viewer-layout-ready .viewer-toolbar,html[data-theme="light"] body.viewer-layout-ready .viewer-tools-drawer,html[data-theme="light"] body.viewer-layout-ready .mobile-keyboard-drawer,html[data-theme="light"] body.viewer-layout-ready.details-open .panel-stack,html[data-theme="light"] body.viewer-layout-ready .popup-details-head{background:var(--panel);color:var(--text);border-color:var(--line)}
 html[data-theme="light"] body.viewer-layout-ready .viewer-toolbar .button{background:var(--panel2);color:var(--text);border-color:var(--line)}
 html[data-theme="light"] body.viewer-layout-ready .viewer-toolbar .button.danger{color:var(--danger)}
+html[data-theme="light"] body.viewer-layout-ready .toolbar-drawer-head,html[data-theme="light"] body.viewer-layout-ready .mobile-drawer-head{background:var(--panel);color:var(--text)}
+html[data-theme="light"] body.viewer-layout-ready .viewer-empty strong{color:#f1f5f9}html[data-theme="light"] body.viewer-layout-ready .viewer-empty p{color:#cbd5e1}
 body.viewer-layout-ready .viewer-tool-tabs .button[aria-selected="true"]{border-color:var(--accent);color:var(--accent)}
 `;
 export const viewerLayoutScript=String.raw`
