@@ -1,7 +1,7 @@
 name: Admin feature audit across browser engines
 on:
   push:
-    branches: [review/admin-feature-audit]
+    branches: [review/admin-feature-audit, feature/faster-startup]
   pull_request:
     branches: [feature/product-website]
   workflow_dispatch:

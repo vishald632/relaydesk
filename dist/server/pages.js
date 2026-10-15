@@ -464,7 +464,7 @@ ${recordingClientScript}
     // Start only after an explicit Connect action, using the same authenticated viewer lease as the popup.
     // If navigation cancels the request, the popup repeats it safely with this identifier.
     function prepare(){if(!device.online)return;var monitor=localStorage.getItem("relaydesk-monitor:"+device.id)||device.selectedMonitorId||"display-0";var saved={};try{saved=JSON.parse(localStorage.getItem("relaydesk-view:"+device.id)||"{}")}catch(error){}var profile=networkProfile(saved.qualityPreset);window.relaydeskLaunches=window.relaydeskLaunches||{};window.relaydeskLaunches[launchId]=api("/api/admin/devices/"+encodeURIComponent(device.id)+"/realtime/start",{method:"POST",headers:{"content-type":"application/json","x-relaydesk-user-active":"1"},body:JSON.stringify({viewerId:launchId,viewOnly:viewOnly,monitorId:monitor,fps:profile.fps,maxWidth:profile.maxWidth}),keepalive:true});window.relaydeskLaunches[launchId].catch(function(){});setTimeout(function(){delete window.relaydeskLaunches[launchId]},60000)}
-    if(isMobileViewer()){location.assign(url);return}
+    if(isMobileViewer()){prepare();location.assign(url);return}
     var viewer=window.open(url,"relaydesk-viewer-"+device.id,"popup=yes,width="+width+",height="+height+",resizable=yes,scrollbars=no");prepare();if(!viewer){location.href=url;return}viewer.focus();
   }
 ${viewerLifecycleScript}

@@ -175,7 +175,7 @@ export const viewerLifecycleScript = String.raw`
   async function connectRealtime(ctx){
     ctx.reconnecting=true;
     try{
-      var ready=null;openRealtimeSignal(ctx);var preparation=ctx.warmResume?Promise.resolve(null):realtimePost(ctx,"subscribe",{prepareOnly:true}).then(function(value){value.receivedAt=Date.now();return value}).catch(function(){return null});startupProgress(ctx,"Waiting for publisher");
+      var ready=null;openRealtimeSignal(ctx);var preparation=realtimePost(ctx,"subscribe",{prepareOnly:true}).then(function(value){value.receivedAt=Date.now();return value}).catch(function(){return null});startupProgress(ctx,"Waiting for publisher");
       var iceReady=ctx.iceReady||(ctx.iceReady=loadIceConfiguration());
       for(var attempt=0,deadline=Date.now()+30000;attempt<120&&Date.now()<deadline;attempt++){
         checkRealtime(ctx);
