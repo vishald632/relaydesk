@@ -115,6 +115,7 @@ await page.locator('.sidebar [data-view="devices"]').click();
 await page.getByRole('dialog',{name:'Workspace navigation',exact:true}).waitFor({state:'hidden'});
 await page.waitForFunction(()=>!document.querySelector('.main').inert);
 const detailButton=page.getByRole('button',{name:'Details for Bravo device',exact:true});await detailButton.waitFor();
+const {checkFleetControls}=await import('./viewer-ui-browser-check.mjs');await checkFleetControls(page,browserName);
 await detailButton.focus();assert.equal(await detailButton.evaluate(el=>el===document.activeElement),true);await page.keyboard.press('Enter');
 const drawer=page.getByRole('dialog',{name:'Device details for Bravo device',exact:true});await drawer.waitFor();
 // Diagnosis must never invoke the mutating video-reset endpoint.

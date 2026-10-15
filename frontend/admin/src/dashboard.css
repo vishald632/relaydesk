@@ -72,3 +72,9 @@ body.react-dashboard.mobile-viewer{height:var(--viewer-height,100dvh);top:var(--
 
 .react-dashboard.viewer-window .viewer-card:has(.viewer-safety-banner:not([hidden])){grid-template-rows:auto auto minmax(0,1fr)}
 .react-dashboard.viewer-window .viewer-safety-banner{position:relative;z-index:4;max-height:28vh;overflow:auto;font-size:.85rem}
+
+.fleet-row-actions{display:flex;align-items:center;justify-content:flex-end;gap:.5rem;flex-wrap:nowrap}
+.fleet-table td:last-child .fleet-row-actions .button{display:inline-flex;align-items:center;justify-content:center;gap:.4rem;min-height:2.5rem;height:auto;margin:0;padding:.5rem .75rem;white-space:nowrap;flex:none}
+.fleet-pagination{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
+.fleet-pagination .button{min-height:2.5rem;margin:0;flex:none}.fleet-pagination .page-count{font-variant-numeric:tabular-nums;white-space:nowrap}
+@media(max-width:640px){.fleet-table:not(.recordings-table) td:last-child{grid-column:1/-1;grid-row:auto}.fleet-row-actions{justify-content:flex-start;flex-wrap:wrap}.fleet-table td:last-child .fleet-row-actions .button{min-height:2.75rem}.table-footer{align-items:center}}
