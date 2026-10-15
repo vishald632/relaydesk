@@ -25,6 +25,23 @@ body.viewer-window.viewer-layout-ready .viewer-connection-meta p{margin:0;color:
 body.viewer-window.viewer-layout-ready .viewer-tool-tabs{display:flex;gap:.35rem;overflow:auto;padding-bottom:.4rem}
 body.viewer-window.viewer-layout-ready .viewer-tool-panel .mobile-setting-grid{margin-top:.8rem}
 body.viewer-window.viewer-layout-ready .viewer-tool-panel .button{margin:.2rem}
+body.viewer-window.viewer-layout-ready .viewer-tool-panel{display:flex;flex-wrap:wrap;align-items:flex-start;align-content:flex-start;gap:.65rem;min-width:0}
+body.viewer-window.viewer-layout-ready .viewer-tool-panel>label,body.viewer-window.viewer-layout-ready .viewer-tool-panel>p,body.viewer-window.viewer-layout-ready .viewer-tool-panel>section,body.viewer-window.viewer-layout-ready .viewer-tool-panel>details,body.viewer-window.viewer-layout-ready .viewer-tool-panel>pre{flex:1 1 100%;min-width:0;width:100%}
+body.viewer-window.viewer-layout-ready .viewer-tool-panel .button{align-self:flex-start;flex:none;width:auto;height:auto;min-height:2.5rem;margin:0;padding:.5rem .75rem}
+body.viewer-window.viewer-layout-ready [data-panel="Display"]{display:flex;flex-direction:column;align-items:stretch}
+body.viewer-window.viewer-layout-ready [data-panel="Display"]>label{flex:none}
+body.viewer-window.viewer-layout-ready .viewer-display-actions,body.viewer-window.viewer-layout-ready .viewer-zoom-controls{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;min-width:0}
+body.viewer-window.viewer-layout-ready .viewer-zoom-controls{flex-wrap:nowrap}
+body.viewer-window.viewer-layout-ready .viewer-display-actions .zoom-level{display:inline-flex;align-items:center;justify-content:center;min-width:2.5rem;min-height:2.5rem;color:var(--text)}
+body.viewer-window.viewer-layout-ready [data-panel="Display"]>.mobile-setting-grid{width:100%;margin:0;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+body.viewer-window.viewer-layout-ready .mobile-setting-grid>label{min-width:0}
+body.viewer-window.viewer-layout-ready .mobile-setting-grid select,body.viewer-window.viewer-layout-ready .mobile-setting-grid input{width:100%;max-width:100%;min-width:0}
+body.viewer-window.viewer-layout-ready .viewer-touch-options{border:1px solid var(--line);border-radius:.65rem;padding:.7rem}
+body.viewer-window.viewer-layout-ready .viewer-touch-options summary{cursor:pointer;font-weight:650}
+body.viewer-window.viewer-layout-ready .viewer-touch-options .mobile-setting-grid{margin-top:.8rem;grid-template-columns:repeat(2,minmax(0,1fr))}
+body.viewer-window.viewer-layout-ready.viewer-touch .viewer-tool-panel .button{min-height:2.75rem}
+@media(max-width:480px){body.viewer-window.viewer-layout-ready [data-panel="Display"]>.mobile-setting-grid,body.viewer-window.viewer-layout-ready .viewer-touch-options .mobile-setting-grid{grid-template-columns:minmax(0,1fr)}body.viewer-window.viewer-layout-ready .viewer-display-actions{gap:.4rem}}
+
 @media(max-width:480px){body.viewer-window.viewer-layout-ready .viewer-head{padding:.4rem .5rem;flex-wrap:wrap}body.viewer-window.viewer-layout-ready .viewer-head h2{font-size:.88rem}body.viewer-window.viewer-layout-ready .viewer-head #controlState{max-width:8.5rem;overflow:hidden;text-overflow:ellipsis}body.viewer-window.viewer-layout-ready .viewer-toolbar .button{padding:.4rem .55rem;font-size:.73rem}body.viewer-window.viewer-layout-ready .mobile-setting-grid{grid-template-columns:1fr}}
 html[data-theme="light"] body.viewer-layout-ready .viewer-head,html[data-theme="light"] body.viewer-layout-ready .viewer-toolbar,html[data-theme="light"] body.viewer-layout-ready .viewer-tools-drawer,html[data-theme="light"] body.viewer-layout-ready .mobile-keyboard-drawer,html[data-theme="light"] body.viewer-layout-ready.details-open .panel-stack,html[data-theme="light"] body.viewer-layout-ready .popup-details-head{background:var(--panel);color:var(--text);border-color:var(--line)}
 html[data-theme="light"] body.viewer-layout-ready .viewer-toolbar .button{background:var(--panel2);color:var(--text);border-color:var(--line)}
@@ -33,6 +50,7 @@ html[data-theme="light"] body.viewer-layout-ready .toolbar-drawer-head,html[data
 html[data-theme="light"] body.viewer-layout-ready .viewer-empty strong{color:#f1f5f9}html[data-theme="light"] body.viewer-layout-ready .viewer-empty p{color:#cbd5e1}
 html[data-theme="light"] body.viewer-window.viewer-layout-ready .viewer-toolbar #mobileInputMode.primary{background:#5b21b6;color:#fff;border-color:#5b21b6}
 body.viewer-layout-ready .viewer-tool-tabs .button[aria-selected="true"]{border-color:var(--accent);color:var(--accent)}
+html[data-theme="light"] body.viewer-window.viewer-layout-ready .viewer-tool-tabs .button[aria-selected="true"]{background:#ede9fe;color:#4c1d95;border-color:#8b5cf6}
 `;
 export const viewerLayoutScript=String.raw`
   function loadViewerToolPanel(){
@@ -50,6 +68,7 @@ export const viewerLayoutScript=String.raw`
     settings.querySelectorAll(".gesture-help").forEach(function(item){input.appendChild(item)});
     var operations=document.querySelector('[data-panel="Operations"]'),files=document.querySelector('[data-panel="Files"]'),privacy=document.querySelector('[data-panel="Privacy"]');
     function cardFor(id){return $(id).closest("section.card")}
+    operations.prepend($("capabilityNotice"));
     files.appendChild(cardFor("transferFile"));
     ["inventoryOs","operationHealth"].forEach(function(id){operations.appendChild(cardFor(id))});
     var advanced=document.createElement("details"),summary=document.createElement("summary");summary.textContent="Power and device management";advanced.appendChild(summary);
@@ -58,6 +77,16 @@ export const viewerLayoutScript=String.raw`
     var privacyCard=cardFor("privacyButton"),privacyNote=privacyCard.querySelector(".privacy-note");if(privacyNote)privacy.appendChild(privacyNote);privacyCard.hidden=true;
     cardFor("typeText").hidden=true;
     display.prepend($("applyQuality"));display.prepend($("monitorSelect").closest("label"));$("toolbarMonitorSelect").closest("label").hidden=true;
+    var actions=document.createElement("div");actions.className="viewer-display-actions";actions.setAttribute("role","group");actions.setAttribute("aria-label","Display actions");
+    ["applyQuality","saveFrame"].forEach(function(id){actions.appendChild($(id))});
+    var zoom=document.createElement("div");zoom.className="viewer-zoom-controls";zoom.setAttribute("role","group");zoom.setAttribute("aria-label","Zoom");
+    ["zoomOut","zoomLevel","zoomIn","actualSize"].forEach(function(id){zoom.appendChild($(id))});actions.appendChild(zoom);
+    $("monitorSelect").closest("label").after(actions);
+    $("toggleViewerStats").hidden=true;
+    var touchOptions=document.createElement("details"),touchSummary=document.createElement("summary");touchOptions.className="viewer-touch-options";touchSummary.textContent="Touch input options";touchOptions.appendChild(touchSummary);
+    var touchGrid=document.createElement("div");touchGrid.className="mobile-setting-grid";touchOptions.appendChild(touchGrid);
+    ["mobileCursor","mobileOrientation","pointerSensitivity","scrollSensitivity"].forEach(function(id){touchGrid.appendChild($(id).closest("label"))});
+    touchOptions.hidden=!document.body.classList.contains("viewer-touch");input.appendChild(touchOptions);
     $("toolbarFullscreen").hidden=true;$("viewerDisplaySettingsLink").remove();$("mobileViewSettings").hidden=true;
     $("mobileKeyboard").textContent="Keyboard";$("mobileTypeInput").placeholder="Type text for the remote computer";
     var keyboard=document.createElement("button");keyboard.type="button";keyboard.className="button";keyboard.textContent="Open remote keyboard";keyboard.onclick=function(){$("mobileKeyboard").click()};input.prepend(keyboard);

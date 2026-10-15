@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 export async function checkViewerUi(browser,cookies,deviceId,browserName){
- for(const [width,height,touch] of [[1440,1000,false],[390,844,true],[844,390,true]]){
+ for(const [width,height,touch] of [[1440,1000,false],[320,720,true],[390,844,true],[768,1024,true],[844,390,true]]){
   const context=await browser.newContext({viewport:{width,height},hasTouch:touch});await context.addCookies(cookies);
   const page=await context.newPage(),errors=[],requests=[];
   page.on('pageerror',error=>errors.push(error.message));page.on('request',request=>requests.push(new URL(request.url()).pathname));
@@ -18,10 +18,21 @@ export async function checkViewerUi(browser,cookies,deviceId,browserName){
   const before=requests.filter(path=>/\/operations$|\/files\/transfers$/.test(path)).length;
   await page.locator('#toggleViewerTools').click();await page.locator('#toolPanelDisplay').waitFor({state:'visible'});
   assert.equal(await page.locator('#toolPanelDisplay #mobileQuality').isVisible(),true,'Display settings missing');
+  assert.equal(await page.locator('#toggleViewerStats').isVisible(),false,'Duplicate statistics button remains');
+  assert.equal(await page.locator('#toolPanelDisplay #pointerSensitivity').count(),0);
+  assert.equal(await page.locator('#toolPanelDisplay #mobileCursor').count(),0);
+  assert.equal(await page.locator('#toolPanelDisplay #capabilityNotice').count(),0);
+  const actionButtons=await page.locator('.viewer-display-actions .button').evaluateAll(buttons=>buttons.map(button=>{const r=button.getBoundingClientRect();return {text:button.textContent,width:r.width,height:r.height}}));
+  for(const button of actionButtons)assert.ok(button.height>=39&&button.height<=56,`Stretched display action: ${button.text} ${button.height}px`);
+  const outOfBounds=await page.locator('#toolPanelDisplay').evaluate(panel=>[...panel.querySelectorAll('select,input,.viewer-display-actions')].filter(el=>el.getClientRects().length).some(el=>el.getBoundingClientRect().right>panel.getBoundingClientRect().right+1));
+  assert.equal(outOfBounds,false,'Display controls overflow their panel');
   assert.equal(requests.filter(path=>/\/operations$|\/files\/transfers$/.test(path)).length,before,'Display menu fetches unrelated data');
   await page.getByRole('tab',{name:'Display',exact:true}).press('ArrowRight');
   await page.locator('#toolPanelInput').waitFor({state:'visible'});
   assert.equal(await page.getByRole('tab',{name:'Input',exact:true}).getAttribute('aria-selected'),'true');
+  assert.equal(await page.locator('.viewer-touch-options').isVisible(),touch,'Desktop exposes touch-only tuning');
+  if(touch){await page.getByText('Touch input options',{exact:true}).click();assert.equal(await page.locator('#pointerSensitivity').isVisible(),true);await page.getByText('Touch input options',{exact:true}).click()}
+
   await page.getByRole('button',{name:'Open remote keyboard',exact:true}).click();
   await page.locator('#mobileKeyboardDrawer').waitFor({state:'visible'});
   await page.locator('#closeMobileKeyboard').click();
@@ -45,8 +56,11 @@ export async function checkViewerUi(browser,cookies,deviceId,browserName){
    for(const item of contrast)assert.ok(item.ratio>=4.5,`${theme} viewer contrast: ${item.text} = ${item.ratio}`);
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Viewer overflows horizontally');
    const bounds=await page.locator('#viewerToolbar').boundingBox();assert.ok(bounds&&bounds.x>=-1&&bounds.x+bounds.width<=width+1,'Toolbar leaves the viewport');
-   await page.locator('#toggleViewerTools').click();await page.locator('#toolPanelInput').waitFor({state:'visible'});
+   await page.locator('#toggleViewerTools').click();await page.getByRole('tab',{name:'Input',exact:true}).click();await page.locator('#toolPanelInput').waitFor({state:'visible'});
    await page.screenshot({path:`test-results/relaydesk-viewer-tools-${browserName}-${width}-${theme}.png`,fullPage:true});
+   await page.getByRole('tab',{name:'Display',exact:true}).click();
+   await page.locator('#toolPanelDisplay').waitFor({state:'visible'});
+   await page.screenshot({path:`test-results/relaydesk-viewer-display-${browserName}-${width}-${theme}.png`,fullPage:true});
    await page.locator('#closeViewerTools').click();
   }
   await page.getByRole('button',{name:'Collapse session controls',exact:true}).click();
@@ -58,4 +72,29 @@ export async function checkViewerUi(browser,cookies,deviceId,browserName){
   console.log(`Viewer cleanup passed: ${browserName}, ${width}x${height}, touch=${touch}`);
   await context.close();
  }
+}
+
+export async function checkFleetControls(page,browserName){
+ const originalWidth=page.viewportSize(),theme=await page.locator('html').getAttribute('data-theme');
+ for(const width of [320,390,768,1440]){
+  await page.setViewportSize({width,height:1000});
+  const buttons=page.locator('.fleet-row-actions').first().getByRole('button');
+  const first=await buttons.nth(0).boundingBox(),second=await buttons.nth(1).boundingBox();
+  assert.ok(first&&second&&Math.abs(first.height-second.height)<=1,'Fleet actions have different heights');
+  assert.ok(second.x>=first.x+first.width+3,'Fleet action buttons overlap');
+  assert.equal(await page.locator('.fleet-pagination button').count(),0,'Single-page fleet shows redundant pagination');
+  for(const value of ['dark','light']){await page.evaluate(value=>document.documentElement.dataset.theme=value,value);await page.screenshot({path:`test-results/relaydesk-fleet-controls-${browserName}-${width}-${value}.png`,fullPage:true})}
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Fleet page overflows');
+ }
+ await page.setViewportSize(originalWidth);await page.evaluate(value=>document.documentElement.dataset.theme=value,theme||'dark');
+ const snapshot=await page.evaluate(()=>structuredClone(window.__drawerSnapshot));
+ await page.evaluate(snapshot=>{const device=snapshot.devices[0];const next={...snapshot,devices:Array.from({length:26},(_,i)=>({...device,id:'pagination-fixture-'+i,name:'Pagination device '+i}))};window.dispatchEvent(new CustomEvent('relaydesk:dashboard',{detail:next}))},snapshot);
+ await page.locator('.fleet-pagination').getByRole('button',{name:'Next',exact:true}).waitFor();
+ await page.locator('.fleet-pagination').getByRole('button',{name:'Next',exact:true}).click();
+ await page.getByRole('button',{name:'Details for Pagination device 25',exact:true}).waitFor();
+ assert.equal(await page.locator('.fleet-pagination').getByRole('button',{name:'Next',exact:true}).isDisabled(),true);
+ await page.locator('.fleet-pagination').getByRole('button',{name:'Previous',exact:true}).click();
+ await page.getByRole('button',{name:'Details for Pagination device 0',exact:true}).waitFor();
+ await page.evaluate(snapshot=>window.dispatchEvent(new CustomEvent('relaydesk:dashboard',{detail:snapshot})),snapshot);
+ await page.getByRole('button',{name:'Details for Bravo device',exact:true}).waitFor();
 }
