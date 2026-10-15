@@ -12,6 +12,8 @@ export const transferClientScript = String.raw`
         var tr=document.createElement("tr");
         tr.innerHTML="<td><strong>"+escapeHtml(transfer.filename)+"</strong><br><span class=\"muted\">"+escapeHtml(transfer.direction==="to_device"?"To device":"From device")+" · "+escapeHtml(transfer.status)+" · "+formatBytes(transfer.sizeBytes)+(transfer.error?" · "+escapeHtml(transfer.error):"")+"</span></td><td></td>";
         if(transfer.downloadable){var button=document.createElement("button");button.className="button small";button.textContent="Download";button.onclick=function(){downloadTransfer(transfer)};tr.lastElementChild.appendChild(button)}
+        if(transfer.destinationPath||transfer.sourcePath){var location=document.createElement("p");location.className="field-help transfer-location";location.textContent=(transfer.destinationPath?"Saved on remote PC: ":"Requested from remote PC: ")+(transfer.destinationPath||transfer.sourcePath);tr.firstElementChild.appendChild(location);var copy=document.createElement("button");copy.className="button small";copy.textContent="Copy path";copy.onclick=function(){navigator.clipboard.writeText(transfer.destinationPath||transfer.sourcePath).then(function(){toast("Remote path copied.")}).catch(function(){toast("Copy the path shown in the transfer details.",true)})};tr.lastElementChild.appendChild(copy)}
+        if(transfer.downloadable&&typeof window.showSaveFilePicker==="function"&&window.isSecureContext){var save=document.createElement("button");save.className="button small";save.textContent="Save as…";save.onclick=function(){saveReceivedTransfer(transfer)};tr.lastElementChild.appendChild(save)}
         rows.appendChild(tr);
       });
       if(!rows.children.length)rows.innerHTML='<tr><td class="muted">No transfers yet.</td></tr>';
@@ -70,16 +72,30 @@ export const transferClientScript = String.raw`
       if(state.selected&&state.selected.id===deviceId){$("remoteFilePath").value="";await loadTransfers()}
     }catch(error){toast(error.message,true)}finally{state.transferRequesting=false;syncCapabilities();applyPlanUi()}
   }
-  async function downloadTransfer(transfer,retried){
+  async function openRemoteExplorer(){
+    try{
+      if(!state.selected||state.viewerReadOnly||state.controlMode!=="controller")throw new Error("Acquire control to open File Explorer on the remote PC.");
+      if(typeof liveInput!=="undefined"&&!liveInput.compatibility&&!liveInput.ready)throw new Error("Wait for live input to connect, then open File Explorer.");
+      // One ordered chord opens Explorer without running a typed shell command.
+      for(var event of [{key:"WIN",pressed:true},{key:"E",pressed:true},{key:"E",pressed:false},{key:"WIN",pressed:false}])await command("input",Object.assign({action:"key-state"},event),true);
+      toast("File Explorer requested on the remote PC. Browse there and use Copy as path for Request file.");
+    }catch(error){toast(error.message,true)}
+  }
+  async function saveReceivedTransfer(transfer){
+    try{var handle=await window.showSaveFilePicker({suggestedName:transfer.filename});await downloadTransfer(transfer,false,handle)}catch(error){if(error.name!=="AbortError")toast(error.message,true)}
+  }
+  async function downloadTransfer(transfer,retried,saveHandle){
     try{
       var response=await fetch("/api/admin/transfers/"+encodeURIComponent(transfer.id)+"/download",{headers:{"x-relaydesk-user-active":"1"},signal:AbortSignal.timeout(300000)});
-      if(response.status===428&&!retried){await reauthenticateInteractive();return downloadTransfer(transfer,true)}
+      if(response.status===428&&!retried){await reauthenticateInteractive();return downloadTransfer(transfer,true,saveHandle)}
       if(!response.ok){var problem=await response.json().catch(function(){return {}});throw new Error(problem.error||"Transferred file is unavailable.")}
-      var blob=await response.blob(),link=document.createElement("a");
+      var blob=await response.blob();
+      if(saveHandle){var writable=await saveHandle.createWritable();try{await writable.write(blob);await writable.close()}catch(error){await writable.abort().catch(function(){});throw error}toast("Saved on this computer as "+saveHandle.name+".");return}
+      var link=document.createElement("a");
       link.href=URL.createObjectURL(blob);link.download=transfer.filename;
       document.body.appendChild(link);link.click();link.remove();
       setTimeout(function(){URL.revokeObjectURL(link.href)},60000);
-      toast("Transferred file downloaded.");
+      toast("Downloaded to this computer using your browser download settings. Open browser Downloads and choose Show in folder to locate it.");
     }catch(error){toast(error.message,true)}
   }
 `;

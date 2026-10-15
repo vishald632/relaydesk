@@ -2743,7 +2743,7 @@ function safeFilename(value, fallback = "RelayDesk-file") {
 }
 
 function summarizeTransfer(row) {
-  return { id: row.id, deviceId: row.device_id, direction: row.direction, filename: row.filename, sizeBytes: Number(row.size_bytes || 0), status: row.status, error: row.error_message || null, createdAt: Number(row.created_at), updatedAt: Number(row.updated_at), expiresAt: Number(row.expires_at), downloadable: row.direction === "from_device" && row.status === "ready" };
+  return { id: row.id, deviceId: row.device_id, direction: row.direction, filename: row.filename, sizeBytes: Number(row.size_bytes || 0), status: row.status, error: row.error_message || null, sourcePath: row.remote_path || null, destinationPath: row.status === "completed" ? cleanText(safeParse(row.transfer_result_json, {}).data?.savedPath || safeParse(row.transfer_result_json, {}).data?.destination, 1000) || null : null, createdAt: Number(row.created_at), updatedAt: Number(row.updated_at), expiresAt: Number(row.expires_at), downloadable: row.direction === "from_device" && row.status === "ready" };
 }
 
 async function cleanupExpiredTransfers(env) {
@@ -2806,7 +2806,7 @@ async function requestFileFromDevice(request, env, user, deviceId) {
 async function listDeviceTransfers(env, user, deviceId) {
   await ownedDevice(env, user, deviceId);
   await cleanupExpiredTransfers(env);
-  const rows = await dbAll(env, "SELECT * FROM file_transfers WHERE device_id = ? ORDER BY created_at DESC LIMIT 30", deviceId);
+  const rows = await dbAll(env, "SELECT t.*, (SELECT c.result_json FROM commands c WHERE c.device_id = t.device_id AND c.type = 'file-download' AND json_extract(c.payload_json, '$.transferId') = t.id ORDER BY c.created_at DESC LIMIT 1) AS transfer_result_json FROM file_transfers t WHERE t.device_id = ? ORDER BY t.created_at DESC LIMIT 30", deviceId);
   return json({ transfers: rows.map(summarizeTransfer), maxFileBytes: MAX_FILE_BYTES });
 }
 
