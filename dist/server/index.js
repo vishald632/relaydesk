@@ -21,7 +21,7 @@ const MAX_JSON_BYTES = 64 * 1024;
 const MAX_FRAME_BYTES = 4 * 1024 * 1024;
 const AGENT_ONLINE_MS = 30_000;
 const CURRENT_AGENT_VERSION = "1.9.0";
-const CURRENT_NATIVE_AGENT_VERSION = "2.6.12";
+const CURRENT_NATIVE_AGENT_VERSION = "2.6.13";
 const SESSION_TTL_MS = 30 * 60 * 1000;
 const INSTALL_INVITE_TTL_MS = 20 * 60 * 1000;
 const FILE_TRANSFER_TTL_MS = 24 * 60 * 60 * 1000;
@@ -3838,7 +3838,7 @@ async function router(request, env, ctx) {
   if (pathname === "/api/agent/realtime/state" && ["GET", "POST"].includes(request.method)) return agentRealtimeState(request, env, agentId, ctx);
   if(pathname==='/api/agent/input'&&request.method==='GET'){
     const device=await authenticateAgent(request,env,agentId);
-    return openLiveInput(request,env,{role:'input-agent',deviceId:agentId,workspaceId:device.workspace_id,secretHash:device.secret_hash});
+    return openLiveInput(request,env,{role:'input-agent',deviceId:agentId,workspaceId:device.workspace_id,secretHash:device.secret_hash,agentVersion:String(request.headers.get("x-relaydesk-agent-version")||device.agent_version).slice(0,32)});
   }
   if (pathname === "/api/agent/signal" && request.method === "GET") {
     await authenticateAgent(request, env, agentId);

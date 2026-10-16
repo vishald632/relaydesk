@@ -73,7 +73,7 @@ assert.match(runtime, /RequestApproval/);
 assert.match(runtime, /Math\.Clamp\([^\n]+30/);
 assert.match(runtime, /The local user has paused remote access/);
 assert.match(runtime, /LocalConsentDeniedException/);
-assert.match(runtime, /Version = "2\.6\.12"/);
+assert.match(runtime, /Version = "2\.6\.13"/);
 assert.match(runtime, /NativeDeviceReport\.Collect/);
 assert.match(runtime, /CheckForUpdatesAsync/);
 assert.match(runtime, /ServiceIpcClient\.RunAsync/);
@@ -232,7 +232,7 @@ assert.match(serviceUpdater, /--service-update/);
 
 const buildProps = sources.get("Directory.Build.props");
 assert.match(buildProps, /net10\.0-windows/);
-assert.match(buildProps, /<Version>2\.6\.12<\/Version>/);
+assert.match(buildProps, /<Version>2\.6\.13<\/Version>/);
 
 const msiBuild = sources.get("build-msi.ps1");
 assert.match(msiBuild, /CertificateThumbprint/);

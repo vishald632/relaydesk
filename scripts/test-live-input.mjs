@@ -43,6 +43,19 @@ await delayedHub.message(agent,JSON.stringify({type:'input.result',channelId:'au
 assert.equal(auditViewer.sent.at(-1).type,'input.result','Completion waited behind authorization');
 releaseAuth();await second;assert.deepEqual(auditViewer.identity.pending.map(p=>p.sequence),[2],'Awaited authorization resurrected an old receipt');
 releaseAudit();await Promise.all(work);
+// A 650 ms database authorization must not be labeled queue backlog.
+const realNow=Date.now;let offset=0;
+const slowViewer=socket({...principal,id:'slow-database-viewer',agentSocketId:'agent-channel'});
+const slowDb={prepare(sql){const statement=env.DB.prepare(sql);return {bind(...args){statement.bind(...args);return this},async first(){const value=await statement.first();if(sql.includes('FROM devices d'))offset+=650;return value},run:()=>statement.run()}}};
+const slowHub=new LiveInputHub({getWebSockets:()=>[agent,slowViewer]}, {...env,DB:slowDb});
+try{
+ Date.now=()=>realNow()+offset;
+ await slowHub.message(slowViewer,JSON.stringify({type:'input.batch',sequence:1,events:[{action:'move',x:.2,y:.3},key(true),key(false)]}));
+ assert.equal(slowViewer.closed,false,'Slow authorization incorrectly stopped input');
+ assert.deepEqual(agent.sent.at(-1).events,[key(true),key(false)],'Stale motion was not discarded separately from reliable keys');
+ await slowHub.message(slowViewer,JSON.stringify({type:'input.batch',sequence:2,events:[{action:'move',x:.3,y:.4}]}));
+ assert.equal(slowViewer.sent.at(-1).type,'input.result');assert.equal(slowViewer.sent.at(-1).discarded,true);assert.equal(slowViewer.closed,false);
+}finally{Date.now=realNow;}
 const retired=socket({...agent.identity,id:'retired-agent'});await delayedHub.close(retired);assert.equal(auditViewer.closed,false,'Retired agent closed a new viewer');
 for(const mutation of [
  ()=>sqlite.prepare("UPDATE workspace_subscriptions SET expires_at=0 WHERE workspace_id=?").run(b.workspaceId),
@@ -103,6 +116,6 @@ assert.equal(pump.queue.length,0,'Stale pointer moves must be discarded');assert
 // A genuinely stale reliable event is still rejected, never replayed.
 pump.stop();pump.start(deviceId);const stalled=sockets.at(-1);clock=4000;stalled.onmessage({data:JSON.stringify({type:'input.ready'})});
 await pump.send(key(true));pump.flush();await pump.send(key(false));pump.flush();await pump.send({action:'key',key:'ENTER'});
-clock=5601;stalled.onmessage({data:JSON.stringify({type:'input.accepted',sequence:1})});assert.equal(pump.blocked,true);assert.equal(pump.queue.length,0);
+clock=6101;stalled.onmessage({data:JSON.stringify({type:'input.accepted',sequence:1})});assert.equal(pump.blocked,true);assert.equal(pump.queue.length,0);
 assert.equal(stalled.sent.filter(m=>m.type==='input.batch').length,2,'Expired key was sent after a stall');
 console.log('Live input passed: no command writes, ordered events, acknowledgements, count-only audit, replay denial, current permission/revocation/takeover checks, pointer coalescing, metrics and no fallback after disconnect.');

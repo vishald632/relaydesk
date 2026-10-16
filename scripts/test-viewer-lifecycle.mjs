@@ -176,7 +176,7 @@ function dashboardFunction(name) {
 {
   const h = harness(), calls = [];
   Object.assign(h.context, { popupMode: true, popupDeviceId: 'device-1', URL, location: { href: 'https://example.test/admin?viewer=device-1' }, navigator: {},
-    syncMobileViewport() {}, installBrowserViewerControls() {}, publishDashboard() {}, toast() {}, markPopupStartup() {},
+    syncMobileViewport() {}, installBrowserViewerControls() {}, installClipboardSync() {}, publishDashboard() {}, toast() {}, markPopupStartup() {},
     openSecuritySession: async () => { calls.push('authenticate'); }, loadIceConfiguration() {},
     loadViewerDevice: async () => { calls.push('device'); h.state.devices=[{id:'device-1',online:true}];h.state.selected=h.state.devices[0]; },
     loadOverview: async () => { calls.push('fleet'); }, loadSecurity: async () => { calls.push('security-management'); },

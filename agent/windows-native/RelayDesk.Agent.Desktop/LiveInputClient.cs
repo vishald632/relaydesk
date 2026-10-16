@@ -7,7 +7,7 @@ using RelayDesk.Agent.Core;
 namespace RelayDesk.Agent.Desktop;
 
 // Separate socket/executor from durable commands and HTTP result uploads.
-internal sealed class LiveInputClient(Func<AgentConfig> config, Func<JsonElement, bool> execute, Action release, Action<string> log)
+internal sealed class LiveInputClient(Func<AgentConfig> config, Func<JsonElement, bool> execute, Action release, Action<string> log, Func<Func<string, bool>, NativeClipboardSync> clipboardFactory)
 {
     public async Task RunAsync(CancellationToken token)
     {
@@ -18,6 +18,7 @@ internal sealed class LiveInputClient(Func<AgentConfig> config, Func<JsonElement
                 using var socket = new ClientWebSocket();
                 var current = config();
                 socket.Options.SetRequestHeader("Authorization", "Bearer " + current.Secret);
+                socket.Options.SetRequestHeader("x-relaydesk-agent-version", AgentRuntime.Version);
                 var uri = new UriBuilder(new Uri(new Uri(current.ServerUrl), "/api/agent/input"))
                 { Scheme = current.ServerUrl.StartsWith("https:", StringComparison.OrdinalIgnoreCase) ? "wss" : "ws", Query = "agentId=" + Uri.EscapeDataString(current.AgentId) };
                 using var connect = CancellationTokenSource.CreateLinkedTokenSource(token);connect.CancelAfter(TimeSpan.FromSeconds(8));
@@ -26,27 +27,37 @@ internal sealed class LiveInputClient(Func<AgentConfig> config, Func<JsonElement
                 var outgoing = Channel.CreateBounded<string>(new BoundedChannelOptions(128) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
                 var sender = SendAsync(socket, outgoing.Reader, lifetime.Token);
                 var heartbeat = HeartbeatAsync(outgoing.Writer, lifetime.Token);
+                var clipboard = clipboardFactory(message => outgoing.Writer.TryWrite(message));
+                var clipboardLoop = Task.Run(() => clipboard.RunAsync(lifetime.Token));
                 string channelId = ""; long sequence = 0;
                 long lastPong = Environment.TickCount64; long serverOffset = 0;
-                var buffer = new byte[16384];
+                var buffer = new byte[65536];
                 log("Live input connected; ordered events execute independently of HTTP command reporting.");
                 try
                 {
                     while (socket.State == WebSocketState.Open && !token.IsCancellationRequested)
                     {
                         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);deadline.CancelAfter(TimeSpan.FromSeconds(3));
-                        var received = await socket.ReceiveAsync(buffer.AsMemory(), deadline.Token);
+                        var count = 0; ValueWebSocketReceiveResult received;
+                        do
+                        {
+                            received = await socket.ReceiveAsync(buffer.AsMemory(count), deadline.Token);
+                            if (received.MessageType == WebSocketMessageType.Close) break;
+                            if (received.MessageType != WebSocketMessageType.Text) throw new InvalidDataException("Invalid live input frame.");
+                            count += received.Count;
+                            if (!received.EndOfMessage && count >= buffer.Length) throw new InvalidDataException("Live channel message exceeds its bound.");
+                        } while (!received.EndOfMessage);
                         if (received.MessageType == WebSocketMessageType.Close) break;
-                        if (!received.EndOfMessage || received.MessageType != WebSocketMessageType.Text) throw new InvalidDataException("Invalid live input frame.");
-                        using var document = JsonDocument.Parse(buffer.AsMemory(0, received.Count));
+                        using var document = JsonDocument.Parse(buffer.AsMemory(0, count));
                         var message = document.RootElement;var type = message.GetProperty("type").GetString();
                         if (type is "input.ready" or "input.pong") {lastPong = Environment.TickCount64;if(type=="input.ready")serverOffset=message.GetProperty("serverNow").GetInt64()-DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();continue;}
                         if (Environment.TickCount64 - lastPong > 3000) throw new TimeoutException("Live input heartbeat expired.");
-                        if (type == "input.release") {if (channelId == message.GetProperty("channelId").GetString()) {release();channelId = "";sequence = 0;}continue;}
+                        if (type is "clipboard.start" or "clipboard.stop" or "clipboard.write") { clipboard.Enqueue(message); continue; }
+                        if (type == "input.release") {clipboard.Stop(message.GetProperty("channelId").GetString());if (channelId == message.GetProperty("channelId").GetString()) {release();channelId = "";sequence = 0;}continue;}
                         if (type != "input.batch") throw new InvalidDataException("Unsupported input message.");
                         var nextChannel = message.GetProperty("channelId").GetString() ?? "";
                         var nextSequence = message.GetProperty("sequence").GetInt64();
-                        if (nextChannel != channelId) {release();channelId = nextChannel;sequence = 0;}
+                        if (nextChannel != channelId) {if (channelId.Length > 0) clipboard.Stop(channelId);release();channelId = nextChannel;sequence = 0;}
                         if (nextSequence <= sequence) throw new InvalidDataException("Duplicate live input sequence.");
                         var events = message.GetProperty("events");
                         if (events.ValueKind != JsonValueKind.Array || events.GetArrayLength() is < 1 or > 32) throw new InvalidDataException("Invalid input batch.");
@@ -65,8 +76,8 @@ internal sealed class LiveInputClient(Func<AgentConfig> config, Func<JsonElement
                 }
                 finally
                 {
-                    release();lifetime.Cancel();outgoing.Writer.TryComplete();
-                    try {await Task.WhenAll(sender, heartbeat);} catch (OperationCanceledException) { }
+                    clipboard.Stop();release();lifetime.Cancel();outgoing.Writer.TryComplete();
+                    try {await Task.WhenAll(sender, heartbeat, clipboardLoop);} catch (OperationCanceledException) { }
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) {return;}

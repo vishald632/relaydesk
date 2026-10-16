@@ -91,3 +91,5 @@ Check(!ServiceIdentityPolicy.Matches(100, 100, 4, 0x10, installedService, instal
 Check(!ServiceIdentityPolicy.Matches(100, 100, 4, 0x10, @"C:\Temp\RelayDesk.Agent.Service.exe", installedService, "LocalSystem"), "A service outside the installed agent directory must be rejected.");
 Check(!ServiceIdentityPolicy.Matches(100, 100, 4, 0x10, installedService + " --alternate-config", installedService, "LocalSystem"), "Unexpected service arguments must be rejected.");
 Console.WriteLine($"Native policies including service identity: {count} assertions passed.");
+
+await ClipboardSyncChecks.RunAsync();
