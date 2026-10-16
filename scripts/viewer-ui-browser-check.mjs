@@ -76,6 +76,14 @@ export async function checkViewerUi(browser,cookies,deviceId,browserName){
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Files controls overflow page');
   await page.screenshot({path:`test-results/relaydesk-viewer-files-${browserName}-${width}.png`,fullPage:true});
   await page.locator('#closeViewerTools').click();
+  await page.locator('#toggleViewerTools').click();await page.getByRole('tab',{name:'Clipboard',exact:true}).click();
+  await page.locator('#toggleClipboardSync').scrollIntoViewIfNeeded();
+  assert.equal(await page.locator('#toggleClipboardSync').isVisible(),true);
+  assert.equal(await page.locator('#remoteClipboardText').getAttribute('readonly'),'');
+  assert.equal(await page.locator('#sendLocalClipboard').count(),1);assert.equal(await page.locator('#copyRemoteClipboard').count(),1);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Clipboard panel overflows page');
+  await page.screenshot({path:`test-results/relaydesk-viewer-clipboard-${browserName}-${width}.png`,fullPage:true});
+  await page.locator('#closeViewerTools').click();
   await page.getByRole('button',{name:'Collapse session controls',exact:true}).click();
   assert.equal(await page.locator('#togglePopupDetails').isVisible(),false,'Collapse leaves Connection visible');
   const expand=page.getByRole('button',{name:'Show remote session controls',exact:true});assert.equal(await expand.isVisible(),true,'Collapsed controls cannot be reopened');

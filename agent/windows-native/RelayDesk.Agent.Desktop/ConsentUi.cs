@@ -5,8 +5,11 @@ namespace RelayDesk.Agent.Desktop;
 
 internal static class ConsentDialog
 {
-    public static bool Ask(string title, string message, int timeoutSeconds = 45)
+    private static int _active;
+    public static bool Active => Volatile.Read(ref _active) > 0;
+    public static bool Ask(string title, string message, int timeoutSeconds = 45, CancellationToken cancellationToken = default)
     {
+        if (cancellationToken.IsCancellationRequested) return false;
         var remaining = Math.Clamp(timeoutSeconds, 10, 90);
         using var dialog = new Form
         {
@@ -56,7 +59,7 @@ internal static class ConsentDialog
         {
             remaining--;
             UpdateButton();
-            if (remaining <= 0)
+            if (remaining <= 0 || cancellationToken.IsCancellationRequested)
             {
                 timer.Stop();
                 dialog.DialogResult = DialogResult.No;
@@ -65,7 +68,11 @@ internal static class ConsentDialog
         };
         UpdateButton();
         timer.Start();
-        return dialog.ShowDialog() == DialogResult.Yes;
+        LocalInputFilter.Instance.Ready.GetAwaiter().GetResult();
+        NativeDesktop.ReleaseInjectedInput();
+        Interlocked.Increment(ref _active);
+        try { return dialog.ShowDialog() == DialogResult.Yes && !cancellationToken.IsCancellationRequested; }
+        finally { Interlocked.Decrement(ref _active); }
     }
 }
 

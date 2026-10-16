@@ -8,11 +8,12 @@ namespace RelayDesk.Agent.Desktop;
 
 internal interface ILocalAgentUi
 {
-    bool RequestApproval(string title, string message, int timeoutSeconds = 45);
+    bool RequestApproval(string title, string message, int timeoutSeconds = 45, CancellationToken cancellationToken = default);
     void ShowPrivacyScreen(int seconds);
     void ClosePrivacyScreen();
     bool PrivacyScreenActive { get; }
     void SetClipboardText(string text);
+    string? GetClipboardText();
     void ReportStatus(string status, bool online);
     void ShowNotice(string title, string message);
     void ReportUpdate(UpdateManifest? update, bool manualCheck);
@@ -20,7 +21,7 @@ internal interface ILocalAgentUi
 
 internal sealed class AgentRuntime : IDisposable
 {
-    public const string Version = "2.6.12";
+    public const string Version = "2.6.13";
     private AgentConfig _config;
     private DeviceAccessPolicy _accessPolicy = new();
     private readonly ILocalAgentUi _ui;
@@ -82,7 +83,7 @@ internal sealed class AgentRuntime : IDisposable
         // ICE gathering/publication can take tens of seconds. It must not block
         // heartbeat, command acknowledgements, or the service's safety controls.
         var mediaLoop = RunNativeMediaLoopAsync(cancellationToken);
-        var inputLoop = new LiveInputClient(() => _config, ExecuteLiveInput, NativeDesktop.ReleaseInjectedInput, Log).RunAsync(cancellationToken);
+        var inputLoop = new LiveInputClient(() => _config, ExecuteLiveInput, NativeDesktop.ReleaseInjectedInput, Log, send => new NativeClipboardSync(_ui, () => !Paused && _nativeMedia.State == NativeMediaPipelineState.Capturing && _accessPolicy.ClipboardMode != "disabled", () => _accessPolicy.ClipboardMode == "unattended" && _config.Safety.PreauthorizedAtInstallation, send)).RunAsync(cancellationToken);
         var signalLoop = new LiveSignalClient(() => _config, WakeForSignal, Log).RunAsync(cancellationToken);
         // Inventory/DNS collection must not delay the live signaling connection.
         var heartbeatLoop = Task.Run(() => RunHeartbeatLoopAsync(cancellationToken), cancellationToken);
@@ -465,11 +466,13 @@ internal sealed class AgentRuntime : IDisposable
     private bool ExecuteLiveInput(JsonElement payload)
     {
         if (Paused || _nativeMedia.State != NativeMediaPipelineState.Capturing) return false;
+        if (ConsentDialog.Active) return true; // Local approval cannot be clicked or typed through remote input.
         try {ExecuteInput(payload);return true;} catch {NativeDesktop.ReleaseInjectedInput();return false;}
     }
 
     private string ExecuteInput(JsonElement payload)
     {
+        if (ConsentDialog.Active) throw new InvalidOperationException("Local approval is pending.");
         var action = GetString(payload, "action") ?? string.Empty;
         switch (action)
         {

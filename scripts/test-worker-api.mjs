@@ -223,7 +223,7 @@ console.log('Native viewer checks passed: single use, device scope, read-only en
 
 const healthOverview = await request("/api/admin/overview", { admin: true });
 const overviewBody = await healthOverview.json();
-assert.equal(overviewBody.latestAgentVersion, "2.6.12");
+assert.equal(overviewBody.latestAgentVersion, "2.6.13");
 assert.equal(overviewBody.devices[0].updateAvailable, true);
 assert.equal(overviewBody.devices[0].diagnostics.controller.state, "connected");
 assert.equal(overviewBody.architecture.turnRelay.state, "setup");

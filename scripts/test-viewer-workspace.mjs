@@ -67,3 +67,13 @@ console.log('Wheel checks passed: pixel/line/page units, fractional deltas, hori
 commands.length=0;surface.fire('wheel',{deltaX:0,deltaY:100,deltaMode:0});win.fire('blur');flush();assert.equal(commands.length,0,'Blur sent cancelled scroll');
 surface.fire('wheel',{deltaX:0,deltaY:100,deltaMode:0});flush();assert.equal(commands.at(-1).deltaY,-120,'Blur left a dead wheel timer');
 commands.length=0;state.streaming=true;surface.fire('pointerdown',{pointerType:'mouse'});surface.fire('pointermove',{pointerType:'mouse',clientX:200});surface.fire('pointerup',{pointerType:'mouse',clientX:250});commands.length=0;surface.fire('pointermove',{pointerType:'mouse',clientX:500});flush();assert.equal(commands.at(-1).action,'move','Drag release left a dead motion timer');assert.equal(commands.at(-1).point.x,.5);
+
+// Mac Command clipboard shortcuts map to Ctrl while sync is on, and release
+// the exact modifier even if sync is disabled before keyup.
+const keyboardSurface=new Surface();context.navigator.platform='MacIntel';state.clipboardEnabled=true;let pasteCount=0;context.pasteLocalClipboardToRemote=()=>{pasteCount++};
+vm.runInContext(adminUiDefinition.controller.split('\n').find(line=>line.startsWith('  function installKeyboardCapture(')),context);context.installKeyboardCapture(keyboardSurface);
+commands.length=0;keyboardSurface.fire('keydown',{key:'Meta',code:'MetaLeft',metaKey:true});assert.equal(commands[0].key,'CTRL');
+keyboardSurface.fire('keydown',{key:'v',code:'KeyV',metaKey:true});assert.equal(pasteCount,1);assert.equal(commands.length,1);
+state.clipboardEnabled=false;keyboardSurface.fire('keyup',{key:'Meta',code:'MetaLeft'});assert.equal(commands.at(-1).key,'CTRL');assert.equal(commands.at(-1).pressed,false);
+keyboardSurface.fire('keydown',{key:'Meta',code:'MetaLeft',metaKey:true});assert.equal(commands.at(-1).key,'WIN');keyboardSurface.fire('keyup',{key:'Meta',code:'MetaLeft'});
+console.log('Mac clipboard keys passed: Command+C/V mapping and modifier release across sync changes.');

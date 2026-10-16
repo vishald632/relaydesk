@@ -22,7 +22,7 @@ export function normalizeLiveInput(payload) {
 export async function liveInputAuthority(env, identity, now=Date.now()) {
   const native=Boolean(identity.nativeLaunchId);
   const sessionTable=native?'native_launch_sessions':'security_sessions';
-  const row=await env.DB.prepare(`SELECT d.secret_hash,d.agent_version,d.last_seen_at,t.role,t.status AS technician_status,t.password_updated_at,
+  const row=await env.DB.prepare(`SELECT d.secret_hash,d.agent_version,d.access_policy_json,d.last_seen_at,t.role,t.status AS technician_status,t.password_updated_at,
     a.created_at,a.last_seen_at AS session_seen,a.${native?'session_expires_at':'expires_at'} AS session_expiry,a.revoked_at,${native?"'native'":'a.auth_method'} AS auth_method,
     ${native?'parent.expires_at AS parent_expiry,parent.revoked_at AS parent_revoked,a.view_only,a.redeemed_at,': ''}
     cfg.session_timeout_minutes,cfg.ip_allowlist,w.status AS company_status,s.status AS subscription_status,s.expires_at AS subscription_expiry,p.features_json,
