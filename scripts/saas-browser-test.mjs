@@ -23,7 +23,7 @@ function renderedContrast(selectors){
 const browserName=process.env.RELAYDESK_TEST_BROWSER||'chromium';
 const browserType={chromium,firefox,webkit}[browserName];
 assert.ok(browserType,'Choose chromium, firefox or webkit');
-const browser=await browserType.launch({headless:true,...(browserName==='chromium'?{args:['--no-sandbox']}: {})});
+const browser=await browserType.launch({headless:true,...(browserName==='chromium'?{args:['--no-sandbox','--disable-dev-shm-usage'],...(process.env.RELAYDESK_BROWSER_EXECUTABLE?{executablePath:process.env.RELAYDESK_BROWSER_EXECUTABLE}:{})}: {})});
 console.log('Audit browser:',browserName,await browser.version());
 const page=await browser.newPage({viewport:{width:1440,height:1000}});
 await page.addInitScript(()=>window.addEventListener('relaydesk:dashboard',event=>{window.__drawerSnapshot=structuredClone(event.detail)}));
@@ -230,6 +230,10 @@ for(const width of [320,390,768,1440])for(const theme of ['light','dark']){
  for(const selector of ['#refreshButton','#enrollButton']){
   const box=await page.locator(selector).boundingBox();assert.ok(box&&box.x>=0&&box.x+box.width<=width+1,selector+' outside viewport');
  }
+ if(width<=540){
+  const refresh=await page.locator('#refreshButton').boundingBox(),enroll=await page.locator('#enrollButton').boundingBox();
+  assert.ok(Math.abs(refresh.y-enroll.y)<=1,'Mobile header actions must align on one row');
+ }
  const contrast=await page.evaluate(renderedContrast,'.fleet-metric>span:not(.metric-icon),.fleet-metric strong,.fleet-metric small,.nav-button>span,.network-strip>div>span:first-child,#refreshButton,.fleet-display-actions .button');
  for(const sample of contrast)assert.ok(sample.contrast>=4.5,`Dashboard ${theme} ${width}: ${JSON.stringify(sample)}`);
  const overlappingLabels=await page.evaluate(()=>[...document.querySelectorAll('.fleet-metric')].flatMap(card=>{
@@ -250,6 +254,21 @@ for(const width of [320,390,768,1440])for(const theme of ['light','dark']){
  }
  if(width===320||width===1440)await page.screenshot({path:`test-results/dashboard-${browserName}-${theme}-${width}.png`,fullPage:true});
 }
+// Review every management surface in each palette at desktop and phone widths.
+for(const width of [390,1440])for(const theme of ['light','dark']){
+ await page.setViewportSize({width,height:1000});
+ await page.getByLabel('Theme',{exact:true}).selectOption(theme);
+ for(const view of ['devices','recordings','diagnostics','automation','security','audit','billing']){
+  if(width<851)await page.getByRole('button',{name:'Toggle navigation',exact:true}).click();
+  await page.locator('.nav [data-view="'+view+'"]').click();
+  await page.locator('#'+view+'View').waitFor({state:'visible'});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),`Management ${view} overflows at ${width} ${theme}`);
+  await page.screenshot({path:`test-results/workspace-${browserName}-${view}-${theme}-${width}.png`,fullPage:true});
+ }
+}
+await page.reload();
+await page.waitForFunction(()=>window.__drawerSnapshot?.ready===true);
+assert.equal(await page.locator('html').getAttribute('data-theme'),'dark','Dashboard theme persists after refresh');
 console.log('Dashboard cleanup passed: retired controls absent, old links canonicalized, mobile navigation and both themes at 320/390/768/1440px.');
 await checkAccountEmailPages(browser,browserName);
 await checkMfaPages(browser,browserName);
