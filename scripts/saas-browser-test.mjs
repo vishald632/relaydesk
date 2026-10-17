@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 await mkdir('test-results',{recursive:true});
 import {chromium,firefox,webkit} from 'playwright';
+import {checkMfaPages} from './mfa-browser-check.mjs';
 import {checkAccountEmailPages} from './account-email-browser-check.mjs';
 function renderedContrast(selectors){
   const rgb=v=>[...v.matchAll(/[\d.]+/g)].slice(0,3).map(x=>Number(x[0])/255);
@@ -203,6 +204,7 @@ for(const [view,title] of Object.entries({devices:'Devices',sessions:'Live suppo
  console.log('Admin navigation passed:',view);
 }
 await checkAccountEmailPages(browser,browserName);
+await checkMfaPages(browser,browserName);
 assert.deepEqual(errors,[],`Browser page errors: ${errors.join('; ')}`);
 console.log('Browser checks passed: billing navigation, actual API company creation, setup link, activation, mobile dialog and no horizontal page overflow.');
 await browser.close();

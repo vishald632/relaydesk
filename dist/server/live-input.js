@@ -22,7 +22,7 @@ export function normalizeLiveInput(payload) {
 export async function liveInputAuthority(env, identity, now=Date.now()) {
   const native=Boolean(identity.nativeLaunchId);
   const sessionTable=native?'native_launch_sessions':'security_sessions';
-  const row=await env.DB.prepare(`SELECT d.secret_hash,d.agent_version,d.access_policy_json,d.last_seen_at,t.role,t.status AS technician_status,t.password_updated_at,
+  const row=await env.DB.prepare(`SELECT d.secret_hash,d.agent_version,d.access_policy_json,d.last_seen_at,t.role,t.status AS technician_status,t.password_updated_at,t.totp_enabled,t.platform_admin,
     a.created_at,a.last_seen_at AS session_seen,a.${native?'session_expires_at':'expires_at'} AS session_expiry,a.revoked_at,${native?"'native'":'a.auth_method'} AS auth_method,
     ${native?'parent.expires_at AS parent_expiry,parent.revoked_at AS parent_revoked,a.view_only,a.redeemed_at,': ''}
     cfg.session_timeout_minutes,cfg.ip_allowlist,w.status AS company_status,s.status AS subscription_status,s.expires_at AS subscription_expiry,p.features_json,
@@ -39,6 +39,7 @@ export async function liveInputAuthority(env, identity, now=Date.now()) {
   const deny=()=>{throw Error("Live input permission expired or changed. Reconnect and acquire control.");};
   now=Math.max(now,Date.now());
   if(!row||row.technician_status!=="active"||!['administrator','technician'].includes(row.role)||row.revoked_at!==null||row.session_expiry<=now||row.session_seen+Number(row.session_timeout_minutes)*60000<=now||row.auth_method==='password'&&row.password_updated_at>row.created_at||row.company_status!=="active"||!['active','trialing'].includes(row.subscription_status)||row.subscription_expiry<=now||row.controller_session!==identity.sessionId||row.control_expiry<=now||row.role!=="administrator"&&!row.granted)deny();
+  if(env.ADMIN_MFA_REQUIRED==='true'&&(row.role==='administrator'||row.platform_admin)&&!row.totp_enabled)deny();
   if(!allowedIp(identity.ip||'',row.ip_allowlist))deny();
   if(native&&(row.parent_revoked!==null||row.parent_expiry<=now||row.view_only||!row.redeemed_at))deny();
   const features=JSON.parse(row.features_json||'{}');if(features.remoteView===false||features.remoteControl===false||native&&features.nativeViewer===false)deny();

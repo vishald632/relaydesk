@@ -1,3 +1,5 @@
+import {mfaService} from "./mfa.js";
+import {mfaAccountPage} from "./mfa-pages.js";
 import {accountEmailService} from "./account-email.js";
 import {accountEntryPage} from "./account-pages.js";
 import { transferFilenameHeader, asciiTransferFilename, encodedTransferFilename, transferDisposition } from "./transfer-filenames.js";
@@ -318,12 +320,13 @@ async function securityCryptoKey(env) {
 }
 async function encryptSecuritySecret(env, value) { const iv = crypto.getRandomValues(new Uint8Array(12)); const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await securityCryptoKey(env), encoder.encode(value)); return `${bytesToBase64Url(iv)}.${bytesToBase64Url(new Uint8Array(ciphertext))}`; }
 async function decryptSecuritySecret(env, value) { const [iv, ciphertext] = String(value || "").split("."); if (!iv || !ciphertext) throw new Error("Invalid encrypted secret."); const plaintext = await crypto.subtle.decrypt({ name: "AES-GCM", iv: base64UrlToBytes(iv) }, await securityCryptoKey(env), base64UrlToBytes(ciphertext)); return new TextDecoder().decode(plaintext); }
-async function verifyTotp(secret, code, now = Date.now()) {
-  const normalized = String(code || "").replace(/\D/g, ""); if (normalized.length !== 6) return false;
-  const key = await crypto.subtle.importKey("raw", base32Decode(secret), { name: "HMAC", hash: "SHA-1" }, false, ["sign"]);
-  for (let offset = -1; offset <= 1; offset += 1) { let counter = BigInt(Math.floor(now / 30_000) + offset); const bytes = new Uint8Array(8); for (let index = 7; index >= 0; index -= 1) { bytes[index] = Number(counter & 255n); counter >>= 8n; } const digest = new Uint8Array(await crypto.subtle.sign("HMAC", key, bytes)); const start = digest[digest.length - 1] & 15; const number = ((digest[start] & 127) << 24) | (digest[start + 1] << 16) | (digest[start + 2] << 8) | digest[start + 3]; if (String(number % 1_000_000).padStart(6, "0") === normalized) return true; }
-  return false;
+async function totpStep(secret, code, now = Date.now()) {
+  const normalized=String(code||'').trim();if(!/^[0-9]{6}$/.test(normalized))return null;
+  const key=await crypto.subtle.importKey('raw',base32Decode(secret),{name:'HMAC',hash:'SHA-1'},false,['sign']);
+  for(const offset of [0,-1,1]){const step=Math.floor(now/30000)+offset;let counter=BigInt(step);const bytes=new Uint8Array(8);for(let i=7;i>=0;i--){bytes[i]=Number(counter&255n);counter>>=8n;}const digest=new Uint8Array(await crypto.subtle.sign('HMAC',key,bytes)),start=digest[digest.length-1]&15,number=((digest[start]&127)<<24)|(digest[start+1]<<16)|(digest[start+2]<<8)|digest[start+3];if(String(number%1000000).padStart(6,'0')===normalized)return step;}
+  return null;
 }
+async function verifyTotp(secret,code,now=Date.now()){return (await totpStep(secret,code,now))!==null;}
 
 async function securitySettings(env, workspaceId = env._workspaceId || "global") { return (await dbFirst(env, "SELECT * FROM security_settings WHERE id = ?", workspaceId)) || { session_timeout_minutes: 30, sensitive_reauth_minutes: 5, ip_allowlist: "" }; }
 function ipv4Number(value) { const parts = String(value).split(".").map(Number); return parts.length === 4 && parts.every((part) => Number.isInteger(part) && part >= 0 && part <= 255) ? (((parts[0] << 24) >>> 0) + (parts[1] << 16) + (parts[2] << 8) + parts[3]) >>> 0 : null; }
@@ -373,7 +376,7 @@ async function authenticateAdministrator(request, env) {
     }
     const accessRole = launch.role === "technician" && technician.role === "administrator" ? "technician" : technician.role;
     const role = viewOnly ? "viewer" : accessRole;
-    const principal = { id: launch.user_id, technicianId: launch.technician_id, role, name: technician.name, securitySessionId: `native:${launch.id}`, nativeDeviceId: launch.device_id, nativeLaunchId: launch.id, nativeViewOnly: viewOnly, nativeAccessRole: accessRole, reauthUntil: 0 };
+    const principal = { id: launch.user_id, technicianId: launch.technician_id, role, name: technician.name, securitySessionId: `native:${launch.id}`, nativeDeviceId: launch.device_id, nativeLaunchId: launch.id, nativeViewOnly: viewOnly, nativeAccessRole: accessRole, totpEnabled:Boolean(technician.totp_enabled), reauthUntil: 0 };
     await ownedDevice(env, principal, launch.device_id);
     return principal;
   }
@@ -399,6 +402,7 @@ async function authenticateAdministrator(request, env) {
   return { ...access.user, securitySessionId: session.id, reauthUntil: Number(session.reauth_until || 0) };
 }
 
+function mfa(env,ctx){return mfaService(env,{HttpError,json,parseBody,cleanText,randomToken,hashToken,requestIp,cookieValue,verifyPassword,passwordAttempt,securitySettings,ipAllowed,securityEvent,passwordPrincipal,base32Encode,totpStep,requireReauth,dummyHash:DUMMY_PASSWORD_HASH,encrypt:value=>encryptSecuritySecret(env,value),decrypt:value=>decryptSecuritySecret(env,value),notify:(kind,email)=>accountMail(env).notify(kind,email,ctx)});}
 function accountMail(env){return accountEmailService(env,{HttpError,json,parseBody,cleanText,randomToken,hashToken,requestIp,validPassword,hashPassword,passwordAttempt,encrypt:value=>encryptSecuritySecret(env,value),decrypt:value=>decryptSecuritySecret(env,value)});}
 function saas(env, request = null, user = null) {
   return saasService(env, { HttpError, json, parseBody, cleanText, randomToken, hashToken,
@@ -412,6 +416,12 @@ async function requireAdmin(request, env) {
   user.workspaceId = tech.workspace_id;
   user.platformAdmin = Boolean(tech.platform_admin) && !user.nativeLaunchId;
   env._workspaceId = user.workspaceId;
+  if(env.ADMIN_MFA_REQUIRED==='true'&&(user.platformAdmin||user.role==='administrator')&&!user.totpEnabled){
+    const path=new URL(request.url).pathname;
+    let release=request.method==='POST'&&(/\/realtime\/(stop|close)$|\/control\/release$/.test(path)||path==='/api/native/session/close');
+    if(request.method==='POST'&&/\/devices\/[^/]+\/commands$/.test(path)){const body=await parseBody(request.clone(),4096);release=['privacy-screen','local-input'].includes(body.type)&&body.payload?.enabled===false;}
+    if(!release&&!['/account/mfa','/api/admin/security/mfa','/api/admin/security/totp/setup','/api/admin/security/totp/confirm','/api/admin/security/reauth','/api/admin/security/password'].includes(path))throw new HttpError(403,'Administrator MFA is required. Set up your authenticator at /account/mfa.');
+  }
   return user;
 }
 async function reconcileWorkspaceAccess(env, workspaceId) {
@@ -440,9 +450,10 @@ async function auditWorkspace(env, actorType, actorId, targetType, targetId) {
 }
 
 function requireRole(user, roles) { if (!roles.includes(user.role)) throw new HttpError(403, "Your RelayDesk role does not permit this action."); return user; }
-// RelayDesk uses a signed-in, role-scoped administrator session for the full session lifetime.
-// Endpoint authorization and audit logging remain mandatory, but actions do not trigger a second prompt.
-function requireReauth(user) { return user; }
+function requireReauth(user) {
+  if(user.nativeLaunchId||Number(user.reauthUntil||0)<=Date.now())throw new HttpError(428,'Confirm your password and verification code before this sensitive action.');
+  return user;
+}
 
 async function parseBody(request, maxBytes = MAX_JSON_BYTES) {
   const announced = Number(request.headers.get("content-length") || 0);
@@ -535,7 +546,7 @@ function deviceAccessPolicy(device) {
 async function accessPolicy(request, env, user, deviceId) {
   const device = await ownedDevice(env, user, deviceId);
   if (request.method === "GET") return json({ policy: deviceAccessPolicy(device) });
-  requireRole(user, ["administrator"]);
+  requireRole(user, ["administrator"]);requireReauth(user);
   const body = await parseBody(request);
   if (!["approval", "unattended", "disabled"].includes(body.clipboardMode) || !["approval", "unattended", "disabled"].includes(body.fileMode)) throw new HttpError(400, "Choose valid clipboard and file policies.");
   const policy = { clipboardMode: body.clipboardMode, fileMode: body.fileMode };
@@ -1433,7 +1444,7 @@ async function adminOverview(env, user) {
 async function adminUpdateRollout(request, env, user) {
   if(request.method === "POST") requirePlatform(user);
   if (request.method === "POST") {
-    requireRole(user, ["administrator"]);
+    requireRole(user, ["administrator"]);requireReauth(user);
     const body = await parseBody(request);
     const enabled = body.enabled === true ? 1 : 0;
     const rolloutPercent = Math.max(0, Math.min(100, Number(body.rolloutPercent) || 0));
@@ -1492,11 +1503,11 @@ async function createSecuritySession(request, env) {
   }
   const key = securityAttemptKey(request, access.user); if (await securityRateLimited(env, request, access.user, key)) { await securityEvent(env, access.user, request, "login.rate_limited"); throw new HttpError(429, "Too many verification attempts. Try again in ten minutes."); }
   const body = await parseBody(request); let verified = !access.user.totpEnabled;
-  if (access.user.totpEnabled) { try { verified = await verifyTotp(await decryptSecuritySecret(env, access.user.technician.totp_secret_encrypted), body.code); } catch { verified = false; } }
+  if (access.user.totpEnabled) { try { verified = await mfa(env).verifyFactor(access.user.technician,body.code); } catch { verified = false; } }
   if (!verified) { recordSecurityFailure(key); await securityEvent(env, access.user, request, "login.2fa_failed"); return json({ error: "Enter the six-digit code from your authenticator app.", twoFactorRequired: true }, { status: 428 }); }
   securityAttempts.delete(key);
   const token = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32))); const now = Date.now(); const timeoutMinutes = Math.round(clamp(settings.session_timeout_minutes, 5, 720, 30)); const id = randomToken("sess", 12);
-  await dbRun(env, "INSERT INTO security_sessions (id, user_id, token_hash, ip_hash, user_agent, created_at, last_seen_at, expires_at, reauth_until) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", id, access.user.id, await hashToken(token), await hashToken(requestIp(request)), cleanText(request.headers.get("user-agent"), 300), now, now, now + timeoutMinutes * 60_000, now + Math.round(clamp(settings.sensitive_reauth_minutes, 1, 30, 5)) * 60_000);
+  await dbRun(env, "INSERT INTO security_sessions (id, user_id, token_hash, ip_hash, user_agent, created_at, last_seen_at, expires_at, reauth_until) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", id, access.user.id, await hashToken(token), await hashToken(requestIp(request)), cleanText(request.headers.get("user-agent"), 300), now, now, now + timeoutMinutes * 60_000, now + 300000);
   await dbRun(env, "UPDATE technicians SET last_login_at = ?, last_activity_at = ? WHERE id = ?", now, now, access.user.technicianId);
   await securityEvent(env, access.user, request, "login.succeeded", { role: access.user.role });
   return json({ ok: true, role: access.user.role, twoFactorEnabled: access.user.totpEnabled, sessionId: id, timeoutMinutes }, { headers: { "set-cookie": `rd_session=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000` } });
@@ -1514,29 +1525,12 @@ async function securityOverview(request, env, user) {
     administrator ? dbAll(env, "SELECT * FROM group_permissions WHERE technician_id IN (SELECT id FROM technicians WHERE workspace_id=?)",user.workspaceId) : [],
     administrator ? dbAll(env, "SELECT * FROM security_events WHERE workspace_id=? ORDER BY created_at DESC LIMIT 100",user.workspaceId) : dbAll(env, "SELECT * FROM security_events WHERE user_id = ? ORDER BY created_at DESC LIMIT 100", user.id),
   ]);
-  return json({ current: { userId: user.id, technicianId: user.technicianId, email: user.email, name: user.name, role: user.role, workspaceId: user.workspaceId, platformAdmin: Boolean(user.platformAdmin), features:planFeatures((await saas(env).license(user.workspaceId)).features_json), subscriptionActive:saas(env).entitled(await saas(env).license(user.workspaceId)), twoFactorEnabled: user.totpEnabled, sessionId: user.securitySessionId, reauthUntil: user.reauthUntil }, settings: administrator ? { sessionTimeoutMinutes: Number(settings.session_timeout_minutes), privilegedReauthentication: "disabled", ipAllowlist: settings.ip_allowlist, currentIp: requestIp(request) } : null, technicians: technicians.map((row) => ({ ...row, totpEnabled: Boolean(row.totp_enabled) })), sessions: sessions.map((row) => ({ ...row, current: row.id === user.securitySessionId })), groups: groups.map((group) => ({ ...group, deviceIds: groupMembers.filter((row) => row.group_id === group.id).map((row) => row.device_id) })), devicePermissions, groupPermissions, events: events.map((row) => ({ id: row.id, userId: row.user_id, email: row.email, type: row.event_type, detail: safeParse(row.detail_json, {}), createdAt: Number(row.created_at) })) });
+  return json({ current: { userId: user.id, technicianId: user.technicianId, email: user.email, name: user.name, role: user.role, workspaceId: user.workspaceId, platformAdmin: Boolean(user.platformAdmin), features:planFeatures((await saas(env).license(user.workspaceId)).features_json), subscriptionActive:saas(env).entitled(await saas(env).license(user.workspaceId)), twoFactorEnabled: user.totpEnabled, sessionId: user.securitySessionId, reauthUntil: user.reauthUntil }, settings: administrator ? { sessionTimeoutMinutes: Number(settings.session_timeout_minutes), privilegedReauthentication: "enabled", ipAllowlist: settings.ip_allowlist, currentIp: requestIp(request) } : null, technicians: technicians.map((row) => ({ ...row, totpEnabled: Boolean(row.totp_enabled) })), sessions: sessions.map((row) => ({ ...row, current: row.id === user.securitySessionId })), groups: groups.map((group) => ({ ...group, deviceIds: groupMembers.filter((row) => row.group_id === group.id).map((row) => row.device_id) })), devicePermissions, groupPermissions, events: events.map((row) => ({ id: row.id, userId: row.user_id, email: row.email, type: row.event_type, detail: safeParse(row.detail_json, {}), createdAt: Number(row.created_at) })) });
 }
 
-async function setupTotp(env, user) {
-  requireReauth(user);
-  if (user.totpEnabled) throw new HttpError(409, "Two-factor authentication is already enabled for this account.");
-  const secret = base32Encode(crypto.getRandomValues(new Uint8Array(20)));
-  await dbRun(env, "UPDATE technicians SET totp_secret_encrypted = ?, totp_enabled = 0 WHERE id = ?", await encryptSecuritySecret(env, secret), user.technicianId);
-  const issuer = "RelayDesk"; const account = user.email || user.name;
-  return json({ secret, otpauthUri: `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(account)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&digits=6&period=30` });
-}
-
-async function confirmTotp(request, env, user) {
-  const body = await parseBody(request); const row = await dbFirst(env, "SELECT totp_secret_encrypted FROM technicians WHERE id = ?", user.technicianId);
-  if (!row?.totp_secret_encrypted || !(await verifyTotp(await decryptSecuritySecret(env, row.totp_secret_encrypted), body.code))) { await securityEvent(env, user, request, "2fa.confirm_failed"); throw new HttpError(400, "The authenticator code is incorrect."); }
-  await dbRun(env, "UPDATE technicians SET totp_enabled = 1 WHERE id = ?", user.technicianId); await dbRun(env, "UPDATE security_sessions SET reauth_until = ? WHERE id = ?", Date.now() + 5 * 60_000, user.securitySessionId); await securityEvent(env, user, request, "2fa.enabled"); return json({ ok: true });
-}
-
-async function reauthenticate(request, env, user) {
-  const body = await parseBody(request); const row = await dbFirst(env, "SELECT totp_enabled, totp_secret_encrypted FROM technicians WHERE id = ?", user.technicianId);
-  if (row?.totp_enabled && !(await verifyTotp(await decryptSecuritySecret(env, row.totp_secret_encrypted), body.code))) { await securityEvent(env, user, request, "reauth.failed"); throw new HttpError(403, "The authenticator code is incorrect."); }
-  const settings = await securitySettings(env); const until = Date.now() + Math.round(clamp(settings.sensitive_reauth_minutes, 1, 30, 5)) * 60_000; await dbRun(env, "UPDATE security_sessions SET reauth_until = ? WHERE id = ?", until, user.securitySessionId); await securityEvent(env, user, request, "reauth.succeeded"); return json({ ok: true, reauthUntil: until });
-}
+async function setupTotp(request,env,user){return mfa(env).setup(request,user);}
+async function confirmTotp(request,env,user,ctx){return mfa(env,ctx).confirm(request,user);}
+async function reauthenticate(request,env,user){return mfa(env).reauth(request,user);}
 
 async function saveTechnician(request, env, user) {
   requireRole(requireReauth(user), ["administrator"]);
@@ -1586,7 +1580,7 @@ async function revokeSecuritySession(request, env, user, sessionId, ctx) {
   return json({ ok: true });
 }
 
-async function saveSecuritySettings(request, env, user) { requireRole(requireReauth(user), ["administrator"]); const body = await parseBody(request); const timeout = Math.round(clamp(body.sessionTimeoutMinutes, 5, 720, 30)); const reauth = 30; // Legacy database column retained; privileged re-authentication is disabled.
+async function saveSecuritySettings(request, env, user) { requireRole(requireReauth(user), ["administrator"]); const body = await parseBody(request); const timeout = Math.round(clamp(body.sessionTimeoutMinutes, 5, 720, 30)); const reauth = 5; // Sensitive actions require a recent password/MFA confirmation.
  const allowlist = String(body.ipAllowlist || "").split(/[\s,]+/).filter(Boolean).slice(0, 50).join(","); if (allowlist && !ipAllowed(requestIp(request), allowlist)) throw new HttpError(400, "The new IP allowlist must include your current address before it can be saved."); await dbRun(env, "UPDATE security_settings SET session_timeout_minutes = ?, sensitive_reauth_minutes = ?, ip_allowlist = ?, updated_at = ? WHERE id = ?", timeout, reauth, allowlist, Date.now(), user.workspaceId); await securityEvent(env, user, request, "settings.updated", { timeout, reauth, ipAllowlistEnabled: Boolean(allowlist) }); return json({ ok: true }); }
 
 async function saveDeviceGroup(request, env, user) {
@@ -2455,7 +2449,7 @@ async function deviceOperations(request, env, user, deviceId) {
 
 async function fleetAutomations(request, env, user) {
   if(request.method!=="GET")await saas(env).requireFeature(user.workspaceId,"automation");
-  requireRole(user, ["administrator"]);
+  requireRole(user, ["administrator"]);requireReauth(user);
   if (request.method === "GET") {
     await dbRun(env, "UPDATE automation_job_results SET status = COALESCE((SELECT status FROM operation_jobs WHERE operation_jobs.id = automation_job_results.operation_job_id), status), result_json = COALESCE((SELECT result_json FROM operation_jobs WHERE operation_jobs.id = automation_job_results.operation_job_id), result_json), updated_at = ? WHERE operation_job_id IS NOT NULL", Date.now());
     const jobs = await dbAll(env, "SELECT * FROM automation_jobs WHERE workspace_id=? ORDER BY created_at DESC LIMIT 40",user.workspaceId);
@@ -2523,7 +2517,7 @@ async function wakeHistory(env, user, deviceId) {
 async function wakeDevice(env, user, deviceId) {
   await saas(env).requireFeature(user.workspaceId,"wakeOnLan");
   await saas(env).requireAccess(user.workspaceId);
-  requireRole(requireReauth(user), ["administrator", "technician"]);
+  requireRole(user, ["administrator", "technician"]);
   const target = await ownedDevice(env, user, deviceId, false, "control");
   if (!target.wol_mac) throw new HttpError(409, "Save this device's MAC address before using Wake-on-LAN.");
   if (target.last_seen_at && Date.now() - Number(target.last_seen_at) < AGENT_ONLINE_MS) return json({ ok: true, status: "already_online", message: `${target.name} is already online.` });
@@ -2666,6 +2660,7 @@ async function deviceUninstall(request, env, user, deviceId) {
   await dbRun(env, "UPDATE commands SET status = 'expired', completed_at = ? WHERE device_id = ? AND type = 'agent-uninstall' AND status IN ('pending','delivered') AND created_at < ?", Date.now(), deviceId, Date.now() - 7 * 86400000);
   const existing = await dbFirst(env, "SELECT id, status, result_json, created_at FROM commands WHERE device_id = ? AND type = 'agent-uninstall' ORDER BY created_at DESC LIMIT 1", deviceId);
   if (request.method === "GET") return json({ status: existing?.status || "not_requested", result: safeParse(existing?.result_json, {}), commandId: existing?.id });
+  requireReauth(user);
   const body = await parseBody(request);
   if (body.confirmName !== device.name) throw new HttpError(400, "Type the exact device name to confirm uninstall.");
   if (device.revoked_at) throw new HttpError(409, "Restore this device first so its agent can receive the uninstall request.");
@@ -2764,7 +2759,6 @@ async function queueFileTransferCommand(env, user, deviceId, type, payload) {
 async function uploadFileToDevice(request, env, user, deviceId) {
   await saas(env).requireFeature(user.workspaceId,"fileTransfer");
   await saas(env).requireAccess(user.workspaceId);
-  requireReauth(user);
   const device = await ownedDevice(env, user, deviceId, false, "control");
   if (deviceAccessPolicy(device).fileMode === "disabled") throw new HttpError(403, "File transfer is disabled by device policy.");
   if (!supportsCommand(device, "file-download")) throw new HttpError(409, "File transfer is not supported by this installed native agent.");
@@ -2789,7 +2783,6 @@ async function uploadFileToDevice(request, env, user, deviceId) {
 async function requestFileFromDevice(request, env, user, deviceId) {
   await saas(env).requireFeature(user.workspaceId,"fileTransfer");
   await saas(env).requireAccess(user.workspaceId);
-  requireReauth(user);
   const device = await ownedDevice(env, user, deviceId, false, "control");
   if (deviceAccessPolicy(device).fileMode === "disabled") throw new HttpError(403, "File transfer is disabled by device policy.");
   if (!supportsCommand(device, "file-upload")) throw new HttpError(409, "File transfer is not supported by this installed native agent.");
@@ -2815,7 +2808,6 @@ async function listDeviceTransfers(env, user, deviceId) {
 
 async function downloadTransferredFile(env, user, transferId) {
   await saas(env).requireFeature(user.workspaceId,"fileTransfer");
-  requireReauth(user);
   const transfer = await dbFirst(env, "SELECT * FROM file_transfers WHERE id = ? AND direction = 'from_device' AND status = 'ready' AND expires_at > ?", transferId, Date.now());
   if (!transfer) throw new HttpError(404, "This transferred file is unavailable or expired.");
   await ownedDevice(env, user, transfer.device_id);
@@ -3495,33 +3487,9 @@ async function passwordAttempt(request, env, email, purpose) {
   const result = await dbRun(env, "INSERT INTO security_events (id,email,event_type,ip_hash,detail_json,created_at) SELECT ?,?,'password.attempt',?,'{}',? WHERE (SELECT COUNT(*) FROM security_events WHERE event_type = 'password.attempt' AND created_at > ? AND ip_hash = ?) < 25 AND (SELECT COUNT(*) FROM security_events WHERE event_type = 'password.attempt' AND created_at > ? AND email = ?) < 10", randomToken('attempt',12), email, ip, now, now-600_000, ip, now-600_000, email);
   if (!result.meta?.changes) throw new HttpError(429,'Too many attempts. Try again in ten minutes.');
 }
-async function confirmPasswordTotp(env, tech, code) {
-  if (!tech.totp_enabled) return true;
-  try { return await verifyTotp(await decryptSecuritySecret(env, tech.totp_secret_encrypted), code); } catch { return false; }
-}
-async function passwordLogin(request, env) {
-  const body = await parseBody(request);
-  const email = cleanText(body.email,200).trim().toLowerCase();
-  const password = typeof body.password === 'string' ? body.password : '';
-  await passwordAttempt(request, env, email, 'login');
-  const tech = await dbFirst(env,'SELECT * FROM technicians WHERE lower(email) = ?',email);
-  const validLength = password.length > 0 && encoder.encode(password).length <= 72;
-  const verified = await verifyPassword(validLength ? password : 'invalid-input', tech?.password_hash || DUMMY_PASSWORD_HASH);
-  if (!validLength || !verified || !tech?.password_hash || tech.status !== 'active' || !tech.user_id || !await confirmPasswordTotp(env,tech,body.code)) {
-    await securityEvent(env,{email},request,'password.login_failed');
-    throw new HttpError(401,'Email, password or authenticator code is incorrect.');
-  }
-  const settings = await securitySettings(env, tech.workspace_id);
-  if (!ipAllowed(requestIp(request), settings.ip_allowlist)) throw new HttpError(403,'This network is not allowed by your administrator.');
-  const token=bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32))), now=Date.now(), id=randomToken('sess',12);
-  const timeout=Math.round(clamp(settings.session_timeout_minutes,5,720,30))*60_000;
-  // A concurrent password reset/disable must invalidate the attempted login.
-  const created=await dbRun(env,"INSERT INTO security_sessions (id,user_id,token_hash,ip_hash,user_agent,created_at,last_seen_at,expires_at,reauth_until,auth_method) SELECT ?,user_id,?,?,?,?,?,?,0,'password' FROM technicians WHERE id = ? AND password_hash = ? AND status = 'active'",id,await hashToken(token),await hashToken(requestIp(request)),cleanText(request.headers.get('user-agent'),300),now,now,now+timeout,tech.id,tech.password_hash);
-  if (!created.meta?.changes) throw new HttpError(401,'Account changed. Please sign in again.');
-  await dbRun(env,'UPDATE technicians SET last_login_at = ?, last_activity_at = ? WHERE id = ?',now,now,tech.id);
-  await securityEvent(env,passwordPrincipal(tech),request,'password.login_succeeded');
-  return json({ok:true},{headers:{'set-cookie':`rd_session=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`}});
-}
+async function confirmPasswordTotp(env,tech,code){return mfa(env).verifyFactor(tech,code);}
+async function passwordLogin(request,env){return mfa(env).login(request);}
+
 async function cleanupPasswordViewers(env, userId, ctx) {
   const devices=await dbAll(env,'SELECT DISTINCT device_id FROM realtime_viewer_leases WHERE owner_user_id = ?',userId);
   for (const row of devices) {
@@ -3538,7 +3506,7 @@ async function changeOwnPassword(request, env, user, ctx) {
   const tech=await dbFirst(env,'SELECT * FROM technicians WHERE id = ?',user.technicianId);
   if(!tech||tech.status!=='active')throw new HttpError(403,'Account is unavailable.');
   if(tech.password_hash && (typeof body.currentPassword!=='string'||encoder.encode(body.currentPassword).length>72||!await verifyPassword(body.currentPassword,tech.password_hash)))throw new HttpError(403,'Current password is incorrect.');
-  if(!await confirmPasswordTotp(env,tech,body.code))throw new HttpError(403,'Enter a valid authenticator code.');
+  if(!await confirmPasswordTotp(env,tech,body.code))throw new HttpError(403,'Enter a valid, unused authenticator or recovery code.');
   const hash=await hashPassword(body.password), now=Date.now();
   const changed=await dbRun(env,"UPDATE technicians SET password_hash = ?, password_updated_at = ? WHERE id = ? AND status = 'active' AND COALESCE(password_hash,'') = ?",hash,now,tech.id,tech.password_hash||'');
   if(!changed.meta?.changes)throw new HttpError(409,'Account changed. Please try again.');
@@ -3574,7 +3542,7 @@ async function redeemPasswordLink(request,env,ctx) {
   const tokenHash=await hashToken(String(body.token||''));
   const row=await dbFirst(env,'SELECT p.technician_id,t.* FROM password_tokens p JOIN technicians t ON t.id = p.technician_id WHERE p.token_hash = ? AND p.used_by IS NULL AND p.expires_at > ? AND t.status = \'active\'',tokenHash,Date.now());
   if(!row)throw new HttpError(400,'This setup link is invalid, expired or already used.');
-  if(!await confirmPasswordTotp(env,row,body.code))throw new HttpError(403,'Enter the account’s authenticator code.');
+  if(!await confirmPasswordTotp(env,row,body.code))throw new HttpError(403,'Enter a valid, unused authenticator or recovery code.');
   const hash=await hashPassword(body.password), now=Date.now(), operation=randomToken('reset',12), userId=row.user_id||randomToken('local',16);
   const result=await database(env).batch([
     database(env).prepare("UPDATE password_tokens SET used_by = ? WHERE token_hash = ? AND used_by IS NULL AND expires_at > ? AND EXISTS (SELECT 1 FROM technicians WHERE id = password_tokens.technician_id AND status = 'active')").bind(operation,tokenHash,now),
@@ -3663,6 +3631,10 @@ async function router(request, env, ctx) {
     if(!local){const access=await identityAccess(request,env);if(!access.allowed){if(access.user)throw new HttpError(403,"This account is not authorized. Ask your administrator for a setup link.");return redirect("/signin-with-chatgpt?return_to=%2Faccount%2Fpassword");}if(access.user.technician?.password_hash)return redirect("/login");}
     return html(passwordPage("account"));
   }
+  if(pathname==='/api/auth/mfa/verify'&&request.method==='POST')return mfa(env,ctx).finish(request);
+  if(pathname==='/account/mfa'){const user=await requireAdmin(request,env);if(user.nativeLaunchId)throw new HttpError(403,'Use the browser account page.');return html(mfaAccountPage());}
+  if(pathname==='/api/admin/security/mfa'&&request.method==='GET')return mfa(env).status(await requireAdmin(request,env));
+  if(pathname==='/api/admin/security/mfa/codes'&&request.method==='POST')return mfa(env,ctx).regenerate(request,await requireAdmin(request,env));
   if (pathname === "/api/auth/login" && request.method === "POST") return passwordLogin(request,env);
   if (pathname === "/api/auth/reset" && request.method === "POST") return redeemPasswordLink(request,env,ctx);
   if (pathname === "/api/auth/logout" && request.method === "POST") return passwordLogout(request,env,ctx);
@@ -3673,7 +3645,7 @@ async function router(request, env, ctx) {
   if (pathname.startsWith("/console-assets/")) {const asset=adminUiAsset(pathname);if(asset)return asset;}
   if (pathname === "/admin") {
     const local=await localPasswordSession(request,env);
-    if(local)return adminUiAsset("/admin");
+    if(local){if(env.ADMIN_MFA_REQUIRED==='true'&&(local.platformAdmin||local.role==='administrator')&&!local.totpEnabled)return redirect('/account/mfa');return adminUiAsset("/admin");}
     const access=await identityAccess(request,env);
     if(access.allowed&&!access.user.technician?.password_hash)return adminUiAsset("/admin");
     return html(passwordPage("login",accountMail(env).options()),401);
@@ -3705,15 +3677,15 @@ async function router(request, env, ctx) {
 
   if (pathname === "/api/admin/subscription" && request.method === "GET") return saas(env).summary(await requireAdmin(request, env));
   if (pathname === "/api/admin/saas/workspaces" && ["GET", "POST"].includes(request.method)) {
-    const user = await requireAdmin(request, env), service = saas(env, request, user);
+    const user = await requireAdmin(request, env), service = saas(env, request, user);if(request.method!=="GET"){requirePlatform(user);requireReauth(user);}
     return request.method === "GET" ? service.companies(user) : service.createCompany(request, user);
   }
   const subscriptionRoute = pathname.match(/^\/api\/admin\/saas\/subscriptions\/([^/]+)$/);
-  if (subscriptionRoute && request.method === "PATCH") { const user=await requireAdmin(request,env); return saas(env,request,user).updateSubscription(request,user,decodeURIComponent(subscriptionRoute[1])); }
+  if (subscriptionRoute && request.method === "PATCH") { const user=await requireAdmin(request,env); requirePlatform(user);requireReauth(user);return saas(env,request,user).updateSubscription(request,user,decodeURIComponent(subscriptionRoute[1])); }
   const planRoute = pathname.match(/^\/api\/admin\/saas\/plans\/([^/]+)$/);
-  if (planRoute && request.method === "PUT") { const user=await requireAdmin(request,env); return saas(env,request,user).savePlan(request,user,decodeURIComponent(planRoute[1])); }
+  if (planRoute && request.method === "PUT") { const user=await requireAdmin(request,env); requirePlatform(user);requireReauth(user);return saas(env,request,user).savePlan(request,user,decodeURIComponent(planRoute[1])); }
   const companySetupRoute = pathname.match(/^\/api\/admin\/saas\/workspaces\/([^/]+)\/setup-link$/);
-  if(companySetupRoute && request.method === "POST") { const user=await requireAdmin(request,env); return saas(env,request,user).setupLink(request,user,decodeURIComponent(companySetupRoute[1])); }
+  if(companySetupRoute && request.method === "POST") { const user=await requireAdmin(request,env); requirePlatform(user);requireReauth(user);return saas(env,request,user).setupLink(request,user,decodeURIComponent(companySetupRoute[1])); }
 
   if (pathname === "/theme.js" && request.method === "GET") return new Response(themeScript,{headers:securityHeaders({"content-type":"text/javascript; charset=utf-8"})});
   if (pathname === "/api/admin/release-readiness" && request.method === "GET") {const user=await requireAdmin(request,env);requirePlatform(user);const release=await activeInstaller(env),bootstrap=await activeInstaller(env,"bootstrap");return json({expectedAgentVersion:CURRENT_NATIVE_AGENT_VERSION,publishedVersion:release?.version||null,productionSigned:release?.signingProfile==='production',bootstrapReady:!!(release&&bootstrap?.fullSha256===release.sha256),realtimeConfigured:realtimeConfig(env).configured,durableSignaling:!!env.SIGNAL_HUB,onlinePayments:false,billingMode:'manual',retentionSchedule:'hourly'});}
@@ -3721,13 +3693,13 @@ async function router(request, env, ctx) {
   if (pathname === "/api/admin/connection-events" && request.method === "GET") return connectionEvents(env, await requireAdmin(request, env), url);
   const connectionEventRoute = pathname.match(/^\/api\/admin\/devices\/([^/]+)\/connection-events$/);
   if (connectionEventRoute && request.method === "POST") return reportConnectionEvent(request, env, await requireAdmin(request, env), decodeURIComponent(connectionEventRoute[1]));
-  if (pathname === "/api/admin/agents" && request.method === "POST") { const user = await requireAdmin(request, env); requireRole(user, ["administrator"]); return createEnrollment(request, env, user); }
+  if (pathname === "/api/admin/agents" && request.method === "POST") { const user = await requireAdmin(request, env); requireRole(user, ["administrator"]);requireReauth(user); return createEnrollment(request, env, user); }
   if (pathname === "/api/admin/installer-package") {
     const user = await requireAdmin(request, env);
-    if(request.method !== "GET") requirePlatform(user);
+    if(request.method !== "GET"){requirePlatform(user);requireReauth(user);}
     return installerAdmin(request, env, user, { HttpError, json, audit: (action, detail) => securityEvent(env, user, request, action, detail), publishRelease: release => registerNativeRelease(env, release) });
   }
-  if (pathname === "/api/admin/install-invites" && request.method === "POST") { const user = await requireAdmin(request, env); requireRole(user, ["administrator"]); return createInstallInvite(request, env, user); }
+  if (pathname === "/api/admin/install-invites" && request.method === "POST") { const user = await requireAdmin(request, env); requireRole(user, ["administrator"]);requireReauth(user); return createInstallInvite(request, env, user); }
   if (pathname === "/api/admin/sessions" && request.method === "POST") { const user = await requireAdmin(request, env); requireRole(user, ["administrator", "technician"]); return createSupportSession(request, env, user); }
   if (pathname === "/api/admin/audit" && request.method === "GET") return auditLog(env, await requireAdmin(request, env), url);
   if (pathname === "/api/admin/audit.csv" && request.method === "GET") return auditCsv(env, await requireAdmin(request, env), url);
@@ -3740,8 +3712,8 @@ async function router(request, env, ctx) {
   if (recordingStateRoute && request.method === "POST") return recordingUploadState(request, env, await requireAdmin(request, env), decodeURIComponent(recordingStateRoute[1]));
   if (recordingContentId && ["GET", "PUT"].includes(request.method)) return recordingContent(request, env, await requireAdmin(request, env), recordingContentId);
   if (pathname === "/api/admin/security" && request.method === "GET") { const user = await requireAdmin(request, env); return securityOverview(request, env, user); }
-  if (pathname === "/api/admin/security/totp/setup" && request.method === "POST") return setupTotp(env, await requireAdmin(request, env));
-  if (pathname === "/api/admin/security/totp/confirm" && request.method === "POST") { const user = await requireAdmin(request, env); return confirmTotp(request, env, user); }
+  if (pathname === "/api/admin/security/totp/setup" && request.method === "POST") return setupTotp(request,env,await requireAdmin(request,env));
+  if (pathname === "/api/admin/security/totp/confirm" && request.method === "POST") { const user = await requireAdmin(request, env); return confirmTotp(request, env, user,ctx); }
   if (pathname === "/api/admin/security/reauth" && request.method === "POST") { const user = await requireAdmin(request, env); return reauthenticate(request, env, user); }
   if (pathname === "/api/admin/security/technicians" && request.method === "POST") { const user = await requireAdmin(request, env); return saveTechnician(request, env, user); }
   if (pathname === "/api/admin/security/settings" && request.method === "POST") { const user = await requireAdmin(request, env); return saveSecuritySettings(request, env, user); }
@@ -3864,7 +3836,7 @@ async function router(request, env, ctx) {
 
 export default {
   async scheduled(event, env, ctx) {
-    ctx.waitUntil((async()=>{try{await accountMail(env).drain();}catch{console.warn('Account email retry failed');}if(event.cron==='*/5 * * * *')return;try{await accountMail(env).cleanup();}catch{console.warn('Account email cleanup failed');}await cleanupExpiredRecordings(env);await cleanupExpiredTransfers(env);await dbRun(env,"DELETE FROM password_tokens WHERE expires_at < ?",Date.now()-86400000);await dbRun(env,"DELETE FROM security_events WHERE event_type='password.attempt' AND created_at < ?",Date.now()-86400000);const expired=await dbAll(env,"SELECT workspace_id FROM workspace_subscriptions WHERE expires_at<=? OR status NOT IN ('active','trialing')",Date.now());for(const row of expired)await reconcileWorkspaceAccess(env,row.workspace_id);})());
+    ctx.waitUntil((async()=>{try{await accountMail(env).drain();}catch{console.warn('Account email retry failed');}if(event.cron==='*/5 * * * *')return;try{await accountMail(env).cleanup();await mfa(env).cleanup();}catch{console.warn('Account email cleanup failed');}await cleanupExpiredRecordings(env);await cleanupExpiredTransfers(env);await dbRun(env,"DELETE FROM password_tokens WHERE expires_at < ?",Date.now()-86400000);await dbRun(env,"DELETE FROM security_events WHERE event_type='password.attempt' AND created_at < ?",Date.now()-86400000);const expired=await dbAll(env,"SELECT workspace_id FROM workspace_subscriptions WHERE expires_at<=? OR status NOT IN ('active','trialing')",Date.now());for(const row of expired)await reconcileWorkspaceAccess(env,row.workspace_id);})());
   },
   async fetch(request, env, ctx) {
     const timed = /\/(realtime\/(start|state|subscribe|answer)|viewer-bootstrap)$/.test(new URL(request.url).pathname);
