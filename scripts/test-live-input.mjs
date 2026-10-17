@@ -56,6 +56,19 @@ try{
  await slowHub.message(slowViewer,JSON.stringify({type:'input.batch',sequence:2,events:[{action:'move',x:.3,y:.4}]}));
  assert.equal(slowViewer.sent.at(-1).type,'input.result');assert.equal(slowViewer.sent.at(-1).discarded,true);assert.equal(slowViewer.closed,false);
 }finally{Date.now=realNow;}
+// A later batch must not erase a still-valid delayed completion receipt.
+const receiptViewer=socket({...principal,id:'delayed-receipt-viewer',agentSocketId:'agent-channel'});
+const receiptHub=new LiveInputHub({getWebSockets:()=>[agent,receiptViewer]},env);
+try{
+ let receiptClock=realNow();Date.now=()=>receiptClock;
+ await receiptHub.message(receiptViewer,JSON.stringify(batch));
+ receiptClock+=2500;
+ await receiptHub.message(receiptViewer,JSON.stringify({...batch,sequence:2}));
+ await receiptHub.message(agent,JSON.stringify({type:'input.result',channelId:'delayed-receipt-viewer',sequence:1,ok:true,executionMs:1}));
+ assert.equal(receiptViewer.sent.at(-1).type,'input.result','A valid delayed acknowledgement was silently lost');
+ assert.equal(receiptViewer.sent.at(-1).sequence,1);
+ assert.equal(receiptViewer.closed,false);
+}finally{Date.now=realNow;}
 const retired=socket({...agent.identity,id:'retired-agent'});await delayedHub.close(retired);assert.equal(auditViewer.closed,false,'Retired agent closed a new viewer');
 for(const mutation of [
  ()=>sqlite.prepare("UPDATE workspace_subscriptions SET expires_at=0 WHERE workspace_id=?").run(b.workspaceId),
@@ -119,3 +132,9 @@ await pump.send(key(true));pump.flush();await pump.send(key(false));pump.flush()
 clock=6101;stalled.onmessage({data:JSON.stringify({type:'input.accepted',sequence:1})});assert.equal(pump.blocked,true);assert.equal(pump.queue.length,0);
 assert.equal(stalled.sent.filter(m=>m.type==='input.batch').length,2,'Expired key was sent after a stall');
 console.log('Live input passed: no command writes, ordered events, acknowledgements, count-only audit, replay denial, current permission/revocation/takeover checks, pointer coalescing, metrics and no fallback after disconnect.');
+
+// A socket that throws during a batch send follows bounded transport recovery.
+pump.stop();pump.start(deviceId);const broken=sockets.at(-1);broken.onmessage({data:JSON.stringify({type:'input.ready'})});
+let failureCode;pump.options.failed=(_message,code)=>failureCode=code;
+broken.send=()=>{throw Error('Connection closed')};await pump.send(key(true));pump.flush();
+assert.equal(failureCode,'INPUT_TRANSPORT');assert.equal(pump.queue.length,0);assert.equal(pump.pending.size,0);

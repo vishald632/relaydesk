@@ -68,7 +68,9 @@ export class LiveInputHub {
       // A parallel heartbeat may have closed this viewer while authorization was in progress.
       if(socket.readyState===2||socket.readyState===3)throw Error('Input viewer disconnected');
       identity.sequence=message.sequence;
-      identity.pending=(identity.pending||[]).filter(p=>now-p.at<2000);
+      // Receipt bookkeeping must outlive the browser's 4 s acknowledgement timeout.
+      // This does not extend the agent's 1 s execution deadline or replay input.
+      identity.pending=(identity.pending||[]).filter(p=>Date.now()-p.at<10000);
       if(identity.pending.length>=128)throw Error('Input acknowledgements fell behind');
       identity.pending.push({sequence:message.sequence,agentSocketId:this.identity(agent).id,at:now});
       socket.serializeAttachment(identity);
