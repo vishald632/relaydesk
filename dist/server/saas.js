@@ -4,8 +4,8 @@ import {featureDefinitions, planFeatures} from './plan-features.js';
 export function saasService(env, dependencies) {
   const { HttpError, json, parseBody, cleanText, randomToken, hashToken, audit } = dependencies;
   const db = env.DB;
-  const first = (sql, ...values) => db.prepare(sql).bind(...values).first();
-  const all = async (sql, ...values) => (await db.prepare(sql).bind(...values).all()).results || [];
+  const first = dependencies.readFirst || ((sql, ...values) => db.prepare(sql).bind(...values).first());
+  const all = dependencies.readAll || (async (sql, ...values) => (await db.prepare(sql).bind(...values).all()).results || []);
   const statement = (sql, ...values) => db.prepare(sql).bind(...values);
   function platform(user) {
     if (!user.platformAdmin || user.role !== 'administrator' || user.nativeLaunchId) throw new HttpError(403, 'Only the RelayDesk platform administrator can manage companies and subscriptions.');
