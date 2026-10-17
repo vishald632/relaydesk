@@ -1,3 +1,4 @@
+import {createTurnIceLoader} from "./turn-credentials.js";
 import {cleanupExpiredPayloads} from "./retention-cleanup.js";
 import {csvCell} from "./csv-export.js";
 import {releaseQualification,installerPublicationMode} from "./release-qualification.js";
@@ -35,11 +36,9 @@ const FILE_TRANSFER_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
 const MAX_RECORDING_BYTES = 75 * 1024 * 1024;
 const CONTROL_LEASE_MS = 45_000;
-const TURN_CREDENTIAL_TTL_SECONDS = 60 * 60;
 const INSTALL_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const securityAttempts = new Map();
-const turnCredentialCache = new Map();
-const turnCredentialPending = new Map();
+const loadTurnIce = createTurnIceLoader();
 const relayDeskIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#071019"/><path d="M94 142h324v214H282v54h78v38H152v-38h78v-54H94z" fill="#63f5ce"/><path d="M140 190h232v118H140z" fill="#10283a"/><circle cx="350" cy="214" r="17" fill="#78aaff"/></svg>`;
 const relayDeskManifest = {
   id: "/console",
@@ -161,33 +160,10 @@ function turnConfig(env) {
 }
 
 async function turnIceConfiguration(env) {
-  const fallback = { iceServers: [{ urls: ["stun:stun.cloudflare.com:3478"] }], configured: false, expiresAt: null };
-  const config = turnConfig(env);
-  if (!config.configured) return fallback;
-  const cacheKey = config.keyId;
-  const cached = turnCredentialCache.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now() + 5 * 60_000) return cached;
-  const inFlight = turnCredentialPending.get(cacheKey);
-  if (inFlight) return inFlight;
-  const generating = (async () => {
-  const response = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(config.keyId)}/credentials/generate-ice-servers`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${config.token}`, "content-type": "application/json" },
-    body: JSON.stringify({ ttl: TURN_CREDENTIAL_TTL_SECONDS }),
-    signal: AbortSignal.timeout(12_000),
-  });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok || !Array.isArray(body.iceServers) || !body.iceServers.length) {
-    console.warn("Cloudflare TURN credential request failed", { status: response.status });
-    throw new HttpError(502, "Cloudflare TURN credentials are temporarily unavailable. RelayDesk will retry with the standard SFU path.");
-  }
-  const value = { iceServers: body.iceServers, configured: true, expiresAt: Date.now() + TURN_CREDENTIAL_TTL_SECONDS * 1000 };
-  turnCredentialCache.set(cacheKey, value);
-  return value;
-  })();
-  turnCredentialPending.set(cacheKey, generating);
-  try { return await generating; }
-  finally { if (turnCredentialPending.get(cacheKey) === generating) turnCredentialPending.delete(cacheKey); }
+  const started = performance.now();
+  try { return await loadTurnIce(env); }
+  catch { throw new HttpError(502, "Cloudflare TURN credentials are temporarily unavailable. RelayDesk will retry with the standard SFU path."); }
+  finally { addTiming(env, "turn_credentials", performance.now() - started); }
 }
 
 async function adminIceConfiguration(env, user) {
@@ -1882,10 +1858,12 @@ async function startRealtime(request, env, user, deviceId, ctx) {
   const viewerId = await registerRealtimeViewer(env, user, deviceId, row, body.viewerId);
   if (body.restartPublisher === true && changed.meta?.changes) await dbRun(env, "UPDATE realtime_viewer_leases SET generation = ? WHERE device_id = ?", row.generation, deviceId);
   if (!changed.meta?.changes) return json({ ok: true, viewerId, generation: Number(row.generation), targetFps: Number(row.target_fps), maxWidth: Number(row.max_width), monitorId: row.monitor_id, status: "attached", control }, { status: 202 });
+  // Access, control and the viewer lease are confirmed. Wake capture now while
+  // compatibility bookkeeping and the durable audit record finish below.
+  await notifySignalHub(env, deviceId, { type: "realtime.changed", generation: Number(row.generation) });
   await dbRun(env, "UPDATE devices SET selected_monitor_id = ?, stream_width = ? WHERE id = ?", monitorId, maxWidth, deviceId);
   await dbRun(env, "INSERT INTO commands (id, device_id, actor_user_id, type, payload_json, status, created_at, attempts) VALUES (?, ?, ?, 'stream-config', ?, 'pending', ?, 0)", randomToken("cmd", 10), deviceId, user.id, JSON.stringify({ active: false, monitorId, maxWidth, quality: 72, fps: 4 }), Date.now());
   await writeAudit(env, { actorType: "admin", actorId: user.id, action: "realtime.started", targetType: "device", targetId: deviceId, detail: { targetFps, maxWidth, monitorId } });
-  await notifySignalHub(env, deviceId, { type: "realtime.changed", generation: Number(row.generation) });
   return json({ ok: true, viewerId, generation: Number(row.generation), targetFps, maxWidth, monitorId, status: "waiting_for_agent", control }, { status: 202 });
 }
 
@@ -3833,7 +3811,7 @@ export default {
     ctx.waitUntil((async()=>{try{await accountMail(env).drain();}catch{console.warn('Account email retry failed');}if(event.cron==='*/5 * * * *')return;try{await accountMail(env).cleanup();await mfa(env).cleanup();}catch{console.warn('Account email cleanup failed');}await cleanupExpiredRecordings(env);await cleanupExpiredTransfers(env);await dbRun(env,"DELETE FROM password_tokens WHERE expires_at < ?",Date.now()-86400000);await dbRun(env,"DELETE FROM security_events WHERE event_type='password.attempt' AND created_at < ?",Date.now()-86400000);const expired=await dbAll(env,"SELECT workspace_id FROM workspace_subscriptions WHERE expires_at<=? OR status NOT IN ('active','trialing')",Date.now());for(const row of expired)await reconcileWorkspaceAccess(env,row.workspace_id);})());
   },
   async fetch(request, env, ctx) {
-    const timed = /\/(realtime\/(start|state|subscribe|answer)|viewer-bootstrap)$/.test(new URL(request.url).pathname);
+    const timed = /\/(realtime\/(start|state|subscribe|answer|ice)|viewer-bootstrap)$/.test(new URL(request.url).pathname);
     const localEnv = Object.assign(Object.create(env || null), { _timings: timed ? {} : null, _startupLicenseReads: timed ? new Map() : null });
     const started = performance.now();
     try {

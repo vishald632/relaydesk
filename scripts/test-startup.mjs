@@ -9,10 +9,25 @@ await result(root+'/viewer-bootstrap',{cookie:owner});
 sqlite.prepare('UPDATE realtime_streams SET agent_seen_at=? WHERE device_id=?').run(Date.now(),device.agentId);
 env.REALTIME_SFU_APP_ID='fixture-only';env.REALTIME_SFU_BEARER_TOKEN='fixture-only';
 const originalPrepare=env.DB.prepare;let queries=[];
+const originalHub=env.SIGNAL_HUB;const wakeObservations=[];
+env.SIGNAL_HUB={idFromName:id=>id,get:id=>({fetch:async(_url,options)=>{
+ const message=JSON.parse(options.body);
+ if(id===device.agentId && message.type==='realtime.changed'){
+  const stream=sqlite.prepare('SELECT * FROM realtime_streams WHERE device_id=?').get(id);
+  const viewer=sqlite.prepare('SELECT * FROM realtime_viewer_leases WHERE device_id=? AND expires_at>?').get(id,Date.now());
+  const control=sqlite.prepare('SELECT * FROM device_control_leases WHERE device_id=? AND expires_at>?').get(id,Date.now());
+  assert.equal(stream.desired_active,1);assert.ok(viewer,'Wake must follow viewer ownership registration');assert.ok(control,'Wake must follow control authorization');
+  wakeObservations.push({queries:[...queries],startedAudits:sqlite.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action='realtime.started' AND target_id=?").get(id).n});
+ }
+ return Response.json({delivered:1});
+}})};
 env.DB.prepare=sql=>{queries.push(sql);return originalPrepare(sql)};
 try {
  queries=[];
  await result(root+'/realtime/start',{cookie:owner,method:'POST',body:{viewerId:'startup-fixture',monitorId:'display-0',fps:30,maxWidth:1920}},202);
+ assert.equal(wakeObservations.length,1);
+ assert.equal(wakeObservations[0].startedAudits,0,'Capture should start before stream audit bookkeeping');
+ assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action='realtime.started' AND target_id=?").get(device.agentId).n,1,'Start response must still await its durable audit record');
  const reads=queries.filter(sql=>sql.includes('SELECT s.*, w.name'));
  assert.equal(reads.length,1,'Start must reuse its license read across view, access and control checks');
  console.log(`Cold-start fixture: ${queries.length} SQL statements; ${reads.length} subscription read (previously 29 and 3).`);
@@ -32,5 +47,6 @@ try {
  assert.ok(session);
  sqlite.prepare('UPDATE security_sessions SET revoked_at=? WHERE id=?').run(Date.now(),session.id);
  await result(root+'/realtime/start',{cookie:owner,method:'POST',body:{viewerId:'startup-revoked'}},401);
+ assert.equal(wakeObservations.length,1,'Denied starts must never wake capture');
  console.log('Startup API regression passed: request-local reuse, immediate feature downgrade/expiry enforcement and authentication.');
-} finally {env.DB.prepare=originalPrepare;}
+} finally {env.DB.prepare=originalPrepare;env.SIGNAL_HUB=originalHub;}
