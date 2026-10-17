@@ -9,7 +9,7 @@ export async function checkAccountEmailPages(browser,browserName){
   await route.fulfill({status:202,contentType:'application/json',body:JSON.stringify({ok:true,message:'If this address is eligible, an email will arrive shortly.'})});
  });
  // Render production templates with enabled options, while intercepting every email API call.
- await context.route(/\/(signup|password\/forgot|signup\/verify|login)(?:[?#].*)?$/,async route=>{
+ await context.route(/^http:\/\/127\.0\.0\.1:4178\/(signup|password\/forgot|signup\/verify|login)(?:[?#].*)?$/,async route=>{
   const path=new URL(route.request().url()).pathname;
   await route.fulfill({contentType:'text/html',body:path==='/signup'?accountEntryPage('signup',{signupAvailable:true}):path==='/password/forgot'?accountEntryPage('forgot',{emailRecoveryAvailable:true}):passwordPage(path==='/signup/verify'?'verify':'login',{signupAvailable:true})});
  });
@@ -23,11 +23,11 @@ export async function checkAccountEmailPages(browser,browserName){
  }
  await page.goto('http://127.0.0.1:4178/signup');
  await page.getByLabel('Your name',{exact:true}).fill('Fixture owner');await page.getByLabel('Company name',{exact:true}).fill('Fixture company');await page.getByLabel('Email address',{exact:true}).fill('fixture@example.test');
- await page.getByRole('button',{name:'Send verification email',exact:true}).click();await page.getByRole('status').getByText('If this address is eligible, an email will arrive shortly.',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'Send verification email',exact:true}).click();await page.locator('#message').filter({hasText:'If this address is eligible, an email will arrive shortly.'}).waitFor();
  assert.equal(posts.at(-1).path,'/api/auth/signup');assert.equal(posts.at(-1).body.company,'Fixture company');
- await page.goto('http://127.0.0.1:4178/password/forgot');await page.getByLabel('Email address',{exact:true}).fill('unknown@example.test');await page.getByRole('button',{name:'Send reset email',exact:true}).click();await page.getByRole('status').getByText('If this address is eligible, an email will arrive shortly.',{exact:true}).waitFor();assert.equal(posts.at(-1).path,'/api/auth/forgot-password');
+ await page.goto('http://127.0.0.1:4178/password/forgot');await page.getByLabel('Email address',{exact:true}).fill('unknown@example.test');await page.getByRole('button',{name:'Send reset email',exact:true}).click();await page.locator('#message').filter({hasText:'If this address is eligible, an email will arrive shortly.'}).waitFor();assert.equal(posts.at(-1).path,'/api/auth/forgot-password');
  await page.goto('http://127.0.0.1:4178/signup/verify#token=fixture-secret-token');
- await page.locator('#password').fill('Fixture passphrase 12345');await page.getByLabel('Confirm new password',{exact:true}).fill('Different passphrase 12345');await page.getByRole('button',{name:'Verify email and create account',exact:true}).click();await page.getByRole('status').getByText('Passwords do not match.',{exact:true}).waitFor();
+ await page.locator('#password').fill('Fixture passphrase 12345');await page.getByLabel('Confirm new password',{exact:true}).fill('Different passphrase 12345');await page.getByRole('button',{name:'Verify email and create account',exact:true}).click();await page.locator('#message').filter({hasText:'Passwords do not match.'}).waitFor();
  const before=posts.length;await page.getByLabel('Confirm new password',{exact:true}).fill('Fixture passphrase 12345');await page.getByRole('button',{name:'Verify email and create account',exact:true}).click();await page.waitForURL('**/login');
  assert.equal(posts.length,before+1);assert.deepEqual(posts.at(-1),{path:'/api/auth/verify-email',body:{token:'fixture-secret-token',password:'Fixture passphrase 12345'}});
  assert.deepEqual(errors,[]);await context.close();console.log('Account email page checks passed:',browserName,'themes, 320px/desktop layout, generic feedback, mismatch handling and fragment-token verification. No real email sent.');
