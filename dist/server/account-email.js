@@ -10,6 +10,10 @@ export function accountEmailConfig(env){
     return {origin:origin.origin,from,...(replyTo?{reply_to:replyTo}:{})};
   }catch{return null}
 }
+// Workers supports manual redirects. Never forward the API key to a redirect target.
+export function requestAccountEmail(env,payload,id){
+  return fetch('https://api.resend.com/emails',{method:'POST',headers:{authorization:'Bearer '+env.RESEND_API_KEY,'content-type':'application/json','Idempotency-Key':id},body:JSON.stringify(payload),signal:AbortSignal.timeout(8000),redirect:'manual'});
+}
 export function accountEmailService(env,dep){
   const {HttpError,json,parseBody,cleanText,randomToken,hashToken,encrypt,decrypt,validPassword,hashPassword,requestIp}=dep;
   const db=env.DB,stmt=(sql,...values)=>db.prepare(sql).bind(...values),first=(sql,...values)=>stmt(sql,...values).first();
@@ -45,13 +49,15 @@ export function accountEmailService(env,dep){
         if(!await first(`SELECT token_hash FROM ${table} WHERE token_hash=? AND used_by IS NULL AND expires_at>?`,row.token_hash,Date.now())){await stmt("UPDATE account_email_outbox SET status='cancelled',payload_encrypted=NULL,error_code='TOKEN_INACTIVE' WHERE id=? AND lease_until=?",row.id,lease).run();continue;}
       }
       let retry=true,code='NETWORK',providerId;
+      let phase='PAYLOAD_DECRYPTION';
       try{
         const payload=JSON.parse(await decrypt(row.payload_encrypted));
-        const result=await fetch('https://api.resend.com/emails',{method:'POST',headers:{authorization:'Bearer '+env.RESEND_API_KEY,'content-type':'application/json','Idempotency-Key':row.id},body:JSON.stringify(payload),signal:AbortSignal.timeout(8000),redirect:'error'});
+        phase='NETWORK_FAILURE';
+        const result=await requestAccountEmail(env,payload,row.id);
         const body=await result.json().catch(()=>({}));
         if(result.ok&&typeof body.id==='string'&&body.id.length<=100)providerId=body.id;
         else{code='HTTP_'+result.status;retry=result.status===429||result.status>=500;}
-      }catch{code='NETWORK_OR_PAYLOAD';}
+      }catch{code=phase;retry=phase!=='PAYLOAD_DECRYPTION';}
       if(providerId)await stmt("UPDATE account_email_outbox SET status='sent',provider_id=?,payload_encrypted=NULL,error_code=NULL,lease_until=0 WHERE id=? AND lease_until=?",providerId,row.id,lease).run();
       else{
         const failed=!retry||row.attempts+1>=5,next=Date.now()+Math.min(300000,30000*2**row.attempts);
