@@ -7,3 +7,8 @@ export function releaseQualification(release) {
   const productionEligible = productionSigned && release?.productionEligible === true && Object.values(gates).every(Boolean);
   return {productionSigned, productionEligible, qualificationGates:gates, signatureVerification: signed ? 'publisher-metadata' : 'unverified'};
 }
+
+export function installerPublicationMode(env) {
+  const value = env.INSTALLER_PUBLICATION_MODE || 'controlled-test';
+  return value === 'production' || value === 'controlled-test' ? value : 'invalid';
+}

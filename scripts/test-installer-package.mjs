@@ -108,5 +108,7 @@ const approvedParts=[];for(let i=0;i<approved.parts;i++)approvedParts.push(await
 await call('action=complete&id='+approved.uploadId,'POST',{parts:approvedParts,sha256:sha});
 const published=await activeInstaller(env);assert.equal(releaseQualification(published).productionEligible,true);
 const status=await (await installerAdmin(new Request('https://relaydesk.test/api/admin/installer-package'),env,user,deps)).json();assert.equal(status.productionEligible,true);assert.equal(status.productionSigned,true);assert.equal(status.signatureVerification,'publisher-metadata');
+env.INSTALLER_PUBLICATION_MODE='prod';
+await assert.rejects(()=>call('action=start','POST',{release,size:bytes.length}),e=>e.status===503,'Invalid modes fail closed');
 delete env.INSTALLER_PUBLICATION_MODE;
 console.log('Installer qualification passed: development and missing gates denied by production policy; valid build evidence survives publication and status reads.');

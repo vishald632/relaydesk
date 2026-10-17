@@ -1,6 +1,6 @@
 import {cleanupExpiredPayloads} from "./retention-cleanup.js";
 import {csvCell} from "./csv-export.js";
-import {releaseQualification} from "./release-qualification.js";
+import {releaseQualification,installerPublicationMode} from "./release-qualification.js";
 import {CURRENT_NATIVE_AGENT_VERSION} from "./release-metadata.js";
 import {mfaService} from "./mfa.js";
 import {mfaAccountPage} from "./mfa-pages.js";
@@ -3682,7 +3682,7 @@ async function router(request, env, ctx) {
   if(companySetupRoute && request.method === "POST") { const user=await requireAdmin(request,env); requirePlatform(user);requireReauth(user);return saas(env,request,user).setupLink(request,user,decodeURIComponent(companySetupRoute[1])); }
 
   if (pathname === "/theme.js" && request.method === "GET") return new Response(themeScript,{headers:securityHeaders({"content-type":"text/javascript; charset=utf-8"})});
-  if (pathname === "/api/admin/release-readiness" && request.method === "GET") {const user=await requireAdmin(request,env);requirePlatform(user);const release=await activeInstaller(env),bootstrap=await activeInstaller(env,"bootstrap");return json({expectedAgentVersion:CURRENT_NATIVE_AGENT_VERSION,publishedVersion:release?.version||null,...releaseQualification(release),installerPublicationMode:env.INSTALLER_PUBLICATION_MODE==='production'?'production':'controlled-test',bootstrapReady:!!(release&&bootstrap?.fullSha256===release.sha256),realtimeConfigured:realtimeConfig(env).configured,durableSignaling:!!env.SIGNAL_HUB,onlinePayments:false,billingMode:'manual',retentionSchedule:'hourly'});}
+  if (pathname === "/api/admin/release-readiness" && request.method === "GET") {const user=await requireAdmin(request,env);requirePlatform(user);const release=await activeInstaller(env),bootstrap=await activeInstaller(env,"bootstrap");return json({expectedAgentVersion:CURRENT_NATIVE_AGENT_VERSION,publishedVersion:release?.version||null,...releaseQualification(release),installerPublicationMode:installerPublicationMode(env),bootstrapReady:!!(release&&bootstrap?.fullSha256===release.sha256),realtimeConfigured:realtimeConfig(env).configured,durableSignaling:!!env.SIGNAL_HUB,onlinePayments:false,billingMode:'manual',retentionSchedule:'hourly'});}
   if (pathname === "/api/admin/overview" && request.method === "GET") return adminOverview(env, await requireAdmin(request, env));
   if (pathname === "/api/admin/connection-events" && request.method === "GET") return connectionEvents(env, await requireAdmin(request, env), url);
   const connectionEventRoute = pathname.match(/^\/api\/admin\/devices\/([^/]+)\/connection-events$/);

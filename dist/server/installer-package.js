@@ -1,4 +1,4 @@
-import {releaseQualification} from "./release-qualification.js";
+import {releaseQualification,installerPublicationMode} from "./release-qualification.js";
 // Immutable, bounded chunks keep large self-contained Windows setups below
 // request/memory limits. Only a complete upload becomes the active installer.
 const ROOT = 'native-installers/';
@@ -13,11 +13,13 @@ export async function installerAdmin(request, env, user, deps) {
   const { HttpError, json, audit, publishRelease } = deps;
   if (user.role !== 'administrator') throw new HttpError(403, 'Only an administrator can publish an installer.');
   if (!env.BUCKET) throw new HttpError(503, 'Installer storage is unavailable.');
+  const publicationMode = installerPublicationMode(env);
+  if (publicationMode === 'invalid') throw new HttpError(503, 'Installer publication mode is invalid. Configure controlled-test or production.');
   const url = new URL(request.url);
   if (request.method === 'GET') {
     const active = await activeInstaller(env);
     const bootstrap = await activeInstaller(env, "bootstrap");
-    return json({ publicationMode: env.INSTALLER_PUBLICATION_MODE === 'production' ? 'production' : 'controlled-test', bootstrapReady: !!bootstrap && bootstrap.fullSha256 === active?.sha256, bootstrapSize: bootstrap?.size, ready: !!active, version: active?.version, signingProfile: active?.signingProfile, ...releaseQualification(active), size: active?.size, publishedAt: active?.publishedAt });
+    return json({ publicationMode: publicationMode, bootstrapReady: !!bootstrap && bootstrap.fullSha256 === active?.sha256, bootstrapSize: bootstrap?.size, ready: !!active, version: active?.version, signingProfile: active?.signingProfile, ...releaseQualification(active), size: active?.size, publishedAt: active?.publishedAt });
   }
   const action = url.searchParams.get('action');
   if (action === 'start' && request.method === 'POST') {
@@ -35,7 +37,7 @@ export async function installerAdmin(request, env, user, deps) {
       throw new HttpError(400, 'This installer was built for a different RelayDesk server. Rebuild it using this site address.');
     const qualification = releaseQualification(release);
     if (release.productionEligible === true && !qualification.productionEligible) throw new HttpError(400, 'Production qualification requires a user-supplied signer and all native build gates.');
-    if (env.INSTALLER_PUBLICATION_MODE === 'production' && !qualification.productionEligible) throw new HttpError(409, 'Production publication requires a qualified signed release. Controlled-test installers are not eligible.');
+    if (publicationMode === 'production' && !qualification.productionEligible) throw new HttpError(409, 'Production publication requires a qualified signed release. Controlled-test installers are not eligible.');
     const id = crypto.randomUUID();
     const record = { signed: release.signed === true, msi: {signed: release.msi?.signed === true}, ...qualification, id, kind, fullSha256: original.sha256, owner: user.id, createdAt: Date.now(), size: body.size, version: release.version, sha256: release.sha256.toLowerCase(), publisherThumbprint: release.publisherThumbprint, signingProfile: release.signingProfile, chunkSize: INSTALLER_CHUNK_SIZE, count: Math.ceil(body.size / INSTALLER_CHUNK_SIZE) };
     await env.BUCKET.put(ROOT + id + '/upload.json', JSON.stringify(record));
@@ -73,7 +75,7 @@ export async function installerAdmin(request, env, user, deps) {
     return json({ part, digest, size: expected });
   }
   if (action === 'complete' && request.method === 'POST') {
-    if (env.INSTALLER_PUBLICATION_MODE === 'production' && !releaseQualification(record).productionEligible) throw new HttpError(409, 'This staged upload is not qualified for production publication.');
+    if (publicationMode === 'production' && !releaseQualification(record).productionEligible) throw new HttpError(409, 'This staged upload is not qualified for production publication.');
     const body = await request.json();
     if (!Array.isArray(body.parts) || body.parts.length !== record.count || body.sha256 !== record.sha256)
       throw new HttpError(400, 'The setup file does not match release.json or its upload is incomplete.');
