@@ -10,6 +10,7 @@ const security=await (await request('/api/admin/security',{cookie:b.cookie})).js
 const principal={role:'input-viewer',id:'viewer-channel',deviceId,workspaceId:b.workspaceId,technicianId:b.administratorId,sessionId:security.current.sessionId,userId:security.current.userId,sequence:0,rateAt:Date.now(),rateCount:0};
 await request(`/api/admin/devices/${deviceId}/control/acquire`,{cookie:b.cookie,method:'POST',body:{}});
 await liveInputAuthority(env,principal);
+env.ADMIN_MFA_REQUIRED='true';await assert.rejects(()=>liveInputAuthority(env,principal),/permission expired/);env.ADMIN_MFA_REQUIRED='false';
 function socket(identity){return {identity,sent:[],closed:false,deserializeAttachment(){return this.identity;},serializeAttachment(v){this.identity={...v};},send(v){this.sent.push(JSON.parse(v));},close(){this.closed=true;}};}
 const hash=sqlite.prepare('SELECT secret_hash FROM devices WHERE id=?').get(deviceId).secret_hash;
 const agent=socket({role:'input-agent',id:'agent-channel',deviceId,workspaceId:b.workspaceId,secretHash:hash});

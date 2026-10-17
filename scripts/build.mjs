@@ -17,6 +17,9 @@ await viteBuild({ configFile: false, logLevel: "error", resolve: { alias: { cryp
 await cp(resolve(worker, "bootstrap-page.js"), resolve(output,"bootstrap-page.js"));
 await cp(resolve(worker, "account-email.js"), resolve(output,"account-email.js"));
 await cp(resolve(worker, "account-pages.js"), resolve(output,"account-pages.js"));
+await cp(resolve(worker, "reauth-ui.js"),resolve(output,"reauth-ui.js"));
+await cp(resolve(worker, "mfa.js"), resolve(output,"mfa.js"));
+await cp(resolve(worker, "mfa-pages.js"), resolve(output,"mfa-pages.js"));
 await cp(resolve(worker, "auth-pages.js"), resolve(output,"auth-pages.js"));
 await cp(resolve(worker, "index.js"), resolve(output, "index.js"));
 await cp(resolve(worker, "sfu-errors.js"), resolve(output, "sfu-errors.js"));

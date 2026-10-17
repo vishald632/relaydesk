@@ -71,7 +71,7 @@ class R2Bucket {
 }
 
 const sqlite = new DatabaseSync(":memory:");
-for (const filename of ["0000_relaydesk_core.sql", "0001_durable_signaling.sql", "0002_one_file_install.sql", "0003_realtime_streaming.sql", "0004_reliability_center.sql", "0005_security_center.sql", "0006_device_operations.sql", "0007_native_host_viewer.sql", "0008_connectivity_operations_recording_wol.sql", "0009_session_control_and_automation.sql", "0010_native_media_pipeline.sql", "0011_viewer_lifecycle.sql", "0012_connection_events.sql", "0013_email_password_login.sql", "0014_native_update_rollout.sql", "0015_device_access_readiness.sql", "0016_native_viewer_sessions.sql", "0017_saas_beta.sql", "0018_subscription_features.sql"]) {
+for (const filename of ["0000_relaydesk_core.sql", "0001_durable_signaling.sql", "0002_one_file_install.sql", "0003_realtime_streaming.sql", "0004_reliability_center.sql", "0005_security_center.sql", "0006_device_operations.sql", "0007_native_host_viewer.sql", "0008_connectivity_operations_recording_wol.sql", "0009_session_control_and_automation.sql", "0010_native_media_pipeline.sql", "0011_viewer_lifecycle.sql", "0012_connection_events.sql", "0013_email_password_login.sql", "0014_native_update_rollout.sql", "0015_device_access_readiness.sql", "0016_native_viewer_sessions.sql", "0017_saas_beta.sql", "0018_subscription_features.sql", "0019_account_email.sql", "0020_mfa_security.sql"]) {
   const migration = await readFile(new URL(`../drizzle/${filename}`, import.meta.url), "utf8");
   sqlite.exec(migration.replaceAll("--> statement-breakpoint", ""));
 }
@@ -91,7 +91,9 @@ async function request(path, options = {}) {
   return response;
 }
 
+const testRealNow=Date.now;let testTotpClock=testRealNow();
 function currentTotp(secret) {
+  testTotpClock=Math.max(testTotpClock,testRealNow())+31000;Date.now=()=>testTotpClock;
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
   let bits = 0; let value = 0; const bytes = [];
   for (const char of secret) { value = (value << 5) | alphabet.indexOf(char); bits += 5; if (bits >= 8) { bytes.push((value >>> (bits - 8)) & 255); bits -= 8; } }
@@ -1254,7 +1256,7 @@ const postAuth=(path,body,cookie='',extra={})=>request(path,{method:'POST',heade
 const setup=await request('/api/admin/security/password',{admin:true,method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({password:pass,code:currentTotp(totpSetup.secret)})});
 assert.equal(setup.status,200,await setup.text());
 assert.equal((await request('/api/admin/overview',{admin:true})).status,401,'Old identity/session cannot bypass the new password');
-assert.equal((await postAuth('/api/auth/login',{email:'owner@example.test',password:pass})).status,401,'Existing MFA remains required');
+assert.equal((await postAuth('/api/auth/login',{email:'owner@example.test',password:pass})).status,202,'Password alone must return only an MFA challenge');
 const login=await postAuth('/api/auth/login',{email:'OWNER@example.test',password:pass,code:currentTotp(totpSetup.secret)});
 assert.equal(login.status,200,await login.text());
 assert.match(login.headers.get('set-cookie'),/HttpOnly; Secure; SameSite=Strict/);
