@@ -88,6 +88,32 @@ export async function checkViewerUi(browser,cookies,deviceId,browserName){
   assert.equal(await page.locator('#togglePopupDetails').isVisible(),false,'Collapse leaves Connection visible');
   const expand=page.getByRole('button',{name:'Show remote session controls',exact:true});assert.equal(await expand.isVisible(),true,'Collapsed controls cannot be reopened');
   await expand.click();assert.equal(await page.locator('#togglePopupDetails').isVisible(),true);
+  if(touch){
+   // Exercise real CSS sizing and the shipped touch handlers with a 4K fixture.
+   const fitted=await page.evaluate(async()=>{
+    const image=document.getElementById('agentScreen');document.getElementById('realtimeScreen').hidden=true;document.getElementById('viewerEmpty').hidden=true;image.hidden=false;
+    await new Promise((resolve,reject)=>{image.addEventListener('load',resolve,{once:true});image.addEventListener('error',reject,{once:true});image.src='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="3840" height="2160"><rect width="3840" height="2160" fill="#123149"/><path d="M1920 0V2160M0 1080H3840" stroke="#58e0b5" stroke-width="8"/><text x="150" y="250" fill="white" font-size="110">Mobile remote screen fixture</text></svg>')});
+    const rect=image.getBoundingClientRect(),scroll=document.getElementById('screenScroll'),style=getComputedStyle(scroll);
+    return {width:rect.width,height:rect.height,availableWidth:scroll.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight),availableHeight:scroll.clientHeight-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom)};
+   });
+   assert.ok(fitted.width<=fitted.availableWidth+1&&fitted.height<=fitted.availableHeight+1,'Fitted desktop is clipped by mobile controls');
+   assert.ok(Math.abs(fitted.width/fitted.height-16/9)<.03,'Mobile desktop aspect ratio changed');
+   await page.evaluate(()=>{
+    const canvas=document.getElementById('screenCanvas'),rect=document.getElementById('agentScreen').getBoundingClientRect(),x=rect.left+rect.width/2,y=rect.top+rect.height/2;
+    function fire(type,id,px){canvas.dispatchEvent(new PointerEvent(type,{pointerId:id,pointerType:'touch',clientX:px,clientY:y,bubbles:true,cancelable:true}))}
+    fire('pointerdown',11,x-30);fire('pointerdown',12,x+30);fire('pointermove',11,x-60);fire('pointermove',12,x+60);
+   });
+   await page.waitForFunction(width=>document.getElementById('agentScreen').getBoundingClientRect().width>width*1.6,fitted.width,{timeout:5000});
+   await page.evaluate(()=>{for(const id of [11,12])document.getElementById('screenCanvas').dispatchEvent(new PointerEvent('pointerup',{pointerId:id,pointerType:'touch',bubbles:true,cancelable:true}))});
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Pinch zoom caused page overflow');
+   await page.screenshot({path:`test-results/relaydesk-mobile-pinch-${browserName}-${width}.png`,fullPage:true});
+   await page.locator('#mobileKeyboard').click();await page.locator('#mobileTypeInput').focus();
+   await page.setViewportSize({width,height:Math.min(height,300)});
+   await page.waitForFunction(()=>parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--viewer-height'))<=301);
+   const keyboard=await page.locator('#mobileTypeInput').boundingBox();assert.ok(keyboard&&keyboard.y>=0&&keyboard.y+keyboard.height<=Math.min(height,300),'Typing field is hidden when the phone keyboard shrinks the viewport');
+   await page.screenshot({path:`test-results/relaydesk-mobile-keyboard-${browserName}-${width}.png`,fullPage:true});
+   await page.locator('#closeMobileKeyboard').click();await page.setViewportSize({width,height});
+  }
   const duplicates=await page.evaluate(()=>{const ids=[...document.querySelectorAll('[id]')].map(el=>el.id);return ids.filter((id,i)=>ids.indexOf(id)!==i)});
   assert.deepEqual(duplicates,[],'Duplicate viewer control IDs');assert.deepEqual(errors,[]);
   console.log(`Viewer cleanup passed: ${browserName}, ${width}x${height}, touch=${touch}`);

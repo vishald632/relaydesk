@@ -29,7 +29,7 @@ const state={controlMode:'controller',inputMode:'trackpad',pointerButton:'left',
 const context={state,window:win,document:Object.assign(doc,{querySelectorAll:()=>[],hidden:false}),navigator:{},Map,Set,Math,Date,Array,
  setTimeout(fn){timers.set(++id,fn);return id;},clearTimeout(id){timers.delete(id);},
  boundedPoint:x=>Math.min(1,Math.max(0,x)),surfacePoint:(_s,x,y)=>({x:x/1000,y:y/600}),isMobileViewer:()=>true,
- sendPointerAt:(point,button,action)=>commands.push({point,button,action}),command:async(type,payload)=>commands.push({type,...payload}),toast(){},updateTouchCursor(){},setViewerZoom(){},
+ sendPointerAt:(point,button,action)=>commands.push({point,button,action}),command:async(type,payload)=>commands.push({type,...payload}),toast(){},updateTouchCursor(){},revealRemotePointer(){},zoomViewerAt(){},setViewerZoom(){},
  releaseTouchDrag(){if(state.touchDrag){state.touchDrag=false;commands.push({action:'up',button:'left'});}},
  $:()=>scroll,
 };vm.createContext(context);vm.runInContext(extract('installSurfaceInput','installKeyboardCapture'),context);context.installSurfaceInput(surface);
@@ -77,3 +77,52 @@ keyboardSurface.fire('keydown',{key:'v',code:'KeyV',metaKey:true});assert.equal(
 state.clipboardEnabled=false;keyboardSurface.fire('keyup',{key:'Meta',code:'MetaLeft'});assert.equal(commands.at(-1).key,'CTRL');assert.equal(commands.at(-1).pressed,false);
 keyboardSurface.fire('keydown',{key:'Meta',code:'MetaLeft',metaKey:true});assert.equal(commands.at(-1).key,'WIN');keyboardSurface.fire('keyup',{key:'Meta',code:'MetaLeft'});
 console.log('Mac clipboard keys passed: Command+C/V mapping and modifier release across sync changes.');
+
+// Two-finger gestures are sampled once per frame, avoiding false scroll/zoom
+// classification while the browser delivers one finger's event before the other.
+state.viewerZoom=1;state.viewerFit=false;const zooms=[];context.zoomViewerAt=(...args)=>zooms.push(args);
+commands.length=0;state.controlMode='controller';state.inputMode='trackpad';state.touchPan=false;
+surface.fire('pointerdown',{pointerId:1,clientX:100});surface.fire('pointerdown',{pointerId:2,clientX:200});
+surface.fire('pointermove',{pointerId:1,clientX:80});surface.fire('pointermove',{pointerId:2,clientX:220});flush();flush();
+assert.equal(zooms.length,1,'Pinch did not zoom');assert.ok(zooms[0][0]>1);assert.equal(commands.length,0,'Pinch leaked mouse or wheel input');
+surface.fire('pointerup',{pointerId:1,clientX:80});surface.fire('pointerup',{pointerId:2,clientX:220});
+commands.length=0;zooms.length=0;
+surface.fire('pointerdown',{pointerId:1,clientX:100});surface.fire('pointerdown',{pointerId:2,clientX:200});
+surface.fire('pointermove',{pointerId:1,clientX:120,clientY:120});surface.fire('pointermove',{pointerId:2,clientX:220,clientY:120});flush();flush();
+assert.equal(zooms.length,0,'Parallel fingers incorrectly zoomed');assert.ok(commands.some(c=>c.action==='wheel'),'Two-finger swipe did not scroll');
+surface.fire('pointerup',{pointerId:1});surface.fire('pointerup',{pointerId:2});
+commands.length=0;state.controlMode='view-only';const beforePan=scroll.scrollLeft;
+surface.fire('pointerdown');surface.fire('pointermove',{clientX:140});surface.fire('pointerup',{clientX:140});flush();
+assert.equal(scroll.scrollLeft,beforePan-40,'View-only session cannot pan');assert.equal(commands.length,0);
+surface.fire('pointerdown',{pointerId:1,clientX:100});surface.fire('pointerdown',{pointerId:2,clientX:200});
+surface.fire('pointermove',{pointerId:1,clientX:80});surface.fire('pointermove',{pointerId:2,clientX:220});flush();
+assert.equal(zooms.length,1,'View-only session cannot pinch');assert.equal(commands.length,0);
+surface.fire('pointercancel',{pointerId:1});surface.fire('pointercancel',{pointerId:2});
+// The blank space surrounding a fitted image is usable as a trackpad.
+state.controlMode='controller';commands.length=0;const canvasTarget=new Surface();canvasTarget.id='screenCanvas';const imageTarget=new Surface();imageTarget.parentElement=canvasTarget;
+context.installSurfaceInput(imageTarget);canvasTarget.fire('pointerdown');canvasTarget.fire('pointerup');assert.equal(commands.at(-1).action,'click');
+imageTarget.hidden=true;commands.length=0;canvasTarget.fire('pointerdown');canvasTarget.fire('pointerup');assert.equal(commands.length,0,'Hidden display still receives input');
+// Mobile IME deletion does not depend on a physical keydown event.
+const typing=new Surface(),mobileKeys=[];typing.value='';context.sendMobileKey=key=>mobileKeys.push(key);context.Event=class {constructor(type){this.type=type}};
+typing.dispatchEvent=event=>typing.fire(event.type,event);
+const typingStart=script.indexOf('  function installMobileTyping('),typingEnd=script.indexOf('  async function sendMobileKey(',typingStart);
+vm.runInContext(script.slice(typingStart,typingEnd),context);context.installMobileTyping(typing);
+typing.fire('beforeinput',{inputType:'deleteContentBackward',cancelable:true});typing.fire('input',{inputType:'deleteContentBackward'});assert.deepEqual(mobileKeys,['BACKSPACE']);flush();
+typing.fire('input',{inputType:'deleteContentForward'});assert.deepEqual(mobileKeys,['BACKSPACE','DELETE']);flush();
+typing.fire('keydown',{key:'Backspace'});typing.fire('beforeinput',{inputType:'deleteContentBackward',cancelable:true});assert.equal(mobileKeys.length,3,'One backspace sent twice');flush();
+commands.length=0;typing.value='नमस्ते';typing.fire('input',{isComposing:true});assert.equal(commands.length,0);typing.fire('compositionend');typing.fire('input');assert.equal(commands.length,1);assert.equal(commands[0].text,'नमस्ते');
+console.log('Mobile regressions passed: pinch/scroll separation, view-only navigation, canvas trackpad, hidden display isolation and IME deletion/composition.');
+
+// Real scale/anchor functions with a 4K desktop and a padded phone viewport.
+const geometryState={viewerFit:true,viewerZoom:1,scaleMode:'fit',remotePointer:{x:.5,y:.5}};
+const geometryScroll={clientWidth:320,clientHeight:600,scrollLeft:0,scrollTop:0,getBoundingClientRect(){return {left:0,top:0,right:320,bottom:600}}};
+const geometryCanvas={style:{},classList:{remove(){}}},geometryImage={naturalWidth:3840,naturalHeight:2160,hidden:false,style:{},getBoundingClientRect(){const width=parseFloat(this.style.width),height=parseFloat(this.style.height);return {left:4+(Math.max(312,width)-width)/2-geometryScroll.scrollLeft,top:48+(Math.max(452,height)-height)/2-geometryScroll.scrollTop,width,height}}};
+const geometryContext=vm.createContext({state:geometryState,activeScreen:()=>geometryImage,$:id=>id==='screenCanvas'?geometryCanvas:id==='screenScroll'?geometryScroll:{},getComputedStyle:()=>({paddingLeft:'4px',paddingRight:'4px',paddingTop:'48px',paddingBottom:'100px'}),Math,parseFloat,boundedPoint:x=>Math.max(0,Math.min(1,x)),updateTouchCursor(){}});
+const geometryStart=script.indexOf('  function applyViewerScale('),geometryEnd=script.indexOf('  function ',script.indexOf('  function zoomViewer(delta)',geometryStart)+3);
+vm.runInContext(script.slice(geometryStart,geometryEnd),geometryContext);
+geometryContext.applyViewerScale();assert.equal(geometryImage.style.width,'312px');assert.ok(parseFloat(geometryImage.style.height)<=452);
+const anchor={x:.5,y:.5},center={x:160,y:274};geometryContext.zoomViewerAt(1,center.x,center.y,anchor);
+let bounds=geometryImage.getBoundingClientRect();assert.equal(bounds.left+bounds.width*.5,center.x);assert.equal(bounds.top+bounds.height*.5,center.y);
+geometryContext.setViewerZoom(.1);assert.equal(geometryState.viewerZoom,.1,'Phone zoom jumps to the old 25% minimum');
+geometryState.scaleMode='fill';geometryContext.fitViewer();assert.equal(geometryState.scaleMode,'fit');assert.equal(geometryImage.style.width,'312px');
+console.log('Mobile geometry passed: padded fit, 4K screen, anchored pinch, small scale and Fit after Fill.');
