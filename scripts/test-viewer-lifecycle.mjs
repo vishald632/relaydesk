@@ -159,9 +159,9 @@ function dashboardFunction(name) {
   check(h.state.streamAction === streamAction && h.ctx.pc.closed === 0, "Selecting the same device does not reset its active viewer");
 }
 {
-  const h = harness(); let pushes = 0;
+  const h = harness(); let pushes = 0, replacements = 0;
   Object.assign(h.context, { popupMode: false, URL, location: { href: "https://example.test/admin" }, document: { querySelectorAll: () => [] }, loadSecurity() {}, loadAudit() {}, loadAutomations() {}, publishDashboard() {} });
-  h.context.history = { pushState(_state, _title, url) { pushes++; h.context.location.href = url.href; } };
+  h.context.history = { replaceState(_state, _title, url) { replacements++; h.context.location.href = url.href; }, pushState(_state, _title, url) { pushes++; h.context.location.href = url.href; } };
   vm.runInContext(dashboardFunction("setView"), h.context);
   h.context.setView("security");
   check(h.context.location.href === "https://example.test/admin?view=security" && h.state.currentView === "security", "Navigation keeps one canonical interface and records the selected view in its URL");
@@ -171,6 +171,13 @@ function dashboardFunction(name) {
   check(pushes === before && h.state.currentView === "audit", "Back/Forward updates the view without adding another history entry");
   h.context.setView("unknown-view");
   check(h.state.currentView === "devices", "Unknown view identifiers cannot leave every dashboard panel hidden");
+  for (const fromHistory of [false, true]) {
+    const beforeRetired = pushes;
+    h.context.location.href = "https://example.test/admin?view=sessions";
+    h.context.setView("sessions", fromHistory);
+    check(h.state.currentView === "devices" && h.context.location.href === "https://example.test/admin" && pushes === beforeRetired, "Retired attended bookmarks and history entries replace the URL with Devices");
+  }
+  check(replacements === 3, "Unknown and retired views each replace their obsolete URL");
   for (const view of ["recordings", "diagnostics"]) { h.context.setView(view); check(h.state.currentView === view && h.context.location.href.endsWith("?view=" + view), "New workspace navigation stays on the canonical dashboard"); }
 }
 {
