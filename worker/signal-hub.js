@@ -1,7 +1,9 @@
+import {TurnCredentialCoordinator} from "./turn-credentials.js";
 import {LiveInputHub} from "./input-hub.js";
 export class DeviceSignalHub {
   constructor(state,env) {
     this.input=new LiveInputHub(state,env);
+    this.turnCredentials=new TurnCredentialCoordinator(state.storage,env);
     this.state = state;
     this.state.blockConcurrencyWhile(async () => {
       this.sequence = (await this.state.storage.get("sequence")) || 0;
@@ -10,6 +12,11 @@ export class DeviceSignalHub {
 
   async fetch(request) {
     const url = new URL(request.url);
+    if(url.pathname==="/turn/credentials") {
+      if(request.method!=="GET")return new Response("Method not allowed",{status:405});
+      try { return Response.json(await this.turnCredentials.get(),{headers:{"cache-control":"no-store"}}); }
+      catch { return Response.json({error:"TURN credentials temporarily unavailable."},{status:502,headers:{"cache-control":"no-store"}}); }
+    }
     if(url.pathname==="/input/connect")return this.input.connect(request);
     if (request.method === "POST" && url.pathname === "/notify") {
       const message = await request.text();

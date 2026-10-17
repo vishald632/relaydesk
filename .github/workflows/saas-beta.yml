@@ -1,9 +1,9 @@
 name: Subscription release checks
 on:
   push:
-    branches: [feature/saas-beta, feature/subscription-release, feature/ui-critical-fixes, feature/live-input, feature/product-website, feature/faster-startup, feature/verified-repair, feature/viewer-cleanup, feature/compact-controls, feature/file-transfer-fix, feature/input-transfer-navigation, feature/clipboard-input-stability, feature/live-input-recovery, feature/native-input-status, feature/mobile-viewer-gestures, feature/saas-account-email, fix/account-email-worker-runtime, feature/mfa-account-security, feature/dashboard-cleanup, feature/stability-release, feature/premium-dashboard]
+    branches: [feature/saas-beta, feature/subscription-release, feature/ui-critical-fixes, feature/live-input, feature/product-website, feature/faster-startup, feature/verified-repair, feature/viewer-cleanup, feature/compact-controls, feature/file-transfer-fix, feature/input-transfer-navigation, feature/clipboard-input-stability, feature/live-input-recovery, feature/native-input-status, feature/mobile-viewer-gestures, feature/saas-account-email, fix/account-email-worker-runtime, feature/mfa-account-security, feature/dashboard-cleanup, feature/stability-release, feature/premium-dashboard, feature/fast-connect]
   pull_request:
-    branches: [main, feature/native-viewer, feature/saas-beta, feature/subscription-release, feature/ui-critical-fixes, feature/live-input, feature/product-website, feature/faster-startup, feature/verified-repair, feature/viewer-cleanup, feature/compact-controls, feature/file-transfer-fix, feature/input-transfer-navigation, feature/clipboard-input-stability, feature/live-input-recovery, feature/native-input-status, feature/mobile-viewer-gestures, feature/saas-account-email, fix/account-email-worker-runtime, feature/mfa-account-security, feature/dashboard-cleanup, feature/stability-release, feature/premium-dashboard]
+    branches: [main, feature/native-viewer, feature/saas-beta, feature/subscription-release, feature/ui-critical-fixes, feature/live-input, feature/product-website, feature/faster-startup, feature/verified-repair, feature/viewer-cleanup, feature/compact-controls, feature/file-transfer-fix, feature/input-transfer-navigation, feature/clipboard-input-stability, feature/live-input-recovery, feature/native-input-status, feature/mobile-viewer-gestures, feature/saas-account-email, fix/account-email-worker-runtime, feature/mfa-account-security, feature/dashboard-cleanup, feature/stability-release, feature/premium-dashboard, feature/fast-connect]
   workflow_dispatch:
 permissions:
   contents: read
@@ -32,6 +32,7 @@ jobs:
           npm install --no-save --package-lock=false wrangler@4.150.0
           node scripts/test-account-email-runtime.mjs
           node scripts/test-mfa-runtime.mjs
+          node scripts/test-turn-runtime.mjs
       - name: Install browser test runtime
         run: |
           npm install --no-save --package-lock=false playwright@1.62.1
