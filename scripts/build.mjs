@@ -15,6 +15,8 @@ await cp(resolve(worker, "installer-package.js"), resolve(output, "installer-pac
 await cp(resolve(worker, "device-capabilities.js"), resolve(output, "device-capabilities.js"));
 await viteBuild({ configFile: false, logLevel: "error", resolve: { alias: { crypto: resolve(root,"scripts/webcrypto-random.js") } }, build: { target:"es2022", outDir:output, emptyOutDir:false, minify:false, lib:{entry:resolve(worker,"password-hash.js"),formats:["es"],fileName:()=>"password-hash.js"} } });
 await cp(resolve(worker, "bootstrap-page.js"), resolve(output,"bootstrap-page.js"));
+await cp(resolve(worker, "account-email.js"), resolve(output,"account-email.js"));
+await cp(resolve(worker, "account-pages.js"), resolve(output,"account-pages.js"));
 await cp(resolve(worker, "auth-pages.js"), resolve(output,"auth-pages.js"));
 await cp(resolve(worker, "index.js"), resolve(output, "index.js"));
 await cp(resolve(worker, "sfu-errors.js"), resolve(output, "sfu-errors.js"));

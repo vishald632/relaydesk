@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 await mkdir('test-results',{recursive:true});
 import {chromium,firefox,webkit} from 'playwright';
+import {checkAccountEmailPages} from './account-email-browser-check.mjs';
 function renderedContrast(selectors){
   const rgb=v=>[...v.matchAll(/[\d.]+/g)].slice(0,3).map(x=>Number(x[0])/255);
   const luminance=v=>{const c=rgb(v).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4);return .2126*c[0]+.7152*c[1]+.0722*c[2];};
@@ -27,6 +28,7 @@ await page.goto('http://127.0.0.1:4178/admin?view=billing');
 await page.getByLabel('Theme',{exact:true}).selectOption('dark');
 assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
 await page.getByRole('heading',{name:'Customer companies',exact:true}).waitFor();
+await page.getByRole('heading',{name:'Account emails',exact:true}).waitFor();
 await page.getByLabel('Company name',{exact:true}).fill('Browser beta company');
 await page.getByLabel('Administrator name',{exact:true}).fill('Browser admin');
 await page.getByLabel('Administrator email',{exact:true}).fill('browser-admin@example.test');
@@ -200,6 +202,7 @@ for(const [view,title] of Object.entries({devices:'Devices',sessions:'Live suppo
  assert.ok(await page.locator('#'+view+'View').isVisible(),view+' did not open');
  console.log('Admin navigation passed:',view);
 }
+await checkAccountEmailPages(browser,browserName);
 assert.deepEqual(errors,[],`Browser page errors: ${errors.join('; ')}`);
 console.log('Browser checks passed: billing navigation, actual API company creation, setup link, activation, mobile dialog and no horizontal page overflow.');
 await browser.close();

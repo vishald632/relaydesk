@@ -9,6 +9,10 @@ routes = [{ pattern = "support.printnexas.com", custom_domain = true }]
 [vars]
 AUTH_MODE = "password"
 REALTIME_WARM_IDLE_SECONDS = "60"
+PUBLIC_APP_URL = "https://support.printnexas.com"
+PUBLIC_SIGNUP_ENABLED = "false"
+PUBLIC_SIGNUP_PLAN_ID = "starter"
+# RESEND_API_KEY and RESEND_FROM are configured as Worker secrets; never commit credentials.
 
 [[d1_databases]]
 binding = "DB"
@@ -29,4 +33,4 @@ tag = "v1-device-signal-hub"
 new_sqlite_classes = ["DeviceSignalHub"]
 
 [triggers]
-crons = ["0 * * * *"]
+crons = ["0 * * * *", "*/5 * * * *"]
