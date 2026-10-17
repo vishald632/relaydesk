@@ -84,7 +84,7 @@ internal static class NativeDesktop
         var screen = ResolveScreen(monitorId);
         var x = screen.Bounds.Left + (int)Math.Round((screen.Bounds.Width - 1) * Math.Clamp(xRatio, 0, 1));
         var y = screen.Bounds.Top + (int)Math.Round((screen.Bounds.Height - 1) * Math.Clamp(yRatio, 0, 1));
-        if (!SetCursorPos(x, y)) throw new InvalidOperationException("Windows did not accept the pointer position.");
+        if (!SetCursorPos(x, y)) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
         if (action == "move") return;
         var (down, up) = button.ToLowerInvariant() switch
         {

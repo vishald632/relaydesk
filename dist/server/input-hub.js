@@ -43,7 +43,8 @@ export class LiveInputHub {
           const index=receipts.findIndex(p=>p.sequence===message.sequence&&p.agentSocketId===identity.id);
           if(index<0)return true;
           receipts.splice(index,1);recipient.pending=receipts;viewer.serializeAttachment(recipient);
-          this.send(viewer,{type:'input.result',sequence:message.sequence,ok:message.ok===true,executionMs:Math.max(0,Math.min(1000,Number(message.executionMs)||0)),serverNow:now});
+          const code=['INPUT_LOCAL_PAUSED','INPUT_DESKTOP_NOT_READY','INPUT_CONSENT_PENDING','INPUT_OS_BLOCKED','INPUT_ACTION_FAILED','INPUT_EXECUTION_FAILED','INPUT_EXECUTION_BUDGET'].includes(message.code)?message.code:undefined;
+          this.send(viewer,{type:'input.result',sequence:message.sequence,ok:message.ok===true,code,executionMs:Math.max(0,Math.min(1000,Number(message.executionMs)||0)),serverNow:now});
         }
         return true;
       }

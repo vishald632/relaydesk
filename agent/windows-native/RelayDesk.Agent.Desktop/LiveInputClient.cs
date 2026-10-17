@@ -7,7 +7,7 @@ using RelayDesk.Agent.Core;
 namespace RelayDesk.Agent.Desktop;
 
 // Separate socket/executor from durable commands and HTTP result uploads.
-internal sealed class LiveInputClient(Func<AgentConfig> config, Func<JsonElement, bool> execute, Action release, Action<string> log, Func<Func<string, bool>, NativeClipboardSync> clipboardFactory)
+internal sealed class LiveInputClient(Func<AgentConfig> config, Func<JsonElement, LiveInputOutcome> execute, Action release, Action<string> log, Func<Func<string, bool>, NativeClipboardSync> clipboardFactory)
 {
     public async Task RunAsync(CancellationToken token)
     {
@@ -65,13 +65,15 @@ internal sealed class LiveInputClient(Func<AgentConfig> config, Func<JsonElement
                         // the server's own timestamps; local execution is bounded as well.
                         if (message.GetProperty("deadline").GetInt64() - message.GetProperty("serverNow").GetInt64() is < 1 or > 1000) throw new InvalidDataException("Invalid input deadline.");
                         if(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()+serverOffset>message.GetProperty("deadline").GetInt64())throw new TimeoutException("Stale input delivery.");
-                        var started = Environment.TickCount64;var ok = true;
+                        var started = Environment.TickCount64;var outcome = new LiveInputOutcome(true);
                         foreach (var payload in events.EnumerateArray())
                         {
-                            if (Environment.TickCount64 - started > 500 || !execute(payload)) {ok = false;release();break;}
+                            if (Environment.TickCount64 - started > 500) outcome = new(false, "INPUT_EXECUTION_BUDGET");
+                            else outcome = execute(payload);
+                            if (!outcome.Applied) {release();break;}
                         }
                         sequence = nextSequence;
-                        if (!outgoing.Writer.TryWrite(JsonSerializer.Serialize(new { type = "input.result", channelId, sequence, ok, executionMs = Environment.TickCount64 - started }))) throw new IOException("Input acknowledgement queue full.");
+                        if (!outgoing.Writer.TryWrite(JsonSerializer.Serialize(new { type = "input.result", channelId, sequence, ok = outcome.Applied, code = outcome.Code, executionMs = Environment.TickCount64 - started }))) throw new IOException("Input acknowledgement queue full.");
                     }
                 }
                 finally

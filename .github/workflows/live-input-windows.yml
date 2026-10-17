@@ -3,7 +3,7 @@ on:
   push:
     branches: [feature/live-input]
   pull_request:
-    branches: [feature/ui-critical-fixes, feature/input-transfer-navigation]
+    branches: [feature/ui-critical-fixes, feature/input-transfer-navigation, feature/live-input-recovery]
   workflow_dispatch:
 permissions:
   contents: read
@@ -41,6 +41,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
       - uses: actions/upload-artifact@v4
         with:
-          name: RelayDesk-2.6.13-Controlled-Test-Installer
-          path: agent/windows-native/artifacts/RelayDesk-Native-2.6.13-win-x64.zip
+          name: RelayDesk-2.6.14-Controlled-Test-Installer
+          path: agent/windows-native/artifacts/RelayDesk-Native-2.6.14-win-x64.zip
           retention-days: 7

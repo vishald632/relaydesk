@@ -1,9 +1,9 @@
 name: Subscription release checks
 on:
   push:
-    branches: [feature/saas-beta, feature/subscription-release, feature/ui-critical-fixes, feature/live-input, feature/product-website, feature/faster-startup, feature/verified-repair, feature/viewer-cleanup, feature/compact-controls, feature/file-transfer-fix, feature/input-transfer-navigation, feature/clipboard-input-stability]
+    branches: [feature/saas-beta, feature/subscription-release, feature/ui-critical-fixes, feature/live-input, feature/product-website, feature/faster-startup, feature/verified-repair, feature/viewer-cleanup, feature/compact-controls, feature/file-transfer-fix, feature/input-transfer-navigation, feature/clipboard-input-stability, feature/live-input-recovery]
   pull_request:
-    branches: [main, feature/native-viewer, feature/saas-beta, feature/subscription-release, feature/ui-critical-fixes, feature/live-input, feature/product-website, feature/faster-startup, feature/verified-repair, feature/viewer-cleanup, feature/compact-controls, feature/file-transfer-fix, feature/input-transfer-navigation, feature/clipboard-input-stability]
+    branches: [main, feature/native-viewer, feature/saas-beta, feature/subscription-release, feature/ui-critical-fixes, feature/live-input, feature/product-website, feature/faster-startup, feature/verified-repair, feature/viewer-cleanup, feature/compact-controls, feature/file-transfer-fix, feature/input-transfer-navigation, feature/clipboard-input-stability, feature/live-input-recovery]
   workflow_dispatch:
 permissions:
   contents: read

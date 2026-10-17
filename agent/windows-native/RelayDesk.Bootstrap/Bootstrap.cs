@@ -17,8 +17,8 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("RelayDesk Setup Launcher")]
-[assembly: System.Reflection.AssemblyVersion("2.6.13.0")]
-[assembly: System.Reflection.AssemblyFileVersion("2.6.13.0")]
+[assembly: System.Reflection.AssemblyVersion("2.6.14.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.6.14.0")]
 
 internal static class Bootstrap
 {

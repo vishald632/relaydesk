@@ -1,5 +1,5 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="RelayDesk Remote Support" Manufacturer="RelayDesk" Version="2.6.13" UpgradeCode="52A791B7-71F6-4D4A-A326-542729A670C2" Scope="perMachine">
+  <Package Name="RelayDesk Remote Support" Manufacturer="RelayDesk" Version="2.6.14" UpgradeCode="52A791B7-71F6-4D4A-A326-542729A670C2" Scope="perMachine">
     <MajorUpgrade AllowDowngrades="yes" />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
     <StandardDirectory Id="ProgramFiles64Folder">

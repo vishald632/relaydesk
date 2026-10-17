@@ -5,10 +5,11 @@ function harness(){
  const timers=new Map(),requests=[],sockets=[],status={};let next=0;
  class Socket{constructor(){this.readyState=1;this.bufferedAmount=0;this.sent=[];sockets.push(this)}send(s){this.sent.push(JSON.parse(s))}close(){this.readyState=3}}
  const state={streaming:true,controlMode:'controller',selected:{id:'pc',agentVersion:'2.6.13'}};
- const h={state,timers,requests,sockets,response:{mode:'controller',isController:true}};
- const context=vm.createContext({state,WebSocket:Socket,URL,Event,Map,Set,Date,Math,Error,performance:{now:()=>1},location:{href:'https://example.test/admin'},document:{getElementById:()=>status},window:{dispatchEvent(){}},toast(){},
+ const h={state,timers,requests,sockets,clipboardStops:0,response:{mode:'controller',isController:true}};
+ const context=vm.createContext({state,WebSocket:Socket,URL,Event,Map,Set,Date,Math,Error,performance:{now:()=>h.clock??1},location:{href:'https://example.test/admin'},document:{getElementById:()=>status},window:{dispatchEvent(){}},toast(){},
  setTimeout:(fn,ms)=>{timers.set(++next,{fn,ms});return next},clearTimeout:id=>timers.delete(id),setInterval:()=>0,clearInterval(){},
  api:async(path,options)=>{requests.push({path,body:JSON.parse(options.body)});if(h.error)throw h.error;return h.response},
+ stopClipboardSync(){h.clipboardStops++},
  updateControlState(value){state.controlMode=value.mode;if(value.isController)context.pump.start('pc');else context.pump.stop()}
  });
  vm.runInContext(liveInputClientScript+';globalThis.pump=liveInput;',context);
@@ -48,3 +49,19 @@ for(const status of [401,403,428]){
  const h=harness();h.error={status};h.sockets[0].onclose();await h.recover();assert.equal(h.timers.size,0);assert.equal(h.state.inputRecoveryDeviceId,'');
 }
 console.log('Input recovery regressions passed: retry after failed reconnect, stable status, bounded attempts, execution recovery and authentication stop.');
+
+for(const code of ['INPUT_DESKTOP_NOT_READY','INPUT_CONSENT_PENDING']){
+ const h=harness();const stops=h.clipboardStops;
+ await h.context.pump.send({action:'key-state',key:'A',pressed:true});h.context.pump.flush();
+ h.sockets[0].onmessage({data:JSON.stringify({type:'input.result',sequence:1,ok:false,code})});
+ assert.equal(h.state.controlMode,'controller');assert.equal(h.sockets.length,1);assert.equal(h.clipboardStops,stops,'A temporary desktop state stopped clipboard sync');
+ const before=h.sockets[0].sent.length;await h.context.pump.send({action:'key',key:'ENTER'});h.context.pump.flush();assert.equal(h.sockets[0].sent.length,before,'Paused input was transmitted');
+ h.clock=1000;await h.context.pump.send({action:'key',key:'TAB'});h.context.pump.flush();
+ assert.equal(h.sockets[0].sent.length,before+1);assert.equal(h.sockets[0].sent.at(-1).events.length,1);assert.equal(h.sockets[0].sent.at(-1).events[0].key,'TAB','Old input was replayed after desktop resumed');
+ assert.equal(h.requests.length,0,'Temporary desktop state reacquired control');
+}
+for(const code of ['INPUT_LOCAL_PAUSED','INPUT_OS_BLOCKED','INPUT_ACTION_FAILED']){
+ const h=harness();h.sockets[0].onmessage({data:JSON.stringify({type:'input.result',sequence:1,ok:false,code})});
+ assert.equal(h.timers.size,0,'A local Windows restriction automatically retried');assert.equal(h.state.controlMode,'available');
+}
+console.log('Native outcome browser handling passed: transient pause, no replay, clipboard preserved, local restrictions stop recovery.');
