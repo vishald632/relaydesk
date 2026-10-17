@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict';
+import {pathToFileURL} from 'node:url';
+import currentWorker from '../dist/server/index.js';
+import {sqlite,env,request,owner} from './test-saas.mjs';
+const latencyMs=Number(process.env.RELAYDESK_DB_TEST_DELAY_MS||0);
+const baseline=process.env.RELAYDESK_BASELINE_WORKER_PATH ? (await import(pathToFileURL(process.env.RELAYDESK_BASELINE_WORKER_PATH))).default : null;
+const originalDB=env.DB,originalFetch=globalThis.fetch;
+let trips=0,statements=0,sessions=0;
+const tick=async(n=1)=>{trips++;statements+=n;if(latencyMs)await new Promise(resolve=>setTimeout(resolve,latencyMs))};
+env.DB={prepare(sql){const statement=originalDB.prepare(sql);return {_statement:statement,bind(...values){statement.bind(...values);return this},async first(){await tick();return statement.first()},async all(){await tick();return statement.all()},async run(){await tick();return statement.run()}}},async batch(items){await tick(items.length);return originalDB.batch(items.map(item=>item._statement))}};
+const deviceResponse=await request('/api/admin/agents',{cookie:owner,method:'POST',body:{name:'Database round-trip fixture'}});assert.equal(deviceResponse.status,201);
+const device=await deviceResponse.json(),root='/api/admin/devices/'+device.agentId;
+await request('/api/agent/heartbeat?agentId='+device.agentId,{method:'POST',headers:{authorization:'Bearer '+device.config.secret},body:{hostname:'DB-FIXTURE',platform:'Windows',agentVersion:'2.6.14',monitors:[{id:'display-0',width:1920,height:1080,primary:true}]}});
+sqlite.prepare('UPDATE realtime_streams SET agent_seen_at=? WHERE device_id=?').run(Date.now(),device.agentId);
+env.REALTIME_SFU_APP_ID='fixture-only';env.REALTIME_SFU_BEARER_TOKEN='fixture-only';
+globalThis.fetch=async(input,options)=>{
+ const url=new URL(typeof input==='string'?input:input.url);
+ if(url.hostname!=='rtc.live.cloudflare.com')return originalFetch(input,options);
+ if(url.pathname.endsWith('/sessions/new'))return Response.json({sessionId:'db-sfu-'+(++sessions)});
+ if(url.pathname.endsWith('/datachannels/establish'))return Response.json({dataChannel:{id:7},sessionDescription:{type:'offer',sdp:'transport-offer'}});
+ if(url.pathname.endsWith('/datachannels/close'))return Response.json({dataChannels:JSON.parse(options.body).dataChannels});
+ if(url.pathname.endsWith('/tracks/new'))return Response.json({tracks:[{mid:'1'}],sessionDescription:{type:'offer',sdp:'video-offer'}});
+ if(url.pathname.endsWith('/tracks/close'))return Response.json({tracks:JSON.parse(options.body).tracks});
+ if(url.pathname.endsWith('/renegotiate'))return Response.json({ok:true});
+ throw Error('Unexpected fixture SFU operation');
+};
+const results=[];
+try{
+ for(const [name,worker] of [...(baseline?[['baseline',baseline]]:[]),['optimized',currentWorker]]){
+  const invoke=async(action,body,expected=200)=>{
+   const response=await worker.fetch(new Request('https://support.example.test'+root+'/'+action,{method:body===undefined?'GET':'POST',headers:{cookie:owner,...(body===undefined?{}:{'content-type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})}),env);
+   assert.equal(response.status,expected,await response.clone().text());return response;
+  };
+  const viewerId='db-viewer-'+name;
+  await invoke('realtime/start',{viewerId,monitorId:'display-0',fps:30,maxWidth:1920},202);
+  sqlite.prepare("UPDATE realtime_streams SET publisher_session_id='fixture-publisher',publisher_connected_at=?,quality_profile='ultra' WHERE device_id=?").run(Date.now(),device.agentId);
+  const prepared=await (await invoke('realtime/subscribe',{viewerId,prepareOnly:true,transport:true})).json();
+  await invoke('realtime/answer',{viewerId,subscriberSessionId:prepared.preparedSessionId,transportOnly:true,sessionDescription:{type:'answer',sdp:'transport-answer'}});
+  const measure=async(key,action,body)=>{
+   // Compare requests where the same 5s activity throttle does not need a write.
+   sqlite.prepare('UPDATE security_sessions SET last_seen_at=? WHERE revoked_at IS NULL').run(Date.now());
+   trips=0;statements=0;const start=performance.now();const response=await invoke(action,body);
+   const sample={version:name,route:key,roundTrips:trips,statements,elapsedMs:Math.round(performance.now()-start)};results.push(sample);
+   if(name==='optimized'){
+    const header=response.headers.get('server-timing');assert.match(header,/db_roundtrips;desc="\d+"/);assert.match(header,/db_slowest;dur=/);
+    assert.equal(Number(header.match(/db_roundtrips;desc="(\d+)"/)[1]),trips,'Reported helper round trips must match actual binding calls in this fixture');
+   }
+   return response;
+  };
+  const state=await (await measure('startup state','realtime/state?startup=1')).json();
+  assert.equal(state.publisherReady,true);assert.equal(state.control.mode,'controller');
+  const subscription=await (await measure('subscribe','realtime/subscribe',{viewerId,preparedSessionId:prepared.preparedSessionId})).json();
+  await measure('answer','realtime/answer',{viewerId,subscriberSessionId:subscription.subscriberSessionId,sessionDescription:{type:'answer',sdp:'media-answer'}});
+  const keepalive=await (await measure('keepalive','realtime/keepalive',{viewerId,generation:state.generation,summaryOnly:true})).json();
+  assert.equal(keepalive.publisherSessionId,'fixture-publisher');assert.equal(keepalive.control.mode,'controller');
+  await invoke('realtime/close',{viewerId,subscriberSessionId:subscription.subscriberSessionId});
+ }
+ const optimized=results.filter(row=>row.version==='optimized');
+ const budgets={'startup state':3,subscribe:8,answer:3,keepalive:6};
+ for(const row of optimized)assert.ok(row.roundTrips<=budgets[row.route],row.route+' exceeded its round-trip budget: '+row.roundTrips);
+ if(baseline)for(const row of optimized){const before=results.find(r=>r.version==='baseline'&&r.route===row.route);assert.ok(row.roundTrips<before.roundTrips,'Every measured route must reduce actual binding round trips')}
+ // Expired control is ignored by a read-only state request, without taking or deleting another lease.
+ sqlite.prepare('UPDATE device_control_leases SET expires_at=? WHERE device_id=?').run(Date.now()-1,device.agentId);
+ const state=await request(root+'/realtime/state?startup=1',{cookie:owner});assert.equal(state.status,200);assert.equal((await state.json()).control.mode,'available');
+ assert.ok(sqlite.prepare('SELECT * FROM device_control_leases WHERE device_id=?').get(device.agentId),'Read-only state must not mutate expired control');
+ const sessionBefore=sqlite.prepare('SELECT * FROM realtime_viewer_leases WHERE id=?').get('db-viewer-optimized');
+ sqlite.prepare('UPDATE realtime_streams SET desired_active=0 WHERE device_id=?').run(device.agentId);
+ const denied=await request(root+'/realtime/keepalive',{cookie:owner,method:'POST',body:{viewerId:'db-viewer-optimized',generation:sessionBefore.generation,summaryOnly:true}});assert.equal(denied.status,409);
+ assert.equal(sqlite.prepare('SELECT expires_at FROM realtime_viewer_leases WHERE id=?').get(sessionBefore.id).expires_at,sessionBefore.expires_at,'Rejected keepalive cannot extend a viewer lease inside its batch');
+ // A cached permission result must never survive into the next HTTP request.
+ const technician=sqlite.prepare("SELECT * FROM technicians WHERE email='owner@example.test'").get();
+ sqlite.prepare("INSERT INTO technicians(id,user_id,email,name,role,status,created_at,workspace_id) VALUES('db-fixture-backup-admin','db-fixture-backup-user','db-backup@example.test','Fixture backup','administrator','active',?,?)").run(Date.now(),technician.workspace_id);
+ sqlite.prepare("UPDATE technicians SET role='technician' WHERE id=?").run(technician.id);
+ sqlite.prepare('INSERT INTO device_permissions(technician_id,device_id,can_view,can_control) VALUES(?,?,1,0)').run(technician.id,device.agentId);
+ assert.equal((await request(root+'/realtime/state?startup=1',{cookie:owner})).status,200);
+ sqlite.prepare('UPDATE device_permissions SET can_view=0 WHERE technician_id=? AND device_id=?').run(technician.id,device.agentId);
+ assert.equal((await request(root+'/realtime/state?startup=1',{cookie:owner})).status,403,'Revoked permission must be read again on the very next request');
+ sqlite.prepare('UPDATE technicians SET role=? WHERE id=?').run(technician.role,technician.id);
+ sqlite.prepare('DELETE FROM device_permissions WHERE technician_id=? AND device_id=?').run(technician.id,device.agentId);
+ sqlite.prepare("UPDATE technicians SET status='disabled' WHERE id=?").run(technician.id);
+ assert.equal((await request(root+'/realtime/state?startup=1',{cookie:owner})).status,401,'Joined authentication must reject a disabled technician immediately');
+ sqlite.prepare('UPDATE technicians SET status=? WHERE id=?').run(technician.status,technician.id);
+ sqlite.prepare("DELETE FROM technicians WHERE id='db-fixture-backup-admin'").run();
+ console.log(JSON.stringify({artificialDatabaseDelayMs:latencyMs,requests:results},null,2));
+ console.log('Database connection regression passed: binding-call budgets, joined authority reads, expiry handling, guarded lease batch and server timing. Simulated latency is not a production measurement.');
+}finally{env.DB=originalDB;globalThis.fetch=originalFetch}

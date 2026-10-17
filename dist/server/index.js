@@ -216,19 +216,31 @@ function sfuFailure(pathname, status, code) {
 }
 
 function addTiming(env, name, ms) { if (env._timings) env._timings[name] = (env._timings[name] || 0) + ms; }
+function recordDatabaseTiming(env,kind,started,statements=1){
+  const elapsed=performance.now()-started;addTiming(env,kind,elapsed);
+  if(env._dbProfile){env._dbProfile.roundTrips++;env._dbProfile.statements+=statements;env._dbProfile.maxMs=Math.max(env._dbProfile.maxMs,elapsed)}
+}
+function timingHeader(env){
+  const metrics=Object.entries(env._timings).map(([name,ms])=>`${name};dur=${ms.toFixed(1)}`);
+  const p=env._dbProfile;
+  if(p)metrics.push(`db_roundtrips;desc="${p.roundTrips}"`,`db_statements;desc="${p.statements}"`,`db_slowest;dur=${p.maxMs.toFixed(1)}`);
+  return metrics.join(", ");
+}
 async function dbFirst(env, sql, ...values) {
   const started = performance.now();
-  try { return await database(env).prepare(sql).bind(...values).first(); } finally { addTiming(env, "db_read", performance.now() - started); }
+  try { return await database(env).prepare(sql).bind(...values).first(); } finally { recordDatabaseTiming(env,"db_read",started); }
 }
-
 async function dbAll(env, sql, ...values) {
-  const result = await database(env).prepare(sql).bind(...values).all();
-  return result.results || [];
+  const started=performance.now();
+  try{return (await database(env).prepare(sql).bind(...values).all()).results||[]}finally{recordDatabaseTiming(env,"db_read",started)}
 }
-
 async function dbRun(env, sql, ...values) {
   const started = performance.now();
-  try { return await database(env).prepare(sql).bind(...values).run(); } finally { addTiming(env, "db_write", performance.now() - started); }
+  try { return await database(env).prepare(sql).bind(...values).run(); } finally { recordDatabaseTiming(env,"db_write",started); }
+}
+async function dbWriteBatch(env,operations){
+  const started=performance.now();
+  try{return await database(env).batch(operations.map(op=>database(env).prepare(op.sql).bind(...op.values)))}finally{recordDatabaseTiming(env,"db_write",started,operations.length)}
 }
 
 async function notifySignalHub(env, deviceId, message) {
@@ -389,6 +401,7 @@ function mfa(env,ctx){return mfaService(env,{HttpError,json,parseBody,cleanText,
 function accountMail(env){return accountEmailService(env,{HttpError,json,parseBody,cleanText,randomToken,hashToken,requestIp,validPassword,hashPassword,passwordAttempt,encrypt:value=>encryptSecuritySecret(env,value),decrypt:value=>decryptSecuritySecret(env,value)});}
 function saas(env, request = null, user = null) {
   return saasService(env, { HttpError, json, parseBody, cleanText, randomToken, hashToken,
+    readFirst:(sql,...values)=>dbFirst(env,sql,...values),readAll:(sql,...values)=>dbAll(env,sql,...values),
     reconcile: workspaceId => reconcileWorkspaceAccess(env,workspaceId),
     audit: (action, detail) => request && user ? securityEvent(env, user, request, action, detail) : Promise.resolve() });
 }
@@ -1602,6 +1615,13 @@ async function savePermissions(request,env,user) {
 }
 
 async function ownedDevice(env, user, deviceId, includeRevoked = false, capability = "view") {
+  const reads=env._ownedDeviceReads;
+  if(!reads)return readOwnedDevice(env,user,deviceId,includeRevoked,capability);
+  const key=JSON.stringify([user.id,user.technicianId,user.workspaceId,user.role,user.securitySessionId,user.nativeDeviceId,user.nativeViewOnly,user.nativeAccessRole,deviceId,includeRevoked,capability]);
+  if(!reads.has(key))reads.set(key,readOwnedDevice(env,user,deviceId,includeRevoked,capability));
+  return reads.get(key);
+}
+async function readOwnedDevice(env, user, deviceId, includeRevoked = false, capability = "view") {
   if (user.nativeDeviceId && user.nativeDeviceId !== deviceId) throw new HttpError(403, "This native viewer session is bound to another device.");
   const workspaceId = user.workspaceId || (await dbFirst(env, "SELECT workspace_id FROM technicians WHERE id = ?", user.technicianId))?.workspace_id;
   if (!workspaceId) throw new HttpError(403, "This account has no company workspace.");
@@ -1938,8 +1958,15 @@ async function stopRealtime(request, env, user, deviceId, ctx) {
 
 async function adminRealtimeState(env, user, deviceId, startupOnly = false) {
   const device = await ownedDevice(env, user, deviceId);
+  if (startupOnly) {
+    const snapshot=await dbFirst(env, `SELECT r.*,
+      CASE WHEN c.device_id IS NOT NULL THEN json_object('session_id',c.session_id,'technician_id',c.technician_id,'technician_name',c.technician_name,'acquired_at',c.acquired_at,'expires_at',c.expires_at) END AS control_json
+      FROM realtime_streams r LEFT JOIN device_control_leases c ON c.device_id=r.device_id AND c.expires_at>?
+      WHERE r.device_id=?`,Date.now(),deviceId);
+    const row=snapshot||await ensureRealtimeRow(env,deviceId);
+    return json({desiredActive: realtimeActive(row), localPaused: Boolean(row.local_paused), generation: Number(row.generation), publisherReady: Boolean(realtimeActive(row) && row.publisher_session_id && row.publisher_connected_at && row.quality_profile !== "standby"), publisherSessionId: row.publisher_session_id || null, lastError: row.last_error || null, control: controlLeaseJson(safeParse(snapshot?.control_json,null), user)});
+  }
   const row = await ensureRealtimeRow(env, deviceId);
-  if (startupOnly) return json({desiredActive: realtimeActive(row), localPaused: Boolean(row.local_paused), generation: Number(row.generation), publisherReady: Boolean(realtimeActive(row) && row.publisher_session_id && row.publisher_connected_at && row.quality_profile !== "standby"), publisherSessionId: row.publisher_session_id || null, lastError: row.last_error || null, control: controlLeaseJson(await currentControlLease(env, deviceId), user)});
   const diagnostics = safeParse(device.diagnostics_json, {});
   const controllerMajorVersion = Number(String(device.agent_version || "").split(".")[0]);
   const latestAgentVersion = latestVersionForDevice(device, env);
@@ -1982,9 +2009,23 @@ async function adminRealtimeState(env, user, deviceId, startupOnly = false) {
   });
 }
 
-async function prepareViewerTransport(env, user, deviceId, viewer, row, ctx) {
-  const viewers = await dbFirst(env, "SELECT COUNT(*) AS count FROM realtime_tracks WHERE device_id = ? AND role = 'viewer' AND close_pending = 0", deviceId);
-  if (Number(viewers.count) >= 4) throw new HttpError(409, "Close another viewer before opening more connections.");
+async function viewerConnectionSnapshot(env,user,deviceId,viewerId,subscriberId="") {
+  const row=await dbFirst(env, `SELECT v.*,
+    CASE WHEN r.device_id IS NOT NULL THEN json_object('generation',r.generation,'desired_active',r.desired_active,'local_paused',r.local_paused,'lease_until',r.lease_until,'publisher_session_id',r.publisher_session_id,'publisher_connected_at',r.publisher_connected_at,'quality_profile',r.quality_profile) END AS stream_json,
+    CASE WHEN t.session_id IS NOT NULL THEN json_object('session_id',t.session_id,'device_id',t.device_id,'owner_user_id',t.owner_user_id,'generation',t.generation,'role',t.role,'mid',t.mid,'close_pending',t.close_pending,'transport_channel_id',t.transport_channel_id,'transport_state',t.transport_state) END AS track_json,
+    (SELECT COUNT(*) FROM realtime_tracks n WHERE n.device_id=v.device_id AND n.role='viewer' AND n.close_pending=0) AS viewer_count
+    FROM realtime_viewer_leases v LEFT JOIN realtime_streams r ON r.device_id=v.device_id
+    LEFT JOIN realtime_tracks t ON t.session_id=?
+    WHERE v.id=? AND v.device_id=? AND v.owner_user_id=? AND v.security_session_id=? AND v.expires_at>?`,subscriberId,cleanText(viewerId,100),deviceId,user.id,user.securitySessionId,Date.now());
+  if(!row)throw new HttpError(409,"This viewer expired or was disconnected. Reopen the remote screen.");
+  const {stream_json,track_json,viewer_count,...viewer}=row;
+  const stream=safeParse(stream_json,null);
+  if(!stream)throw new HttpError(409,"This screen stream was replaced. Reopen the remote screen.");
+  return {viewer,stream,track:safeParse(track_json,null),viewerCount:Number(viewer_count)};
+}
+
+async function prepareViewerTransport(env, user, deviceId, viewer, row, ctx, viewerCount) {
+  if (viewerCount >= 4) throw new HttpError(409, "Close another viewer before opening more connections.");
   const session = await sfuRequest(env, "/sessions/new");
   if (!session.sessionId) throw new HttpError(502, "Cloudflare did not create a receiving session.");
   const reserved = await dbRun(env, "INSERT INTO realtime_tracks (session_id, device_id, owner_user_id, generation, role, mid, transport_state, updated_at) SELECT ?, ?, ?, ?, 'viewer', '', 1, ? WHERE (SELECT COUNT(*) FROM realtime_tracks WHERE device_id = ? AND role = 'viewer' AND close_pending = 0) < 4", session.sessionId, deviceId, user.id, row.generation, Date.now(), deviceId);
@@ -2015,11 +2056,12 @@ async function subscribeRealtime(request, env, user, deviceId, ctx) {
   await saas(env).requireAccess(user.workspaceId);
   await ownedDevice(env, user, deviceId);
   const body = await parseBody(request);
-  const viewer = await requireRealtimeViewer(env, user, deviceId, body.viewerId);
-  const row = await ensureRealtimeRow(env, deviceId);
+  const prepared=cleanText(body.preparedSessionId,200);
+  const snapshot=await viewerConnectionSnapshot(env,user,deviceId,body.viewerId,prepared);
+  const {viewer,stream:row}=snapshot;
   if (body.prepareOnly === true) {
     if (!realtimeActive(row)) throw new HttpError(409, "Start the viewer before preparing its connection.");
-    if (body.transport === true) return prepareViewerTransport(env, user, deviceId, viewer, row, ctx);
+    if (body.transport === true) return prepareViewerTransport(env, user, deviceId, viewer, row, ctx, snapshot.viewerCount);
     const session = await sfuRequest(env, "/sessions/new");
     if (!session.sessionId) throw new HttpError(502, "Cloudflare did not create a receiving session.");
     const assigned = await dbRun(env, "UPDATE realtime_viewer_leases SET subscriber_session_id = ?, updated_at = ? WHERE id = ? AND expires_at > ?", session.sessionId, Date.now(), viewer.id, Date.now());
@@ -2027,12 +2069,10 @@ async function subscribeRealtime(request, env, user, deviceId, ctx) {
     return json({ preparedSessionId: session.sessionId, preparedAt: Date.now() });
   }
   if (!realtimeActive(row) || !row.publisher_session_id || !row.publisher_connected_at || row.quality_profile === "standby") throw new HttpError(409, "The realtime agent is still preparing the screen stream.");
-  const prepared = cleanText(body.preparedSessionId, 200);
   if (prepared && prepared !== viewer.subscriber_session_id) throw new HttpError(403, "This receiving session belongs to another viewer.");
-  const transport = prepared ? await dbFirst(env, "SELECT * FROM realtime_tracks WHERE session_id = ?", prepared) : null;
-  if (transport && (transport.mid || transport.transport_channel_id == null || transport.transport_state !== 2 || transport.close_pending || transport.owner_user_id !== user.id || transport.device_id !== deviceId || transport.generation !== row.generation)) throw new HttpError(409, "This receiving session was already subscribed or replaced. Reconnect the viewer.");
-  const viewers = await dbFirst(env, "SELECT COUNT(*) AS count FROM realtime_tracks WHERE device_id = ? AND role = 'viewer' AND close_pending = 0", deviceId);
-  if (!transport && Number(viewers.count) >= 4) throw new HttpError(409, "Close another viewer before opening more connections.");
+  const transport = snapshot.track;
+  if (transport && (transport.role !== "viewer" || transport.mid || transport.transport_channel_id == null || transport.transport_state !== 2 || transport.close_pending || transport.owner_user_id !== user.id || transport.device_id !== deviceId || transport.generation !== row.generation)) throw new HttpError(409, "This receiving session was already subscribed or replaced. Reconnect the viewer.");
+  if (!transport && snapshot.viewerCount >= 4) throw new HttpError(409, "Close another viewer before opening more connections.");
   if (transport) {
     const claim = await dbRun(env, "UPDATE realtime_tracks SET transport_state = 3, updated_at = ? WHERE session_id = ? AND transport_state = 2 AND close_pending = 0", Date.now(), prepared);
     if (!claim.meta?.changes) throw new HttpError(409, "This connection is already negotiating. Reconnect the viewer.");
@@ -2073,14 +2113,12 @@ async function subscribeRealtime(request, env, user, deviceId, ctx) {
 async function answerRealtime(request, env, user, deviceId) {
   await ownedDevice(env, user, deviceId);
   const body = await parseBody(request);
-  const viewer = await requireRealtimeViewer(env, user, deviceId, body.viewerId);
   const subscriberSessionId = cleanText(body.subscriberSessionId, 200);
   const description = body.sessionDescription;
   if (!subscriberSessionId || description?.type !== "answer" || typeof description?.sdp !== "string" || !description.sdp) throw new HttpError(400, "A valid realtime answer is required.");
   if (description.sdp.length > 60_000) throw new HttpError(413, "The video negotiation answer exceeds the size limit. Save viewer diagnostics.");
-  const track = await dbFirst(env, "SELECT * FROM realtime_tracks WHERE session_id = ? AND device_id = ? AND owner_user_id = ? AND role = 'viewer' AND close_pending = 0", subscriberSessionId, deviceId, user.id);
-  const stream = await ensureRealtimeRow(env, deviceId);
-  if (!track || viewer.subscriber_session_id !== subscriberSessionId) throw new HttpError(403, "This subscriber session is not authorized for this viewer.");
+  const {viewer,stream,track}=await viewerConnectionSnapshot(env,user,deviceId,body.viewerId,subscriberSessionId);
+  if (!track || track.device_id!==deviceId || track.owner_user_id!==user.id || track.role!=="viewer" || track.close_pending || viewer.subscriber_session_id !== subscriberSessionId) throw new HttpError(403, "This subscriber session is not authorized for this viewer.");
   if (!realtimeActive(stream) || track.generation !== stream.generation) throw new HttpError(409, "This stream was replaced. Reconnect the viewer.");
   if (body.transportOnly === true) {
     if (track.mid || track.transport_channel_id == null || track.transport_state !== 1) throw new HttpError(409, "This browser transport is already negotiating.");
@@ -2104,10 +2142,14 @@ async function keepRealtimeAlive(request, env, user, deviceId) {
   await ownedDevice(env, user, deviceId);
   const body = await parseBody(request);
   await requireRealtimeViewer(env, user, deviceId, body.viewerId);
-  const result = await dbRun(env, "UPDATE realtime_streams SET lease_until = ? WHERE device_id = ? AND generation = ? AND desired_active = 1 AND local_paused = 0 AND lease_until > ?", Date.now() + REALTIME_LEASE_MS, deviceId, Number(body.generation), Date.now());
+  const now=Date.now(),generation=Number(body.generation),viewerId=cleanText(body.viewerId,100);
+  const alive="EXISTS(SELECT 1 FROM realtime_streams r WHERE r.device_id=? AND r.generation=? AND r.desired_active=1 AND r.local_paused=0 AND r.lease_until>?)";
+  const [result]=await dbWriteBatch(env,[
+    {sql:"UPDATE realtime_streams SET lease_until = ? WHERE device_id = ? AND generation = ? AND desired_active = 1 AND local_paused = 0 AND lease_until > ?",values:[now+REALTIME_LEASE_MS,deviceId,generation,now]},
+    {sql:"UPDATE realtime_viewer_leases SET expires_at = ?, updated_at = ? WHERE id = ? AND "+alive,values:[now+REALTIME_LEASE_MS,now,viewerId,deviceId,generation,now]},
+    {sql:"UPDATE device_control_leases SET last_seen_at = ?, expires_at = ? WHERE device_id = ? AND session_id = ? AND expires_at > ? AND "+alive,values:[now,now+CONTROL_LEASE_MS,deviceId,user.securitySessionId,now,deviceId,generation,now]},
+  ]);
   if (!result.meta?.changes) throw new HttpError(409, "Screen sharing stopped or was paused on the customer computer. Start a new view after they resume support.");
-  await dbRun(env, "UPDATE realtime_viewer_leases SET expires_at = ?, updated_at = ? WHERE id = ?", Date.now() + REALTIME_LEASE_MS, Date.now(), cleanText(body.viewerId, 100));
-  await dbRun(env, "UPDATE device_control_leases SET last_seen_at = ?, expires_at = ? WHERE device_id = ? AND session_id = ? AND expires_at > ?", Date.now(), Date.now() + CONTROL_LEASE_MS, deviceId, user.securitySessionId, Date.now());
   if (body.fps != null || body.maxWidth != null) {
     await ownedDevice(env, user, deviceId, false, "control");
     await requireControlLease(env, user, deviceId);
@@ -2116,7 +2158,7 @@ async function keepRealtimeAlive(request, env, user, deviceId) {
     if (fps == null || width == null) throw new HttpError(400, "Choose a supported video FPS and resolution limit.");
     await dbRun(env, "UPDATE realtime_streams SET target_fps = ?, max_width = ?, updated_at = ? WHERE device_id = ? AND generation = ? AND desired_active = 1", fps, width, Date.now(), deviceId, Number(body.generation));
   }
-  return adminRealtimeState(env, user, deviceId);
+  return adminRealtimeState(env, user, deviceId, body.summaryOnly === true);
 }
 
 async function closeRealtimeViewer(request, env, user, deviceId, ctx) {
@@ -3496,11 +3538,21 @@ function passwordPrincipal(tech) {
 }
 async function localPasswordSession(request, env) {
   const token = cookieValue(request, 'rd_session'); if (!token) return null;
-  const session = await dbFirst(env, "SELECT * FROM security_sessions WHERE token_hash = ? AND auth_method = 'password' AND revoked_at IS NULL AND expires_at > ?", await hashToken(token), Date.now());
-  if (!session) return null;
-  const tech = await dbFirst(env, "SELECT * FROM technicians WHERE user_id = ? AND status = 'active'", session.user_id);
-  if (!tech?.password_hash || Number(tech.password_updated_at) > Number(session.created_at)) return null;
-  const settings = await securitySettings(env, tech.workspace_id);
+  // One fresh indexed lookup retains revocation, account and network policy checks.
+  const row = await dbFirst(env, `SELECT t.*,
+    s.id AS auth_session_id, s.created_at AS auth_created_at,
+    s.last_seen_at AS auth_last_seen_at, s.expires_at AS auth_expires_at,
+    s.reauth_until AS auth_reauth_until,
+    COALESCE(p.session_timeout_minutes,30) AS auth_timeout,
+    COALESCE(p.sensitive_reauth_minutes,5) AS auth_reauth_minutes,
+    COALESCE(p.ip_allowlist,'') AS auth_ip_allowlist
+    FROM security_sessions s JOIN technicians t ON t.user_id=s.user_id AND t.status='active'
+    LEFT JOIN security_settings p ON p.id=t.workspace_id
+    WHERE s.token_hash=? AND s.auth_method='password' AND s.revoked_at IS NULL AND s.expires_at>?`, await hashToken(token), Date.now());
+  if (!row?.password_hash || Number(row.password_updated_at) > Number(row.auth_created_at)) return null;
+  const {auth_session_id,auth_created_at,auth_last_seen_at,auth_expires_at,auth_reauth_until,auth_timeout,auth_reauth_minutes,auth_ip_allowlist,...tech}=row;
+  const session={id:auth_session_id,user_id:tech.user_id,created_at:auth_created_at,last_seen_at:auth_last_seen_at,expires_at:auth_expires_at,reauth_until:auth_reauth_until};
+  const settings={session_timeout_minutes:auth_timeout,sensitive_reauth_minutes:auth_reauth_minutes,ip_allowlist:auth_ip_allowlist};
   if (!ipAllowed(requestIp(request), settings.ip_allowlist)) throw new HttpError(403, 'This network is not allowed by your administrator.');
   return { ...passwordPrincipal(tech), securitySessionId: session.id, reauthUntil: Number(session.reauth_until || 0), localPassword: true, session, securitySettings: settings };
 }
@@ -3862,14 +3914,14 @@ export default {
     ctx.waitUntil((async()=>{try{await accountMail(env).drain();}catch{console.warn('Account email retry failed');}if(event.cron==='*/5 * * * *')return;try{await accountMail(env).cleanup();await mfa(env).cleanup();}catch{console.warn('Account email cleanup failed');}await cleanupExpiredRecordings(env);await cleanupExpiredTransfers(env);await dbRun(env,"DELETE FROM password_tokens WHERE expires_at < ?",Date.now()-86400000);await dbRun(env,"DELETE FROM security_events WHERE event_type='password.attempt' AND created_at < ?",Date.now()-86400000);const expired=await dbAll(env,"SELECT workspace_id FROM workspace_subscriptions WHERE expires_at<=? OR status NOT IN ('active','trialing')",Date.now());for(const row of expired)await reconcileWorkspaceAccess(env,row.workspace_id);})());
   },
   async fetch(request, env, ctx) {
-    const timed = /\/(realtime\/(start|state|subscribe|answer|ice)|viewer-bootstrap)$/.test(new URL(request.url).pathname);
-    const localEnv = Object.assign(Object.create(env || null), { _timings: timed ? {} : null, _startupLicenseReads: timed ? new Map() : null });
+    const timed = /\/(realtime\/(start|state|subscribe|answer|ice|keepalive)|viewer-bootstrap)$/.test(new URL(request.url).pathname);
+    const localEnv = Object.assign(Object.create(env || null), { _timings: timed ? {} : null, _startupLicenseReads: timed ? new Map() : null, _ownedDeviceReads: timed ? new Map() : null, _dbProfile:timed?{roundTrips:0,statements:0,maxMs:0}:null });
     const started = performance.now();
     try {
       const response = await router(request, localEnv, ctx);
       if (timed) {
         addTiming(localEnv, "worker_total", performance.now() - started);
-        response.headers.set("server-timing", Object.entries(localEnv._timings).map(([name, ms]) => `${name};dur=${ms.toFixed(1)}`).join(", "));
+        response.headers.set("server-timing", timingHeader(localEnv));
       }
       return response;
     } catch (error) {
@@ -3880,7 +3932,7 @@ export default {
       const response = json({ error: limit ? limit[1] : status === 500 ? "RelayDesk could not complete this request." : error.message, ...(error.sfu ? { sfu: error.sfu } : {}) }, { status });
       if (timed) {
         addTiming(localEnv, "worker_total", performance.now() - started);
-        response.headers.set("server-timing", Object.entries(localEnv._timings).map(([name, ms]) => `${name};dur=${ms.toFixed(1)}`).join(", "));
+        response.headers.set("server-timing", timingHeader(localEnv));
       }
       return response;
     }

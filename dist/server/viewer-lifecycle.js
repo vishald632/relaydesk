@@ -77,7 +77,7 @@ export const viewerLifecycleScript = String.raw`
     if(!realtimeCurrent(ctx)||ctx.renewing)return;
     ctx.renewing=true;
     try{
-      var status=await realtimePost(ctx,"keepalive",{generation:ctx.generation});
+      var status=await realtimePost(ctx,"keepalive",{generation:ctx.generation,summaryOnly:true});
       checkRealtime(ctx);ctx.leaseFailures=0;updateControlState(status.control);
       if(status.control&&status.control.mode==="available"&&ctx.hadControl){
         // Reacquire only if nobody else owns control; never force-take it.
@@ -118,7 +118,7 @@ export const viewerLifecycleScript = String.raw`
     if(next===level||Date.now()-(ctx.lastQualityChangeAt||0)<30000)return;
     ctx.adapting=true;
     try{
-      await realtimePost(ctx,"keepalive",Object.assign({generation:ctx.generation},adaptiveSettings(ctx,next)));
+      await realtimePost(ctx,"keepalive",Object.assign({generation:ctx.generation,summaryOnly:true},adaptiveSettings(ctx,next)));
       if(realtimeCurrent(ctx)){ctx.adaptationLevel=next;ctx.lastQualityChangeAt=Date.now();ctx.badQualitySamples=0;ctx.goodQualitySamples=0;reportViewerConnection(ctx,"quality_adapted",{adaptationLevel:next,latencyMs:latency,lossPercent:loss*100})}
     }catch(error){}finally{ctx.adapting=false}
   }
