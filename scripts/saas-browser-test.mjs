@@ -232,6 +232,12 @@ for(const width of [320,390,768,1440])for(const theme of ['light','dark']){
  }
  const contrast=await page.evaluate(renderedContrast,'.fleet-metric>span:not(.metric-icon),.fleet-metric strong,.fleet-metric small,.nav-button>span,.network-strip>div>span:first-child,#refreshButton,.fleet-display-actions .button');
  for(const sample of contrast)assert.ok(sample.contrast>=4.5,`Dashboard ${theme} ${width}: ${JSON.stringify(sample)}`);
+ const overlappingLabels=await page.evaluate(()=>[...document.querySelectorAll('.fleet-metric')].flatMap(card=>{
+  const label=card.querySelector('span:not(.metric-icon)'),icon=card.querySelector('.metric-icon');
+  const range=document.createRange();range.selectNodeContents(label);const bounds=icon.getBoundingClientRect();
+  return [...range.getClientRects()].some(text=>text.left<bounds.right&&text.right>bounds.left&&text.top<bounds.bottom&&text.bottom>bounds.top)?[label.textContent]:[];
+ }));
+ assert.deepEqual(overlappingLabels,[],`Summary labels overlap icons at ${width} ${theme}`);
  assert.equal(await page.getByRole('button',{name:'Close navigation',exact:true}).isVisible(),false,'Closed/desktop navigation must not show a close button');
  if(width<851){
   await page.getByRole('button',{name:'Toggle navigation',exact:true}).click();
