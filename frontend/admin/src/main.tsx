@@ -11,3 +11,5 @@ createRoot(document.getElementById("root")!).render(<App popup={popup}/>);
 import "./viewer-workspace.css";
 
 import "./generated/theme.css";
+
+import "./premium-dashboard.css";
