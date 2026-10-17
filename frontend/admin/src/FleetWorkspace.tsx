@@ -29,7 +29,7 @@ export function FleetWorkspace({ snapshot, controller, access }: { snapshot: Das
   const metrics = [
     { label: "Devices", value: snapshot.devices.length + snapshot.disabledDevices.length, id: "metricDevices", detail: "Enrolled computers", icon: "devices" },
     { label: "Online", value: online, id: "metricOnline", detail: "Reporting recently", icon: "diagnostics" },
-    { label: "Support sessions", value: snapshot.overview?.openSessions ?? 0, id: "metricSessions", detail: "Attended sessions", icon: "sessions" },
+    { label: "Needs attention", value: snapshot.devices.filter(needsAttention).length, id: "metricAttention", detail: "Updates or reported issues", icon: "diagnostics" },
     { label: "Actions today", value: snapshot.overview?.actionsToday ?? 0, id: "metricActions", detail: "Audited operations", icon: "audit" },
   ];
   return <div className="fleet-workspace">
