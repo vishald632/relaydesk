@@ -51,6 +51,18 @@ html[data-theme="light"] body.viewer-layout-ready .viewer-empty strong{color:#f1
 html[data-theme="light"] body.viewer-window.viewer-layout-ready .viewer-toolbar #mobileInputMode.primary{background:#5b21b6;color:#fff;border-color:#5b21b6}
 body.viewer-layout-ready .viewer-tool-tabs .button[aria-selected="true"]{border-color:var(--accent);color:var(--accent)}
 html[data-theme="light"] body.viewer-window.viewer-layout-ready .viewer-tool-tabs .button[aria-selected="true"]{background:#ede9fe;color:#4c1d95;border-color:#8b5cf6}
+
+body.viewer-window.viewer-layout-ready.mobile-viewer .screen-scroll{padding:3rem .25rem calc(var(--mobile-toolbar-height,3.3rem) + 1rem + env(safe-area-inset-bottom));touch-action:none;overscroll-behavior:none}
+body.viewer-window.viewer-layout-ready.mobile-viewer .screen-canvas{align-content:center;justify-content:center;touch-action:none}
+body.viewer-window.viewer-layout-ready.mobile-viewer .mobile-type-input{font-size:16px;min-height:44px}
+body.viewer-window.viewer-layout-ready.mobile-viewer .viewer-toolbar .button{min-height:44px;touch-action:manipulation}
+body.viewer-window.viewer-layout-ready.mobile-viewer .mobile-keyboard-drawer{max-height:calc(var(--viewer-height,100dvh) - var(--mobile-toolbar-height,3.3rem) - 4.5rem)}
+@media(orientation:landscape) and (max-height:600px){body.viewer-window.viewer-layout-ready.mobile-viewer .screen-scroll{padding-top:.35rem}body.viewer-window.viewer-layout-ready.mobile-viewer .monitor-strip{max-width:55%;opacity:.9}}
+
+body.viewer-window.viewer-layout-ready.mobile-viewer .mobile-keyboard-drawer.typing-active{position:fixed;z-index:45;top:calc(var(--viewer-top,0px) + max(.5rem,env(safe-area-inset-top)));bottom:auto;max-height:calc(var(--viewer-height,100dvh) - 1rem - env(safe-area-inset-top))}
+body.viewer-window.viewer-layout-ready.mobile-viewer .mobile-keyboard-drawer.typing-active .mobile-key-grid{display:flex;overflow-x:auto;gap:.4rem;padding-bottom:.25rem;overscroll-behavior:contain}
+body.viewer-window.viewer-layout-ready.mobile-viewer .mobile-keyboard-drawer.typing-active .mobile-key-grid .button{flex:0 0 auto;min-width:44px;min-height:44px}
+body.viewer-window.viewer-layout-ready.mobile-viewer .mobile-keyboard-drawer.typing-active .gesture-help{display:none}
 `;
 export const viewerLayoutScript=String.raw`
   function loadViewerToolPanel(){
