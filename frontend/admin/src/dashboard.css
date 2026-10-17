@@ -84,3 +84,5 @@ html[data-theme="light"] .react-dashboard .fleet-metric{background:var(--panel);
 html[data-theme="light"] .react-dashboard .fleet-metric>span:not(.metric-icon),html[data-theme="light"] .react-dashboard .fleet-metric small,html[data-theme="light"] .react-dashboard .device-name small{color:var(--muted)}
 html[data-theme="light"] .react-dashboard .metric-icon{color:var(--accent)}
 html[data-theme="light"] .react-dashboard .page-heading .eyebrow{color:var(--accent)}
+html[data-theme="light"] .react-dashboard .nav-button{color:var(--muted)}
+html[data-theme="light"] .react-dashboard .nav-button.active{color:var(--accent);background:var(--panel3)}
