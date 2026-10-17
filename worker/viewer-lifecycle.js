@@ -49,6 +49,9 @@ export const viewerLifecycleScript = String.raw`
   function harmlessVideoPlayError(error){return error&&(error.name==="AbortError"||/interrupted by a new load request/i.test(error.message||""))}
   function releaseRealtimePeer(ctx){
     clearTimeout(ctx.disconnectTimer);ctx.disconnectTimer=null;
+    // A transport can connect while media negotiation/decoding is incompatible.
+    // If it never displayed a frame, recovery must try the media-only path once.
+    if(ctx.transportChannel&&ctx.pc&&!ctx.pc.relaydeskFrameReported)ctx.transportDisabled=true;
     if(ctx.pc){ctx.pc.ontrack=null;ctx.pc.onconnectionstatechange=null;ctx.pc.close();ctx.pc=null}
     if(ctx.subscriberSessionId){
       fetch(realtimeUrl(ctx,"close"),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({subscriberSessionId:ctx.subscriberSessionId,viewerId:ctx.viewerId}),keepalive:true}).catch(function(){});

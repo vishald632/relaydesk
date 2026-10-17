@@ -249,6 +249,11 @@ for (const warmResume of [false,true]) {
 // Deterministic network timing fixture: compare identical 6s publisher and 3s
 // browser candidate waits. This verifies overlap, not production speed.
 const flush=async()=>{for(let i=0;i<100;i++)await Promise.resolve()};
+for(const displayedFrame of [false,true]){
+  const h=harness();h.ctx.transportChannel={id:7};h.ctx.pc.relaydeskFrameReported=displayedFrame;
+  h.context.releaseRealtimePeer(h.ctx);
+  check(!!h.ctx.transportDisabled===!displayedFrame,'Connected transport without a first frame switches recovery to media-only; successful playback keeps parallel support');
+}
 const startupFixture=[];
 for(const parallel of [false,true]){
   const h=harness();h.ctx.startedAt=100000;h.ctx.transportDisabled=!parallel;h.peerIceState="gathering";

@@ -33,6 +33,8 @@ prevent overlapping mutations. Closing, replacing, expiring or revoking the
 viewer schedules media and reserved-channel cleanup; failures remain retryable.
 
 A failed preparation closes that peer and uses a fresh media-only connection.
+If transport connects but video never displays a frame, recovery also switches
+to media-only rather than repeatedly using the same preparation path.
 Authentication denials stop rather than falling through. Uncertain mutations
 are not replayed on the prepared session. This fallback can add time when the
 provider or network rejects preparation; acceptance must include restricted
