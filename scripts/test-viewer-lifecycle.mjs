@@ -249,6 +249,20 @@ for (const warmResume of [false,true]) {
 // Deterministic network timing fixture: compare identical 6s publisher and 3s
 // browser candidate waits. This verifies overlap, not production speed.
 const flush=async()=>{for(let i=0;i<100;i++)await Promise.resolve()};
+{
+  const h=harness(),pc=h.context.createRealtimePeer(h.ctx),track={muted:true},stream={native:true};
+  pc.ontrack({track,streams:[stream]});
+  check(!h.element('realtimeScreen').srcObject,'Muted incoming tracks wait for media before attaching playback');
+  track.muted=false;track.onunmute();
+  check(h.element('realtimeScreen').srcObject===stream,'Incoming native stream identity is preserved at playback');
+  h.context.releaseRealtimePeer(h.ctx);track.onunmute();
+  check(h.element('realtimeScreen').srcObject===null,'Late unmute cannot restore a closed viewer');
+}
+{
+  const h=harness(),pc=h.context.createRealtimePeer(h.ctx);
+  pc.ontrack({track:{muted:false},streams:[]});
+  check(!!h.element('realtimeScreen').srcObject,'Streamless SFU tracks retain the MediaStream fallback');
+}
 for(const displayedFrame of [false,true]){
   const h=harness();h.ctx.transportChannel={id:7};h.ctx.pc.relaydeskFrameReported=displayedFrame;
   h.context.releaseRealtimePeer(h.ctx);

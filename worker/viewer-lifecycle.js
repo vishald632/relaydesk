@@ -179,9 +179,17 @@ export const viewerLifecycleScript = String.raw`
     var pc=new RTCPeerConnection(rtcConfig);ctx.pc=pc;state.realtimePc=pc;ctx.lastStats=null;ctx.lastDecodedAt=Date.now();
       pc.ontrack=function(event){
         if(!realtimeCurrent(ctx)||ctx.pc!==pc)return;
-        var video=$("realtimeScreen");video.srcObject=new MediaStream([event.track]);video.hidden=false;$("agentScreen").hidden=true;
+        var video=$("realtimeScreen"),stream=event.streams&&event.streams[0]||new MediaStream([event.track]);
         video.onplaying=function(){if(realtimeCurrent(ctx)&&ctx.pc===pc){$("viewerEmpty").hidden=true;applyViewerScale();if(!pc.relaydeskFrameReported){pc.relaydeskFrameReported=true;startupTiming(ctx,"first_frame");reportViewerConnection(ctx,"first_frame",{width:video.videoWidth,height:video.videoHeight,startupMs:ctx.startupTimes.first_frame,startupStages:ctx.startupTimes,warmResume:!!ctx.warmResume})}}};
-        video.play().catch(function(error){if(realtimeCurrent(ctx)&&ctx.pc===pc&&!harmlessVideoPlayError(error))toast("Tap the screen to resume video playback.",true)});
+        function playTrack(){
+          if(!realtimeCurrent(ctx)||ctx.pc!==pc)return;
+          if(video.srcObject!==stream)video.srcObject=stream;
+          video.hidden=false;$("agentScreen").hidden=true;
+          video.play().catch(function(error){if(realtimeCurrent(ctx)&&ctx.pc===pc&&!harmlessVideoPlayError(error))toast("Tap the screen to resume video playback.",true)});
+        }
+        // Follow the WebRTC reception pattern: attach when packets unmute the
+        // track, and preserve its native stream when the SFU supplies one.
+        event.track.onunmute=playTrack;if(!event.track.muted)playTrack();
         event.track.onended=function(){if(realtimeCurrent(ctx)&&ctx.pc===pc)reconnectRealtime(ctx)};
       };
     return pc;
