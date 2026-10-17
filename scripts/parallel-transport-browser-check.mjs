@@ -4,13 +4,14 @@ import {viewerLifecycleScript} from '../worker/viewer-lifecycle.js';
 // Real browser WebRTC, with a second local peer standing in for the SFU.
 // No provider credentials or production media are used in this compatibility test.
 export async function checkParallelTransport(browser,browserName){
+  for(const streamless of [false,true]){
   const context=await browser.newContext();
   try{
     const page=await context.newPage();
     await page.route('**/__transport-fixture',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><body></body>'}));
     await page.goto('http://127.0.0.1:4178/__transport-fixture');
     await page.addScriptTag({content:viewerLifecycleScript});
-    await page.evaluate(()=>{window.runParallelFixture=async()=>{
+    await page.evaluate(streamless=>{window.runParallelFixture=async()=>{
       const elements=new Map(),operations=[],playbackErrors=[];
       const originalPlay=HTMLMediaElement.prototype.play;
       HTMLMediaElement.prototype.play=function(){const playing=originalPlay.call(this);playing.catch(error=>playbackErrors.push(error.name+': '+error.message));return playing};
@@ -54,7 +55,7 @@ export async function checkParallelTransport(browser,browserName){
           operations.push('media_offer');
           const canvas=document.createElement('canvas');canvas.width=320;canvas.height=180;document.body.append(canvas);let frame=0;
           const draw=()=>{const paint=canvas.getContext('2d');paint.fillStyle='hsl('+(frame++%360)+',60%,40%)';paint.fillRect(0,0,320,180)};draw();mediaTimer=setInterval(draw,40);
-          const stream=canvas.captureStream(25);sfu.addTrack(stream.getVideoTracks()[0],stream);
+          const stream=canvas.captureStream(25);sfu.addTrack(stream.getVideoTracks()[0],...(streamless?[]:[stream]));
           await sfu.setLocalDescription(await sfu.createOffer());await gather(sfu);
           return {subscriberSessionId:'prepared-fixture',publisherSessionId:'publisher-fixture',sessionDescription:sfu.localDescription};
         }
@@ -69,7 +70,7 @@ export async function checkParallelTransport(browser,browserName){
       }finally{clearInterval(mediaTimer);ctx.closed=true;ctx.pc?.close();sfu.close();HTMLMediaElement.prototype.play=originalPlay}
     };
     const button=document.createElement('button');button.id='fixtureConnect';button.textContent='Connect';button.onclick=()=>{window.parallelFixtureResult=window.runParallelFixture()};document.body.append(button);
-    });
+    },streamless);
     // Reproduce the real Connect gesture, including WebKit media activation.
     await page.click('#fixtureConnect');
     const result=await page.evaluate(()=>window.parallelFixtureResult);
@@ -78,6 +79,7 @@ export async function checkParallelTransport(browser,browserName){
     assert.ok(result.operations.indexOf('transport_answer')<result.operations.indexOf('publisher_ready'));
     assert.ok(result.operations.indexOf('publisher_ready')<result.operations.indexOf('media_offer'));
     assert.ok(result.times.browser_transport_ready<=result.times.subscribed);
-    console.log(`${browserName}: real local WebRTC transport preparation, video renegotiation and first-frame playback passed (not a Cloudflare/production speed test).`);
+    console.log(`${browserName} (streamless=${streamless}): real local WebRTC transport preparation, video renegotiation and first-frame playback passed (not a Cloudflare/production speed test).`);
   }finally{await context.close()}
+  }
 }

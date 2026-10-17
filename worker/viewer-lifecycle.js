@@ -179,10 +179,11 @@ export const viewerLifecycleScript = String.raw`
     var pc=new RTCPeerConnection(rtcConfig);ctx.pc=pc;state.realtimePc=pc;ctx.lastStats=null;ctx.lastDecodedAt=Date.now();
       pc.ontrack=function(event){
         if(!realtimeCurrent(ctx)||ctx.pc!==pc)return;
-        var video=$("realtimeScreen"),stream=event.streams&&event.streams[0]||new MediaStream([event.track]);
+        var video=$("realtimeScreen"),stream=event.streams&&event.streams[0];
         video.onplaying=function(){if(realtimeCurrent(ctx)&&ctx.pc===pc){$("viewerEmpty").hidden=true;applyViewerScale();if(!pc.relaydeskFrameReported){pc.relaydeskFrameReported=true;startupTiming(ctx,"first_frame");reportViewerConnection(ctx,"first_frame",{width:video.videoWidth,height:video.videoHeight,startupMs:ctx.startupTimes.first_frame,startupStages:ctx.startupTimes,warmResume:!!ctx.warmResume})}}};
         function playTrack(){
           if(!realtimeCurrent(ctx)||ctx.pc!==pc)return;
+          if(!stream)stream=new MediaStream([event.track]);
           if(video.srcObject!==stream)video.srcObject=stream;
           video.hidden=false;$("agentScreen").hidden=true;
           video.play().catch(function(error){if(realtimeCurrent(ctx)&&ctx.pc===pc&&!harmlessVideoPlayError(error))toast("Tap the screen to resume video playback.",true)});
