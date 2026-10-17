@@ -213,6 +213,11 @@ assert.equal(await page.locator('#metricAttention').count(),1);
 for(const width of [320,390,768,1440])for(const theme of ['light','dark']){
  await page.setViewportSize({width,height:1000});
  await page.getByLabel('Theme',{exact:true}).selectOption(theme);
+ // Measure the settled palette, after finite color transitions finish.
+ await page.evaluate(async()=>{
+  await new Promise(requestAnimationFrame);
+  await Promise.all(document.getAnimations().filter(animation=>animation.constructor.name==='CSSTransition').map(animation=>animation.finished.catch(()=>{})));
+ });
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),`Dashboard overflows at ${width} ${theme}`);
  for(const selector of ['#refreshButton','#enrollButton']){
   const box=await page.locator(selector).boundingBox();assert.ok(box&&box.x>=0&&box.x+box.width<=width+1,selector+' outside viewport');
