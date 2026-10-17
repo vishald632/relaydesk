@@ -217,6 +217,9 @@ for(const width of [320,390,768,1440])for(const theme of ['light','dark']){
  for(const selector of ['#refreshButton','#enrollButton']){
   const box=await page.locator(selector).boundingBox();assert.ok(box&&box.x>=0&&box.x+box.width<=width+1,selector+' outside viewport');
  }
+ const contrast=await page.evaluate(renderedContrast,'.fleet-metric>span:not(.metric-icon),.fleet-metric strong,.fleet-metric small,.nav-button>span,.network-strip>div>span:first-child,#refreshButton,.fleet-display-actions .button');
+ for(const sample of contrast)assert.ok(sample.contrast>=4.5,`Dashboard ${theme} ${width}: ${sample.text} contrast ${sample.contrast}`);
+ assert.equal(await page.getByRole('button',{name:'Close navigation',exact:true}).isVisible(),false,'Closed/desktop navigation must not show a close button');
  if(width<851){
   await page.getByRole('button',{name:'Toggle navigation',exact:true}).click();
   await page.getByRole('navigation',{name:'Primary'}).getByRole('button',{name:'Security',exact:true}).click();

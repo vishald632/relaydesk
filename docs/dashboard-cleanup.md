@@ -4,7 +4,7 @@ The dashboard now focuses on enrolled Windows devices. Live support, New session
 
 The attended-session summary was replaced with Needs attention: active devices with an available update or a failed/error/missing diagnostic. A device is counted once. Filter devices by Needs attention to find these computers. Offline status is reported separately and does not by itself indicate a diagnostic failure.
 
-Retired /admin?view=sessions bookmarks open Devices and remove the obsolete query parameter. Navigation group labels use the visible feature list. The small-screen header wraps actions within the viewport, retaining accessible refresh and enrollment controls. Both light and dark themes remain supported.
+Retired /admin?view=sessions bookmarks open Devices and remove the obsolete query parameter. Navigation group labels use the visible feature list. The small-screen header wraps actions within the viewport, retaining accessible refresh and enrollment controls. Both light and dark themes remain supported. Light-mode fleet cards use readable theme colors, inherited badge styling is cleared from navigation labels, and the navigation close button is limited to the open mobile menu.
 
 This is a dashboard removal. Existing attended-session backend endpoints, public join links and historical data are retained for compatibility; no new attended sessions can be created through this dashboard. Decommissioning the public join product and its APIs is a separate change. Technician login sessions in Security are account access records and remain necessary.
 
