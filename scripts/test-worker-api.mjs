@@ -225,7 +225,7 @@ console.log('Native viewer checks passed: single use, device scope, read-only en
 
 const healthOverview = await request("/api/admin/overview", { admin: true });
 const overviewBody = await healthOverview.json();
-assert.equal(overviewBody.latestAgentVersion, "2.6.13");
+assert.equal(overviewBody.latestAgentVersion, "2.6.14");
 assert.equal(overviewBody.devices[0].updateAvailable, true);
 assert.equal(overviewBody.devices[0].diagnostics.controller.state, "connected");
 assert.equal(overviewBody.architecture.turnRelay.state, "setup");
@@ -1026,6 +1026,12 @@ const auditCsvResponse = await request("/api/admin/audit.csv?q=device", { admin:
 assert.equal(auditCsvResponse.status, 200);
 assert.match(auditCsvResponse.headers.get("content-type") || "", /text\/csv/);
 assert.match(await auditCsvResponse.text(), /"Time","Actor","Action"/);
+// The full stored-agent-message -> summary -> CSV route must preserve a safe text cell.
+sqlite.prepare("INSERT INTO audit_events(id,actor_type,actor_id,action,target_type,target_id,detail_json,created_at,workspace_id) VALUES(?,?,?,?,?,?,?,?,?)").run('csv-formula-fixture','agent',enrollment.agentId,'review.csv','device',enrollment.agentId,JSON.stringify({message:'=1+1'}),Date.now(),'global');
+const formulaCsv=await request('/api/admin/audit.csv?q=review.csv',{admin:true});assert.equal(formulaCsv.status,200);assert.ok((await formulaCsv.text()).includes('"\'=1+1"'));
+const formulaJson=await (await request('/api/admin/audit?q=review.csv',{admin:true})).json();assert.equal(formulaJson.events[0].detailSummary,'=1+1','Only CSV serialization changes, not stored audit text');
+const readiness=await request('/api/admin/release-readiness',{admin:true});assert.equal(readiness.status,200);const readinessBody=await readiness.json();assert.equal(readinessBody.expectedAgentVersion,'2.6.14');assert.equal(typeof readinessBody.productionEligible,'boolean');assert.ok(['publisher-metadata','unverified'].includes(readinessBody.signatureVerification));
+
 
 const technicianResponse = await request("/api/admin/security/technicians", { admin: true, method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Read Only", email: "viewer@example.test", role: "viewer" }) });
 assert.equal(technicianResponse.status, 200);

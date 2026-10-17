@@ -1,9 +1,10 @@
 name: Live input Windows build
 on:
   push:
-    branches: [feature/live-input]
+    branches: [main]
+    paths: ['agent/windows-native/**', 'viewer/windows-native/**', 'worker/installer-package.js', 'worker/release-*.js', 'worker/live-input*.js', 'worker/input-hub.js', 'worker/signal-hub.js', 'worker/index.js', 'scripts/prepare-release-metadata.mjs', 'scripts/check-native-release-gates.mjs', '.github/workflows/live-input-windows.yml']
   pull_request:
-    branches: [feature/ui-critical-fixes, feature/input-transfer-navigation, feature/live-input-recovery]
+    paths: ['agent/windows-native/**', 'viewer/windows-native/**', 'worker/installer-package.js', 'worker/release-*.js', 'worker/live-input*.js', 'worker/input-hub.js', 'worker/signal-hub.js', 'worker/index.js', 'scripts/prepare-release-metadata.mjs', 'scripts/check-native-release-gates.mjs', '.github/workflows/live-input-windows.yml']
   workflow_dispatch:
 permissions:
   contents: read

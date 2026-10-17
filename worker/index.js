@@ -1,3 +1,7 @@
+import {cleanupExpiredPayloads} from "./retention-cleanup.js";
+import {csvCell} from "./csv-export.js";
+import {releaseQualification,installerPublicationMode} from "./release-qualification.js";
+import {CURRENT_NATIVE_AGENT_VERSION} from "./release-metadata.js";
 import {mfaService} from "./mfa.js";
 import {mfaAccountPage} from "./mfa-pages.js";
 import {accountEmailService} from "./account-email.js";
@@ -25,7 +29,6 @@ const MAX_JSON_BYTES = 64 * 1024;
 const MAX_FRAME_BYTES = 4 * 1024 * 1024;
 const AGENT_ONLINE_MS = 30_000;
 const CURRENT_AGENT_VERSION = "1.9.0";
-const CURRENT_NATIVE_AGENT_VERSION = "2.6.13";
 const SESSION_TTL_MS = 30 * 60 * 1000;
 const INSTALL_INVITE_TTL_MS = 20 * 60 * 1000;
 const FILE_TRANSFER_TTL_MS = 24 * 60 * 60 * 1000;
@@ -2557,13 +2560,7 @@ async function recordingPolicy(request, env, user) {
   return json({ ok: true });
 }
 
-async function cleanupExpiredRecordings(env) {
-  const expired = await dbAll(env, "SELECT id, object_key FROM session_recordings WHERE expires_at <= ? AND status != 'expired' LIMIT 25", Date.now());
-  for (const row of expired) {
-    if (row.object_key) await bucket(env).delete(row.object_key).catch(() => {});
-    await dbRun(env, "UPDATE session_recordings SET status = 'expired', object_key = NULL WHERE id = ?", row.id);
-  }
-}
+async function cleanupExpiredRecordings(env) { return cleanupExpiredPayloads(env, 'recordings'); }
 
 async function recordings(request, env, user) {
   if(request.method!=="GET")await saas(env).requireFeature(user.workspaceId,"recording");
@@ -2744,10 +2741,7 @@ function summarizeTransfer(row) {
   return { id: row.id, deviceId: row.device_id, direction: row.direction, filename: row.filename, sizeBytes: Number(row.size_bytes || 0), status: row.status, error: row.error_message || null, sourcePath: row.remote_path || null, destinationPath: row.status === "completed" ? cleanText(safeParse(row.transfer_result_json, {}).data?.savedPath || safeParse(row.transfer_result_json, {}).data?.destination, 1000) || null : null, createdAt: Number(row.created_at), updatedAt: Number(row.updated_at), expiresAt: Number(row.expires_at), downloadable: row.direction === "from_device" && row.status === "ready" };
 }
 
-async function cleanupExpiredTransfers(env) {
-  const rows = await dbAll(env, "SELECT id, object_key FROM file_transfers WHERE expires_at <= ? AND status != 'expired' LIMIT 25", Date.now());
-  await Promise.all(rows.map(async (row) => { if (row.object_key) await bucket(env).delete(row.object_key).catch(() => {}); await dbRun(env, "UPDATE file_transfers SET status = 'expired', object_key = NULL, updated_at = ? WHERE id = ?", Date.now(), row.id); }));
-}
+async function cleanupExpiredTransfers(env) { return cleanupExpiredPayloads(env, 'transfers'); }
 
 async function queueFileTransferCommand(env, user, deviceId, type, payload) {
   const id = randomToken("cmd", 10);
@@ -3414,7 +3408,7 @@ async function auditCsv(env, user, url) {
   const source = new URL(url); source.searchParams.set("limit", "1000");
   const response = await auditLog(env, user, source);
   const { events } = await response.json();
-  const cell = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+  const cell = csvCell;
   const rows = [["Time", "Actor", "Action", "Target type", "Target ID", "Detail"], ...events.map((event) => [new Date(event.createdAt).toISOString(), event.actorLabel || event.actorType, event.action, event.targetType, event.targetId, event.detailSummary])];
   return download(rows.map((row) => row.map(cell).join(",")).join("\r\n"), `RelayDesk-Audit-${new Date().toISOString().slice(0, 10)}.csv`, "text/csv; charset=utf-8");
 }
@@ -3688,7 +3682,7 @@ async function router(request, env, ctx) {
   if(companySetupRoute && request.method === "POST") { const user=await requireAdmin(request,env); requirePlatform(user);requireReauth(user);return saas(env,request,user).setupLink(request,user,decodeURIComponent(companySetupRoute[1])); }
 
   if (pathname === "/theme.js" && request.method === "GET") return new Response(themeScript,{headers:securityHeaders({"content-type":"text/javascript; charset=utf-8"})});
-  if (pathname === "/api/admin/release-readiness" && request.method === "GET") {const user=await requireAdmin(request,env);requirePlatform(user);const release=await activeInstaller(env),bootstrap=await activeInstaller(env,"bootstrap");return json({expectedAgentVersion:CURRENT_NATIVE_AGENT_VERSION,publishedVersion:release?.version||null,productionSigned:release?.signingProfile==='production',bootstrapReady:!!(release&&bootstrap?.fullSha256===release.sha256),realtimeConfigured:realtimeConfig(env).configured,durableSignaling:!!env.SIGNAL_HUB,onlinePayments:false,billingMode:'manual',retentionSchedule:'hourly'});}
+  if (pathname === "/api/admin/release-readiness" && request.method === "GET") {const user=await requireAdmin(request,env);requirePlatform(user);const release=await activeInstaller(env),bootstrap=await activeInstaller(env,"bootstrap");return json({expectedAgentVersion:CURRENT_NATIVE_AGENT_VERSION,publishedVersion:release?.version||null,...releaseQualification(release),installerPublicationMode:installerPublicationMode(env),bootstrapReady:!!(release&&bootstrap?.fullSha256===release.sha256),realtimeConfigured:realtimeConfig(env).configured,durableSignaling:!!env.SIGNAL_HUB,onlinePayments:false,billingMode:'manual',retentionSchedule:'hourly'});}
   if (pathname === "/api/admin/overview" && request.method === "GET") return adminOverview(env, await requireAdmin(request, env));
   if (pathname === "/api/admin/connection-events" && request.method === "GET") return connectionEvents(env, await requireAdmin(request, env), url);
   const connectionEventRoute = pathname.match(/^\/api\/admin\/devices\/([^/]+)\/connection-events$/);

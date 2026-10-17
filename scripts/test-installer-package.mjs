@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { installerAdmin, installerDownload, activeInstaller, INSTALLER_CHUNK_SIZE } from '../worker/installer-package.js';
 import './fixed-length-stream-test-shim.mjs';
+import {qualificationGateNames,releaseQualification} from '../worker/release-qualification.js';
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
 const objects = new Map();
 const env = { BUCKET: {
@@ -93,3 +94,21 @@ assert.equal(error.code,1102);assert.ok(error.error.includes('test-ray'));assert
 const generic=await parse(new Response('<html>upstream private details</html>',{status:502}));assert.ok(generic.error.includes('502'));assert.ok(!generic.error.includes('private details'));
 console.log('Installer distribution: roles, origin, chunk limits, incomplete publication, checksum, ownership, immutable parts, and exact download passed.');
 console.log('Upload resource regression: 2 MiB bounds, batch verification, skipped-group rejection, manifest-bound receipts, idempotent completion and safe HTML errors passed.');
+
+// Publication channels preserve controlled-test compatibility and require explicit qualification for production.
+const qualified={...release,signingProfile:'user-supplied',qualificationGates:Object.fromEntries(qualificationGateNames.map(name=>[name,true])),productionEligible:true};
+await assert.rejects(()=>call('action=start','POST',{release:{...release,productionEligible:true},size:bytes.length}),e=>e.status===400);
+const stagedTest=await (await call('action=start','POST',{release,size:bytes.length})).json();
+env.INSTALLER_PUBLICATION_MODE='production';
+await assert.rejects(()=>call('action=complete&id='+stagedTest.uploadId,'POST',{parts,sha256:sha}),e=>e.status===409,'Recheck the current policy when an older staged upload completes');
+await assert.rejects(()=>call('action=start','POST',{release,size:bytes.length}),e=>e.status===409);
+await assert.rejects(()=>call('action=start','POST',{release:{...qualified,qualificationGates:{...qualified.qualificationGates,windows11Vm:false}},size:bytes.length}),e=>e.status===400);
+const approved=await (await call('action=start','POST',{release:qualified,size:bytes.length})).json();
+const approvedParts=[];for(let i=0;i<approved.parts;i++)approvedParts.push(await (await call('action=part&id='+approved.uploadId+'&part='+i,'PUT',bytes.slice(i*approved.chunkSize,(i+1)*approved.chunkSize))).json());
+await call('action=complete&id='+approved.uploadId,'POST',{parts:approvedParts,sha256:sha});
+const published=await activeInstaller(env);assert.equal(releaseQualification(published).productionEligible,true);
+const status=await (await installerAdmin(new Request('https://relaydesk.test/api/admin/installer-package'),env,user,deps)).json();assert.equal(status.productionEligible,true);assert.equal(status.productionSigned,true);assert.equal(status.signatureVerification,'publisher-metadata');
+env.INSTALLER_PUBLICATION_MODE='prod';
+await assert.rejects(()=>call('action=start','POST',{release,size:bytes.length}),e=>e.status===503,'Invalid modes fail closed');
+delete env.INSTALLER_PUBLICATION_MODE;
+console.log('Installer qualification passed: development and missing gates denied by production policy; valid build evidence survives publication and status reads.');

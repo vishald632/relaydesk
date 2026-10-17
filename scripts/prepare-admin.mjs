@@ -1,3 +1,4 @@
+import "./prepare-release-metadata.mjs";
 import { mkdir, writeFile } from "node:fs/promises";
 import {themeStyle} from "../worker/theme.js";
 import { adminUiDefinition } from "../worker/pages.js";

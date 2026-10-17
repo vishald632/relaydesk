@@ -175,6 +175,7 @@ $releaseMetadata = [ordered]@{
   sha256 = $setupHash
   signed = -not [string]::IsNullOrWhiteSpace($CertificateThumbprint)
   signingProfile = $signingProfile
+  qualificationGates = $releaseGates
   productionEligible = $signingProfile -eq "user-supplied" -and $BuildMsi -and $allProductionGatesPassed
   publisherThumbprint = $publisherThumbprint
   builtAt = (Get-Date).ToUniversalTime().ToString("O")
