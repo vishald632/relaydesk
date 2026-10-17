@@ -52,7 +52,7 @@ try{
  const regenerated=await ok('/api/admin/security/mfa/codes',{},recoverySession);assert.equal(regenerated.recoveryCodes.length,10);assert.equal((await ok('/api/admin/security/mfa',undefined,recoverySession)).remainingCodes,10);
  const oldBackup=await challenge();await finish(oldBackup,enrolled.recoveryCodes[1],401);
  // Email reset plus a recovery code preserves MFA and revokes old sessions.
- const token='fixture-reset-token';sqlite.prepare('INSERT INTO password_tokens(token_hash,technician_id,created_at,expires_at) VALUES(?,?,?,?)').run(hash(token),original.id,now,now+900000);
+ const generatedLink=await ok('/api/admin/security/password-link',{technicianId:original.id,currentPassword:password,code:regenerated.recoveryCodes[1]},recoverySession);const token=new URL(generatedLink.url).hash.slice(7);
  assert.equal((await call('/api/auth/reset',{token,password:'MFA reset password 2026!'},'')).status,403);
  await ok('/api/auth/reset',{token,password:'MFA reset password 2026!',code:regenerated.recoveryCodes[0]},'');assert.equal(sqlite.prepare('SELECT totp_enabled FROM technicians WHERE id=?').get(original.id).totp_enabled,1);assert.equal((await call('/api/admin/overview',undefined,recoverySession)).status,401);
  clearLimits();
