@@ -5,11 +5,19 @@ import {chromium,firefox,webkit} from 'playwright';
 import {checkMfaPages} from './mfa-browser-check.mjs';
 import {checkAccountEmailPages} from './account-email-browser-check.mjs';
 function renderedContrast(selectors){
-  const rgb=v=>[...v.matchAll(/[\d.]+/g)].slice(0,3).map(x=>Number(x[0])/255);
-  const luminance=v=>{const c=rgb(v).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4);return .2126*c[0]+.7152*c[1]+.0722*c[2];};
+  const rgba=value=>{
+   const components=[...value.matchAll(/[\d.]+/g)].map(match=>Number(match[0]));
+   return [components[0]/255,components[1]/255,components[2]/255,components[3]??1];
+  };
+  const over=(front,back)=>front.slice(0,3).map((channel,index)=>channel*front[3]+back[index]*(1-front[3]));
+  const luminance=rgb=>{const c=rgb.map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4);return .2126*c[0]+.7152*c[1]+.0722*c[2];};
   return [...document.querySelectorAll(selectors)].map(el=>{
-   let parent=el,bg='';while(parent){const color=getComputedStyle(parent).backgroundColor;if(color!=='rgba(0, 0, 0, 0)'&&color!=='transparent'){bg=color;break;}parent=parent.parentElement;}
-   const fg=luminance(getComputedStyle(el).color),back=luminance(bg);return {text:el.textContent.slice(0,60),contrast:(Math.max(fg,back)+.05)/(Math.min(fg,back)+.05)};
+   // Composite translucent hover surfaces over their ancestors before measuring.
+   const layers=[];for(let parent=el;parent;parent=parent.parentElement)layers.push(rgba(getComputedStyle(parent).backgroundColor));
+   const background=layers.reverse().reduce((back,front)=>over(front,back),[1,1,1]);
+   const foreground=over(rgba(getComputedStyle(el).color),background);
+   const fg=luminance(foreground),back=luminance(background);
+   return {text:el.textContent.slice(0,60),element:el.tagName+'.'+el.className,foreground,background,contrast:(Math.max(fg,back)+.05)/(Math.min(fg,back)+.05)};
   });
 }
 const browserName=process.env.RELAYDESK_TEST_BROWSER||'chromium';
@@ -223,7 +231,7 @@ for(const width of [320,390,768,1440])for(const theme of ['light','dark']){
   const box=await page.locator(selector).boundingBox();assert.ok(box&&box.x>=0&&box.x+box.width<=width+1,selector+' outside viewport');
  }
  const contrast=await page.evaluate(renderedContrast,'.fleet-metric>span:not(.metric-icon),.fleet-metric strong,.fleet-metric small,.nav-button>span,.network-strip>div>span:first-child,#refreshButton,.fleet-display-actions .button');
- for(const sample of contrast)assert.ok(sample.contrast>=4.5,`Dashboard ${theme} ${width}: ${sample.text} contrast ${sample.contrast}`);
+ for(const sample of contrast)assert.ok(sample.contrast>=4.5,`Dashboard ${theme} ${width}: ${JSON.stringify(sample)}`);
  assert.equal(await page.getByRole('button',{name:'Close navigation',exact:true}).isVisible(),false,'Closed/desktop navigation must not show a close button');
  if(width<851){
   await page.getByRole('button',{name:'Toggle navigation',exact:true}).click();
