@@ -10,8 +10,10 @@ export async function checkParallelTransport(browser,browserName){
     await page.route('**/__transport-fixture',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><body></body>'}));
     await page.goto('http://127.0.0.1:4178/__transport-fixture');
     await page.addScriptTag({content:viewerLifecycleScript});
-    const result=await page.evaluate(async()=>{
-      const elements=new Map(),operations=[];
+    await page.evaluate(()=>{window.runParallelFixture=async()=>{
+      const elements=new Map(),operations=[],playbackErrors=[];
+      const originalPlay=HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play=function(){const playing=originalPlay.call(this);playing.catch(error=>playbackErrors.push(error.name+': '+error.message));return playing};
       window.$=id=>{
         if(!elements.has(id)){const el=document.createElement(id==='realtimeScreen'?'video':'div');el.id=id;if(id==='realtimeScreen'){el.muted=true;el.autoplay=true;el.playsInline=true}document.body.append(el);elements.set(id,el)}
         return elements.get(id);
@@ -63,9 +65,14 @@ export async function checkParallelTransport(browser,browserName){
         const deadline=Date.now()+10000;
         while(ctx.startupTimes?.first_frame===undefined&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,50));
         const stats=await ctx.pc.getStats(),sent=await sfu.getStats();
-        return {operations,times:ctx.startupTimes,connected:ctx.pc.connectionState,channel:ctx.transportChannel.id,width:$('realtimeScreen').videoWidth,received:[...stats.values()].filter(s=>s.type==='inbound-rtp'||s.type==='codec'),sent:[...sent.values()].filter(s=>s.type==='outbound-rtp'||s.type==='codec')};
-      }finally{clearInterval(mediaTimer);ctx.closed=true;ctx.pc?.close();sfu.close()}
+        return {operations,times:ctx.startupTimes,connected:ctx.pc.connectionState,channel:ctx.transportChannel.id,width:$('realtimeScreen').videoWidth,playbackErrors,video:{paused:$('realtimeScreen').paused,readyState:$('realtimeScreen').readyState,error:$('realtimeScreen').error?.message},received:[...stats.values()].filter(s=>s.type==='inbound-rtp'||s.type==='codec'),sent:[...sent.values()].filter(s=>s.type==='outbound-rtp'||s.type==='codec')};
+      }finally{clearInterval(mediaTimer);ctx.closed=true;ctx.pc?.close();sfu.close();HTMLMediaElement.prototype.play=originalPlay}
+    };
+    const button=document.createElement('button');button.id='fixtureConnect';button.textContent='Connect';button.onclick=()=>{window.parallelFixtureResult=window.runParallelFixture()};document.body.append(button);
     });
+    // Reproduce the real Connect gesture, including WebKit media activation.
+    await page.click('#fixtureConnect');
+    const result=await page.evaluate(()=>window.parallelFixtureResult);
     assert.equal(result.connected,'connected');assert.equal(result.channel,7);
     assert.equal(result.width,320,JSON.stringify(result));assert.ok(result.times.first_frame>=0);
     assert.ok(result.operations.indexOf('transport_answer')<result.operations.indexOf('publisher_ready'));
