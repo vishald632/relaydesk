@@ -71,7 +71,7 @@ class R2Bucket {
 }
 
 const sqlite = new DatabaseSync(":memory:");
-for (const filename of ["0000_relaydesk_core.sql", "0001_durable_signaling.sql", "0002_one_file_install.sql", "0003_realtime_streaming.sql", "0004_reliability_center.sql", "0005_security_center.sql", "0006_device_operations.sql", "0007_native_host_viewer.sql", "0008_connectivity_operations_recording_wol.sql", "0009_session_control_and_automation.sql", "0010_native_media_pipeline.sql", "0011_viewer_lifecycle.sql", "0012_connection_events.sql", "0013_email_password_login.sql", "0014_native_update_rollout.sql", "0015_device_access_readiness.sql", "0016_native_viewer_sessions.sql", "0017_saas_beta.sql", "0018_subscription_features.sql", "0019_account_email.sql", "0020_mfa_security.sql"]) {
+for (const filename of ["0000_relaydesk_core.sql", "0001_durable_signaling.sql", "0002_one_file_install.sql", "0003_realtime_streaming.sql", "0004_reliability_center.sql", "0005_security_center.sql", "0006_device_operations.sql", "0007_native_host_viewer.sql", "0008_connectivity_operations_recording_wol.sql", "0009_session_control_and_automation.sql", "0010_native_media_pipeline.sql", "0011_viewer_lifecycle.sql", "0012_connection_events.sql", "0013_email_password_login.sql", "0014_native_update_rollout.sql", "0015_device_access_readiness.sql", "0016_native_viewer_sessions.sql", "0017_saas_beta.sql", "0018_subscription_features.sql", "0019_account_email.sql", "0020_mfa_security.sql", "0021_parallel_viewer_transport.sql"]) {
   const migration = await readFile(new URL(`../drizzle/${filename}`, import.meta.url), "utf8");
   sqlite.exec(migration.replaceAll("--> statement-breakpoint", ""));
 }
@@ -393,14 +393,26 @@ let absentCleanup = false;
 let expiredCleanup = false;
 let expiredSubscribe = false;
 let answerFailure = null;
+let transportFailure = null;
+let closedChannels = 0;
+const sfuOperations = [];
 globalThis.fetch = async (input, options = {}) => {
   const url = new URL(typeof input === "string" ? input : input.url);
   if (url.hostname !== "rtc.live.cloudflare.com") return originalFetch(input, options);
   sfuCalls += 1;
+  sfuOperations.push(url.pathname);
   assert.equal(options.headers.authorization, "Bearer test-secret");
   if (url.pathname.endsWith("/sessions/new")) {
     sfuSessionCounter += 1;
     return Response.json({ sessionId: `session-${sfuSessionCounter}` });
+  }
+  if (url.pathname.endsWith("/datachannels/establish")) {
+    assert.deepEqual(JSON.parse(options.body), {dataChannel:{location:"remote",dataChannelName:"server-events"}});
+    return Response.json(transportFailure || {dataChannel:{id:7,dataChannelName:"server-events"},sessionDescription:{type:"offer",sdp:"transport-offer"}});
+  }
+  if (url.pathname.endsWith("/datachannels/close")) {
+    assert.equal(options.method,"PUT");closedChannels++;
+    return Response.json({dataChannels:JSON.parse(options.body).dataChannels});
   }
   if (url.pathname.endsWith("/tracks/new")) {
     if (expiredSubscribe) { expiredSubscribe=false; return Response.json({errorCode:"session_error"},{status:410}); }
@@ -461,6 +473,20 @@ const realtimeStateBody = await agentRealtimeState.json();
 assert.equal(realtimeStateBody.desiredActive, true);
 assert.equal(realtimeStateBody.targetFps, 60);
 
+// Cold receiver transport is authorized and answered before any publisher exists.
+const transportPrepared = await (await realtimeRequest("subscribe", {prepareOnly:true,transport:true})).json();
+assert.equal(transportPrepared.dataChannelId,7);
+assert.equal(transportPrepared.sessionDescription.type,"offer");
+assert.equal((await realtimeRequest("answer",{subscriberSessionId:transportPrepared.preparedSessionId,sessionDescription:{type:"answer",sdp:"answer"}})).status,409,"Empty transport cannot be answered as a media subscription");
+assert.equal((await realtimeRequest("subscribe",{preparedSessionId:transportPrepared.preparedSessionId})).status,409,"Preparation never bypasses publisher readiness");
+const transportAnswer = {subscriberSessionId:transportPrepared.preparedSessionId,transportOnly:true,sessionDescription:{type:"answer",sdp:"transport-answer"}};
+assert.equal((await realtimeRequest("answer",{...transportAnswer,viewerId:"foreign-viewer"})).status,409);
+assert.equal((await realtimeRequest("answer",transportAnswer)).status,200);
+const callsBeforeDuplicateTransportAnswer=sfuCalls;
+assert.equal((await realtimeRequest("answer",transportAnswer)).status,409);
+assert.equal(sfuCalls,callsBeforeDuplicateTransportAnswer,"Duplicate negotiation is rejected before SFU mutation");
+assert.equal(sqlite.prepare("SELECT transport_state FROM realtime_tracks WHERE session_id=?").get(transportPrepared.preparedSessionId).transport_state,2);
+
 const publishRealtime = await request(`/api/agent/realtime/publish?agentId=${enrollment.agentId}`, {
   method: "POST",
   headers: { authorization: `Bearer ${enrollment.config.secret}`, "content-type": "application/json" },
@@ -492,6 +518,21 @@ assert.equal(adminRealtimeState.publisherReady, true);
 assert.deepEqual(adminRealtimeState.nativeTelemetry, {
   fps: 60, width: 1920, height: 1080, bitrateKbps: 12000, qualityProfile: "ultra", transportPath: "Cloudflare SFU", updatedAt: adminRealtimeState.nativeTelemetry.updatedAt,
 });
+
+const sessionsBeforeParallelAttach=sfuSessionCounter;
+const parallelSubscribe=await realtimeRequest("subscribe",{preparedSessionId:transportPrepared.preparedSessionId});
+assert.equal(parallelSubscribe.status,200,await parallelSubscribe.clone().text());
+assert.equal(sfuSessionCounter,sessionsBeforeParallelAttach,"Attaching video reuses the already negotiated browser transport");
+assert.equal((await realtimeRequest("subscribe",{preparedSessionId:transportPrepared.preparedSessionId})).status,409,"A second attach cannot overlap the pending media answer");
+assert.equal((await realtimeRequest("answer",{...transportAnswer,transportOnly:false})).status,200);
+assert.equal((await realtimeRequest("close",{subscriberSessionId:transportPrepared.preparedSessionId})).status,200);
+assert.equal(closedChannels,1,"Closing a parallel viewer closes its reserved SFU channel too");
+assert.equal(sqlite.prepare("SELECT * FROM realtime_tracks WHERE session_id=?").get(transportPrepared.preparedSessionId),undefined);
+// Per-channel errors must fail preparation and clean up, never appear connected.
+transportFailure={dataChannel:{id:8,errorCode:"temporary"},sessionDescription:{type:"offer",sdp:"bad"}};
+assert.equal((await realtimeRequest("subscribe",{prepareOnly:true,transport:true})).status,502);
+transportFailure=null;
+assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM realtime_tracks WHERE role='viewer'").get().n,0);
 
 const preparedResponse = await realtimeRequest("subscribe", {prepareOnly: true});
 assert.equal(preparedResponse.status, 200);
