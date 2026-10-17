@@ -93,3 +93,21 @@ Check(!ServiceIdentityPolicy.Matches(100, 100, 4, 0x10, installedService + " --a
 Console.WriteLine($"Native policies including service identity: {count} assertions passed.");
 
 await ClipboardSyncChecks.RunAsync();
+
+// Capture/approval transitions drop input, release held keys and preserve a reason.
+var appliedInput = 0; var releasedInput = 0;
+foreach (var item in new[] {
+    (Paused: true, Ready: true, Approval: false, Code: "INPUT_LOCAL_PAUSED"),
+    (Paused: false, Ready: false, Approval: false, Code: "INPUT_DESKTOP_NOT_READY"),
+    (Paused: false, Ready: true, Approval: true, Code: "INPUT_CONSENT_PENDING") })
+{
+    var outcome = LiveInputExecution.Apply(item.Paused, item.Ready, item.Approval, () => appliedInput++, () => releasedInput++);
+    Check(!outcome.Applied && outcome.Code == item.Code, "Input state reason must be preserved.");
+}
+Check(appliedInput == 0 && releasedInput == 3, "Unavailable input must never be applied or held.");
+Check(LiveInputExecution.Apply(false, true, false, () => appliedInput++, () => releasedInput++).Applied && appliedInput == 1, "A ready desktop must accept new input.");
+var blockedInput = LiveInputExecution.Apply(false, true, false, () => throw new System.ComponentModel.Win32Exception(5), () => releasedInput++);
+Check(!blockedInput.Applied && blockedInput.Code == "INPUT_OS_BLOCKED" && releasedInput == 4, "Windows rejection must be distinct and release keys.");
+var failedInput = LiveInputExecution.Apply(false, true, false, () => throw new InvalidOperationException("private typed data"), () => releasedInput++);
+Check(failedInput.Code == "INPUT_ACTION_FAILED", "Failure results must contain fixed codes, not private exception text.");
+Console.WriteLine("Live input outcome policies passed: transient state, pause, approval, Windows rejection and no replay.");

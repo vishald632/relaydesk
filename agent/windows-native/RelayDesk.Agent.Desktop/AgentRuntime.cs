@@ -21,7 +21,7 @@ internal interface ILocalAgentUi
 
 internal sealed class AgentRuntime : IDisposable
 {
-    public const string Version = "2.6.13";
+    public const string Version = "2.6.14";
     private AgentConfig _config;
     private DeviceAccessPolicy _accessPolicy = new();
     private readonly ILocalAgentUi _ui;
@@ -463,12 +463,9 @@ internal sealed class AgentRuntime : IDisposable
         await _transport.PostResultAsync(result, cancellationToken);
     }
 
-    private bool ExecuteLiveInput(JsonElement payload)
-    {
-        if (Paused || _nativeMedia.State != NativeMediaPipelineState.Capturing) return false;
-        if (ConsentDialog.Active) return true; // Local approval cannot be clicked or typed through remote input.
-        try {ExecuteInput(payload);return true;} catch {NativeDesktop.ReleaseInjectedInput();return false;}
-    }
+    private LiveInputOutcome ExecuteLiveInput(JsonElement payload) =>
+        LiveInputExecution.Apply(Paused, _nativeMedia.State == NativeMediaPipelineState.Capturing,
+            ConsentDialog.Active, () => ExecuteInput(payload), NativeDesktop.ReleaseInjectedInput);
 
     private string ExecuteInput(JsonElement payload)
     {

@@ -24,8 +24,9 @@ assert.equal(viewer.sent.at(-1).type,'input.accepted');
 const rogue=socket({...agent.identity,id:'different-agent'});
 await hub.message(rogue,JSON.stringify({type:'input.result',channelId:principal.id,sequence:1,ok:true,executionMs:1}));
 assert.equal(viewer.sent.at(-1).type,'input.accepted','A different agent completed a batch');
-await hub.message(agent,JSON.stringify({type:'input.result',channelId:principal.id,sequence:1,ok:true,executionMs:1}));
+await hub.message(agent,JSON.stringify({type:'input.result',channelId:principal.id,sequence:1,ok:true,code:'private diagnostic text',executionMs:1}));
 assert.equal(viewer.sent.at(-1).type,'input.result');
+assert.equal(viewer.sent.at(-1).code,undefined,'Arbitrary agent error text was forwarded');
 const audit=sqlite.prepare("SELECT detail_json FROM audit_events WHERE action='live_input.activity' ORDER BY created_at DESC LIMIT 1").get();assert.deepEqual(JSON.parse(audit.detail_json),{eventCount:2});
 await hub.message(viewer,JSON.stringify(batch));assert.equal(viewer.closed,true,'Duplicate sequence accepted');
 // Heartbeats and completion receipts do not block on another D1 validation or audit write.
@@ -64,9 +65,9 @@ try{
  await receiptHub.message(receiptViewer,JSON.stringify(batch));
  receiptClock+=2500;
  await receiptHub.message(receiptViewer,JSON.stringify({...batch,sequence:2}));
- await receiptHub.message(agent,JSON.stringify({type:'input.result',channelId:'delayed-receipt-viewer',sequence:1,ok:true,executionMs:1}));
+ await receiptHub.message(agent,JSON.stringify({type:'input.result',channelId:'delayed-receipt-viewer',sequence:1,ok:false,code:'INPUT_DESKTOP_NOT_READY',executionMs:1}));
  assert.equal(receiptViewer.sent.at(-1).type,'input.result','A valid delayed acknowledgement was silently lost');
- assert.equal(receiptViewer.sent.at(-1).sequence,1);
+ assert.equal(receiptViewer.sent.at(-1).sequence,1);assert.equal(receiptViewer.sent.at(-1).code,'INPUT_DESKTOP_NOT_READY');
  assert.equal(receiptViewer.closed,false);
 }finally{Date.now=realNow;}
 const retired=socket({...agent.identity,id:'retired-agent'});await delayedHub.close(retired);assert.equal(auditViewer.closed,false,'Retired agent closed a new viewer');
