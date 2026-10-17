@@ -59,10 +59,10 @@ body.viewer-window.viewer-layout-ready.mobile-viewer .viewer-toolbar .button{min
 body.viewer-window.viewer-layout-ready.mobile-viewer .mobile-keyboard-drawer{max-height:calc(var(--viewer-height,100dvh) - var(--mobile-toolbar-height,3.3rem) - 4.5rem)}
 @media(orientation:landscape) and (max-height:600px){body.viewer-window.viewer-layout-ready.mobile-viewer .screen-scroll{padding-top:.35rem}body.viewer-window.viewer-layout-ready.mobile-viewer .monitor-strip{max-width:55%;opacity:.9}}
 
-body.viewer-window.viewer-layout-ready.mobile-viewer .mobile-keyboard-drawer:focus-within{position:fixed;z-index:45;top:calc(var(--viewer-top,0px) + max(.5rem,env(safe-area-inset-top)));bottom:auto;max-height:calc(var(--viewer-height,100dvh) - 1rem - env(safe-area-inset-top))}
-body.viewer-window.viewer-layout-ready.mobile-viewer .mobile-keyboard-drawer:focus-within .mobile-key-grid{display:flex;overflow-x:auto;gap:.4rem;padding-bottom:.25rem;overscroll-behavior:contain}
-body.viewer-window.viewer-layout-ready.mobile-viewer .mobile-keyboard-drawer:focus-within .mobile-key-grid .button{flex:0 0 auto;min-width:44px;min-height:44px}
-body.viewer-window.viewer-layout-ready.mobile-viewer .mobile-keyboard-drawer:focus-within .gesture-help{display:none}
+body.viewer-window.viewer-layout-ready.mobile-viewer .mobile-keyboard-drawer.typing-active{position:fixed;z-index:45;top:calc(var(--viewer-top,0px) + max(.5rem,env(safe-area-inset-top)));bottom:auto;max-height:calc(var(--viewer-height,100dvh) - 1rem - env(safe-area-inset-top))}
+body.viewer-window.viewer-layout-ready.mobile-viewer .mobile-keyboard-drawer.typing-active .mobile-key-grid{display:flex;overflow-x:auto;gap:.4rem;padding-bottom:.25rem;overscroll-behavior:contain}
+body.viewer-window.viewer-layout-ready.mobile-viewer .mobile-keyboard-drawer.typing-active .mobile-key-grid .button{flex:0 0 auto;min-width:44px;min-height:44px}
+body.viewer-window.viewer-layout-ready.mobile-viewer .mobile-keyboard-drawer.typing-active .gesture-help{display:none}
 `;
 export const viewerLayoutScript=String.raw`
   function loadViewerToolPanel(){
