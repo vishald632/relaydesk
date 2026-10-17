@@ -50,8 +50,8 @@ export async function checkParallelTransport(browser,browserName){
         }
         if(path.endsWith('/subscribe')){
           operations.push('media_offer');
-          const canvas=document.createElement('canvas');canvas.width=320;canvas.height=180;
-          const draw=()=>{const paint=canvas.getContext('2d');paint.fillStyle='#118877';paint.fillRect(0,0,320,180)};draw();mediaTimer=setInterval(draw,40);
+          const canvas=document.createElement('canvas');canvas.width=320;canvas.height=180;document.body.append(canvas);let frame=0;
+          const draw=()=>{const paint=canvas.getContext('2d');paint.fillStyle='hsl('+(frame++%360)+',60%,40%)';paint.fillRect(0,0,320,180)};draw();mediaTimer=setInterval(draw,40);
           const stream=canvas.captureStream(25);sfu.addTrack(stream.getVideoTracks()[0],stream);
           await sfu.setLocalDescription(await sfu.createOffer());await gather(sfu);
           return {subscriberSessionId:'prepared-fixture',publisherSessionId:'publisher-fixture',sessionDescription:sfu.localDescription};
@@ -62,11 +62,12 @@ export async function checkParallelTransport(browser,browserName){
         await Promise.race([connectRealtime(ctx),new Promise((_,reject)=>setTimeout(()=>reject(Error('Parallel connection timed out')),20000))]);
         const deadline=Date.now()+10000;
         while(ctx.startupTimes?.first_frame===undefined&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,50));
-        return {operations,times:ctx.startupTimes,connected:ctx.pc.connectionState,channel:ctx.transportChannel.id,width:$('realtimeScreen').videoWidth};
+        const stats=await ctx.pc.getStats(),sent=await sfu.getStats();
+        return {operations,times:ctx.startupTimes,connected:ctx.pc.connectionState,channel:ctx.transportChannel.id,width:$('realtimeScreen').videoWidth,received:[...stats.values()].filter(s=>s.type==='inbound-rtp'||s.type==='codec'),sent:[...sent.values()].filter(s=>s.type==='outbound-rtp'||s.type==='codec')};
       }finally{clearInterval(mediaTimer);ctx.closed=true;ctx.pc?.close();sfu.close()}
     });
     assert.equal(result.connected,'connected');assert.equal(result.channel,7);
-    assert.equal(result.width,320);assert.ok(result.times.first_frame>=0);
+    assert.equal(result.width,320,JSON.stringify(result));assert.ok(result.times.first_frame>=0);
     assert.ok(result.operations.indexOf('transport_answer')<result.operations.indexOf('publisher_ready'));
     assert.ok(result.operations.indexOf('publisher_ready')<result.operations.indexOf('media_offer'));
     assert.ok(result.times.browser_transport_ready<=result.times.subscribed);
