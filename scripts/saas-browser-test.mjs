@@ -150,6 +150,7 @@ await page.keyboard.press('Escape');await drawer.waitFor({state:'hidden'});
 const {checkViewerUi}=await import('./viewer-ui-browser-check.mjs');
 const viewerDeviceId=await page.evaluate(()=>window.__drawerSnapshot.devices.find(device=>device.name==='Bravo device').id);
 await checkViewerUi(browser,await page.context().cookies(),viewerDeviceId,browserName);
+const {checkParallelTransport}=await import('./parallel-transport-browser-check.mjs');await checkParallelTransport(browser,browserName);
 const {checkFileTransfers}=await import("./transfer-browser-check.mjs");await checkFileTransfers(browser,browserName);
 assert.equal(await detailButton.evaluate(el=>el===document.activeElement),true,'Device details did not return keyboard focus');
 await page.getByRole('button',{name:'Toggle navigation',exact:true}).click();await page.locator('.sidebar [data-view="billing"]').click();

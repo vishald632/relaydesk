@@ -49,12 +49,15 @@ export const viewerLifecycleScript = String.raw`
   function harmlessVideoPlayError(error){return error&&(error.name==="AbortError"||/interrupted by a new load request/i.test(error.message||""))}
   function releaseRealtimePeer(ctx){
     clearTimeout(ctx.disconnectTimer);ctx.disconnectTimer=null;
+    // A transport can connect while media negotiation/decoding is incompatible.
+    // If it never displayed a frame, recovery must try the media-only path once.
+    if(ctx.transportChannel&&ctx.pc&&!ctx.pc.relaydeskFrameReported)ctx.transportDisabled=true;
     if(ctx.pc){ctx.pc.ontrack=null;ctx.pc.onconnectionstatechange=null;ctx.pc.close();ctx.pc=null}
     if(ctx.subscriberSessionId){
       fetch(realtimeUrl(ctx,"close"),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({subscriberSessionId:ctx.subscriberSessionId,viewerId:ctx.viewerId}),keepalive:true}).catch(function(){});
       ctx.subscriberSessionId="";
     }
-    ctx.lastStats=null;ctx.statsPc=null;
+    ctx.transportChannel=null;ctx.lastStats=null;ctx.statsPc=null;
     var video=$("realtimeScreen");video.onplaying=null;video.srcObject=null;video.hidden=true;
   }
   function finishRealtime(ctx,message){
@@ -172,11 +175,69 @@ export const viewerLifecycleScript = String.raw`
       updateMonitorPreview();
     }catch(error){}finally{if(ctx.statsPc===pc)ctx.statsPc=null}
   }
+  function createRealtimePeer(ctx){
+    var pc=new RTCPeerConnection(rtcConfig);ctx.pc=pc;state.realtimePc=pc;ctx.lastStats=null;ctx.lastDecodedAt=Date.now();
+      pc.ontrack=function(event){
+        if(!realtimeCurrent(ctx)||ctx.pc!==pc)return;
+        var video=$("realtimeScreen"),stream=event.streams&&event.streams[0];
+        video.onplaying=function(){if(realtimeCurrent(ctx)&&ctx.pc===pc){$("viewerEmpty").hidden=true;applyViewerScale();if(!pc.relaydeskFrameReported){pc.relaydeskFrameReported=true;startupTiming(ctx,"first_frame");reportViewerConnection(ctx,"first_frame",{width:video.videoWidth,height:video.videoHeight,startupMs:ctx.startupTimes.first_frame,startupStages:ctx.startupTimes,warmResume:!!ctx.warmResume})}}};
+        function playTrack(){
+          if(!realtimeCurrent(ctx)||ctx.pc!==pc)return;
+          if(!stream)stream=new MediaStream([event.track]);
+          if(video.srcObject!==stream)video.srcObject=stream;
+          video.hidden=false;$("agentScreen").hidden=true;
+          video.play().catch(function(error){if(realtimeCurrent(ctx)&&ctx.pc===pc&&!harmlessVideoPlayError(error))toast("Tap the screen to resume video playback.",true)});
+        }
+        // Follow the WebRTC reception pattern: attach when packets unmute the
+        // track, and preserve its native stream when the SFU supplies one.
+        event.track.onunmute=playTrack;if(!event.track.muted)playTrack();
+        event.track.onended=function(){if(realtimeCurrent(ctx)&&ctx.pc===pc)reconnectRealtime(ctx)};
+      };
+    return pc;
+  }
+  function waitForPreparedTransport(ctx,pc){
+    if(pc.connectionState==="connected")return Promise.resolve();
+    return new Promise(function(resolve,reject){
+      var timer=setTimeout(function(){finish(new Error("Browser transport preparation timed out."))},10000);
+      function finish(error){clearTimeout(timer);pc.removeEventListener("connectionstatechange",changed);error?reject(error):resolve()}
+      function changed(){if(!realtimeCurrent(ctx)||ctx.pc!==pc)finish(new Error("Viewer closed"));else if(pc.connectionState==="connected")finish();else if(["failed","closed"].includes(pc.connectionState))finish(new Error("Browser transport preparation failed."))}
+      pc.addEventListener("connectionstatechange",changed);changed();
+    });
+  }
+  async function prepareRealtimeTransport(ctx,iceReady){
+    await iceReady;checkRealtime(ctx);
+    var pc=createRealtimePeer(ctx),prepared=null;
+    try{
+      prepared=await realtimePost(ctx,"subscribe",{prepareOnly:true,transport:true});
+      if(!realtimeCurrent(ctx)||ctx.pc!==pc){
+        if(prepared.preparedSessionId)fetch(realtimeUrl(ctx,"close"),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({subscriberSessionId:prepared.preparedSessionId,viewerId:ctx.viewerId}),keepalive:true}).catch(function(){});
+        throw new Error("Viewer closed");
+      }
+      ctx.subscriberSessionId=prepared.preparedSessionId;
+      if(!prepared.preparedSessionId||!Number.isInteger(prepared.dataChannelId)||!prepared.sessionDescription)throw new Error("Browser transport preparation is unavailable.");
+      ctx.transportChannel=pc.createDataChannel("server-events",{negotiated:true,id:prepared.dataChannelId});
+      await pc.setRemoteDescription(prepared.sessionDescription);checkRealtimePeer(ctx,pc);
+      await pc.setLocalDescription(await pc.createAnswer());await waitForIce(pc,5000);checkRealtimePeer(ctx,pc);
+      startupTiming(ctx,"transport_candidates_ready");
+      await realtimePost(ctx,"answer",{subscriberSessionId:prepared.preparedSessionId,transportOnly:true,sessionDescription:pc.localDescription});checkRealtimePeer(ctx,pc);
+      await waitForPreparedTransport(ctx,pc);checkRealtimePeer(ctx,pc);
+      startupTiming(ctx,"browser_transport_ready");
+      return {preparedSessionId:prepared.preparedSessionId,pc:pc,connected:true,receivedAt:Date.now()};
+    }catch(error){
+      if(ctx.pc===pc)releaseRealtimePeer(ctx);
+      if(realtimeCurrent(ctx))ctx.transportDisabled=true;
+      return {error:error};
+    }
+  }
   async function connectRealtime(ctx){
     ctx.reconnecting=true;
     try{
-      var ready=null;openRealtimeSignal(ctx);var preparation=realtimePost(ctx,"subscribe",{prepareOnly:true}).then(function(value){value.receivedAt=Date.now();return value}).catch(function(){return null});startupProgress(ctx,"Waiting for publisher");
+      var ready=null;openRealtimeSignal(ctx);
       var iceReady=ctx.iceReady||(ctx.iceReady=loadIceConfiguration());
+      // Cold starts negotiate both endpoints concurrently. Warm resumes keep the
+      // shorter existing media-only path instead of adding a transport round trip.
+      var preparation=ctx.warmResume||ctx.transportDisabled?realtimePost(ctx,"subscribe",{prepareOnly:true}).then(function(value){value.receivedAt=Date.now();return value}).catch(function(){return null}):prepareRealtimeTransport(ctx,iceReady).catch(function(error){return {error:error}});
+      startupProgress(ctx,"Preparing secure connections");
       for(var attempt=0,deadline=Date.now()+30000;attempt<120&&Date.now()<deadline;attempt++){
         checkRealtime(ctx);
         try{ready=await api(realtimeUrl(ctx,"state")+"?startup=1",{signal:AbortSignal.timeout(10000)})}
@@ -189,17 +250,14 @@ export const viewerLifecycleScript = String.raw`
       }
       if(!ready||!ready.publisherReady)throw new Error(ready&&ready.lastError||"The desktop agent is still preparing video. Retrying automatically.");
       startupTiming(ctx,"publisher_ready");checkRealtime(ctx);await iceReady;checkRealtime(ctx);
-      var pc=new RTCPeerConnection(rtcConfig);ctx.pc=pc;state.realtimePc=pc;ctx.lastStats=null;ctx.lastDecodedAt=Date.now();
-      pc.ontrack=function(event){
-        if(!realtimeCurrent(ctx)||ctx.pc!==pc)return;
-        var video=$("realtimeScreen");video.srcObject=new MediaStream([event.track]);video.hidden=false;$("agentScreen").hidden=true;
-        video.onplaying=function(){if(realtimeCurrent(ctx)&&ctx.pc===pc){$("viewerEmpty").hidden=true;applyViewerScale();if(!pc.relaydeskFrameReported){pc.relaydeskFrameReported=true;startupTiming(ctx,"first_frame");reportViewerConnection(ctx,"first_frame",{width:video.videoWidth,height:video.videoHeight,startupMs:ctx.startupTimes.first_frame,startupStages:ctx.startupTimes,warmResume:!!ctx.warmResume})}}};
-        video.play().catch(function(error){if(realtimeCurrent(ctx)&&ctx.pc===pc&&!harmlessVideoPlayError(error))toast("Tap the screen to resume video playback.",true)});
-        event.track.onended=function(){if(realtimeCurrent(ctx)&&ctx.pc===pc)reconnectRealtime(ctx)};
-      };
-      startupProgress(ctx,"SFU subscription");
       var prepared=await preparation;checkRealtime(ctx);
-      var subscription=await realtimePost(ctx,"subscribe",prepared&&Date.now()-prepared.receivedAt<10000?{preparedSessionId:prepared.preparedSessionId}:{});
+      if(prepared&&prepared.error){
+        if([401,403,404].includes(prepared.error.status))throw prepared.error;
+        prepared=null;startupTiming(ctx,"transport_fallback");
+      }
+      var pc=prepared&&prepared.connected?prepared.pc:createRealtimePeer(ctx);checkRealtimePeer(ctx,pc);
+      startupProgress(ctx,"SFU subscription");
+      var subscription=await realtimePost(ctx,"subscribe",prepared&&(prepared.connected||Date.now()-prepared.receivedAt<10000)?{preparedSessionId:prepared.preparedSessionId}:{});
       if(!realtimeCurrent(ctx)||ctx.pc!==pc){
         fetch(realtimeUrl(ctx,"close"),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({subscriberSessionId:subscription.subscriberSessionId,viewerId:ctx.viewerId}),keepalive:true}).catch(function(){});
         throw new Error("Viewer closed");
@@ -208,7 +266,7 @@ export const viewerLifecycleScript = String.raw`
       startupTiming(ctx,"subscribed");
       await pc.setRemoteDescription(subscription.sessionDescription);checkRealtimePeer(ctx,pc);
       startupProgress(ctx,"Browser network negotiation");
-      await pc.setLocalDescription(await pc.createAnswer());await waitForIce(pc,5000);checkRealtimePeer(ctx,pc);
+      await pc.setLocalDescription(await pc.createAnswer());if(!prepared||!prepared.connected)await waitForIce(pc,5000);checkRealtimePeer(ctx,pc);
       startupTiming(ctx,"browser_candidates_ready");
       startupProgress(ctx,"SFU answer");
       await realtimePost(ctx,"answer",{subscriberSessionId:ctx.subscriberSessionId,sessionDescription:pc.localDescription});checkRealtimePeer(ctx,pc);

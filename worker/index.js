@@ -191,12 +191,16 @@ async function sfuRequest(env, pathname, options = {}) {
   }
   if (!data || typeof data !== "object" || Array.isArray(data)) data = { errorCode: "invalid_response" };
   const tracks = Array.isArray(data.tracks) ? data.tracks : [];
-  const closing = pathname.endsWith("/tracks/close");
+  const closingChannels = pathname.endsWith("/datachannels/close");
+  const closing = pathname.endsWith("/tracks/close") || closingChannels;
   if (closing && response.status === 410 && data.errorCode === "session_error") return { expired: true };
   const failedTracks = tracks.filter((track) => track?.errorCode && !(closing && track.errorCode === "close_track_error"));
   const missingCloseResult = closing && response.ok && (options.body?.tracks || []).some((requested) => !tracks.some((track) => String(track?.mid) === String(requested.mid)));
-  if (!response.ok || data.errorCode || failedTracks.length || missingCloseResult) {
-    throw sfuFailure(pathname, response.status, data.errorCode || failedTracks[0]?.errorCode || "http_error");
+  const channels = data.dataChannels || (data.dataChannel ? [data.dataChannel] : []);
+  const failedChannel = Array.isArray(channels) ? channels.find(channel => channel?.errorCode) : null;
+  const missingChannel = closingChannels && response.ok && (options.body?.dataChannels || []).some(requested => !Array.isArray(channels) || !channels.some(channel => channel?.id === requested.id));
+  if (!response.ok || data.errorCode || failedTracks.length || missingCloseResult || failedChannel || missingChannel) {
+    throw sfuFailure(pathname, response.status, data.errorCode || failedTracks[0]?.errorCode || failedChannel?.errorCode || "http_error");
   }
   return data;
 }
@@ -1678,8 +1682,11 @@ async function cleanupRealtimeTracks(env, deviceId) {
     const claimed = await dbRun(env, "UPDATE realtime_tracks SET close_pending = 2, updated_at = ? WHERE session_id = ? AND close_pending = 1", Date.now(), track.session_id);
     if (!claimed.meta?.changes) return;
     try {
-      await sfuRequest(env, `/sessions/${encodeURIComponent(track.session_id)}/tracks/close`, {
+      if (track.mid) await sfuRequest(env, `/sessions/${encodeURIComponent(track.session_id)}/tracks/close`, {
         method: "PUT", body: { tracks: [{ mid: track.mid }], force: true },
+      });
+      if (track.transport_channel_id != null) await sfuRequest(env, `/sessions/${encodeURIComponent(track.session_id)}/datachannels/close`, {
+        method: "PUT", body: { dataChannels: [{ id: track.transport_channel_id }], force: true },
       });
       await dbRun(env, "DELETE FROM realtime_tracks WHERE session_id = ? AND close_pending = 2", track.session_id);
     } catch (error) {
@@ -1975,6 +1982,34 @@ async function adminRealtimeState(env, user, deviceId, startupOnly = false) {
   });
 }
 
+async function prepareViewerTransport(env, user, deviceId, viewer, row, ctx) {
+  const viewers = await dbFirst(env, "SELECT COUNT(*) AS count FROM realtime_tracks WHERE device_id = ? AND role = 'viewer' AND close_pending = 0", deviceId);
+  if (Number(viewers.count) >= 4) throw new HttpError(409, "Close another viewer before opening more connections.");
+  const session = await sfuRequest(env, "/sessions/new");
+  if (!session.sessionId) throw new HttpError(502, "Cloudflare did not create a receiving session.");
+  const reserved = await dbRun(env, "INSERT INTO realtime_tracks (session_id, device_id, owner_user_id, generation, role, mid, transport_state, updated_at) SELECT ?, ?, ?, ?, 'viewer', '', 1, ? WHERE (SELECT COUNT(*) FROM realtime_tracks WHERE device_id = ? AND role = 'viewer' AND close_pending = 0) < 4", session.sessionId, deviceId, user.id, row.generation, Date.now(), deviceId);
+  if (!reserved.meta?.changes) throw new HttpError(409, "Close another viewer before opening more connections.");
+  try {
+    const transport = await sfuRequest(env, `/sessions/${encodeURIComponent(session.sessionId)}/datachannels/establish`, { body: { dataChannel: { location: "remote", dataChannelName: "server-events" } } });
+    const channelId = transport.dataChannel?.id;
+    if (!Number.isInteger(channelId) || channelId < 0 || channelId > 65534) throw new HttpError(502, "Cloudflare returned an incomplete browser transport.");
+    await dbRun(env, "UPDATE realtime_tracks SET transport_channel_id = ?, updated_at = ? WHERE session_id = ?", channelId, Date.now(), session.sessionId);
+    if (transport.sessionDescription?.type !== "offer" || !transport.sessionDescription.sdp) throw new HttpError(502, "Cloudflare returned an incomplete browser transport offer.");
+    const fresh = await ensureRealtimeRow(env, deviceId);
+    if (!realtimeActive(fresh) || fresh.generation !== row.generation) throw new HttpError(409, "This screen stream was replaced.");
+    // A stale in-flight prepare cannot replace a newer receiver on the same viewer.
+    const assigned = await dbRun(env, "UPDATE realtime_viewer_leases SET subscriber_session_id = ?, updated_at = ? WHERE id = ? AND expires_at > ? AND generation = ? AND subscriber_session_id IS ?", session.sessionId, Date.now(), viewer.id, Date.now(), row.generation, viewer.subscriber_session_id);
+    if (!assigned.meta?.changes) throw new HttpError(409, "This viewer closed or changed while preparing its connection.");
+    if (viewer.subscriber_session_id) await dbRun(env, "UPDATE realtime_tracks SET close_pending = 1, updated_at = ? WHERE session_id = ? AND role = 'viewer'", Date.now(), viewer.subscriber_session_id);
+    await scheduleRealtimeCleanup(env, deviceId, ctx);
+    return json({ preparedSessionId: session.sessionId, preparedAt: Date.now(), dataChannelId: channelId, sessionDescription: transport.sessionDescription });
+  } catch (error) {
+    await dbRun(env, "UPDATE realtime_tracks SET close_pending = 1, updated_at = ? WHERE session_id = ?", Date.now(), session.sessionId);
+    await scheduleRealtimeCleanup(env, deviceId, ctx);
+    throw error;
+  }
+}
+
 async function subscribeRealtime(request, env, user, deviceId, ctx) {
   await saas(env).requireFeature(user.workspaceId,"remoteView");
   await saas(env).requireAccess(user.workspaceId);
@@ -1984,6 +2019,7 @@ async function subscribeRealtime(request, env, user, deviceId, ctx) {
   const row = await ensureRealtimeRow(env, deviceId);
   if (body.prepareOnly === true) {
     if (!realtimeActive(row)) throw new HttpError(409, "Start the viewer before preparing its connection.");
+    if (body.transport === true) return prepareViewerTransport(env, user, deviceId, viewer, row, ctx);
     const session = await sfuRequest(env, "/sessions/new");
     if (!session.sessionId) throw new HttpError(502, "Cloudflare did not create a receiving session.");
     const assigned = await dbRun(env, "UPDATE realtime_viewer_leases SET subscriber_session_id = ?, updated_at = ? WHERE id = ? AND expires_at > ?", session.sessionId, Date.now(), viewer.id, Date.now());
@@ -1991,11 +2027,16 @@ async function subscribeRealtime(request, env, user, deviceId, ctx) {
     return json({ preparedSessionId: session.sessionId, preparedAt: Date.now() });
   }
   if (!realtimeActive(row) || !row.publisher_session_id || !row.publisher_connected_at || row.quality_profile === "standby") throw new HttpError(409, "The realtime agent is still preparing the screen stream.");
-  const viewers = await dbFirst(env, "SELECT COUNT(*) AS count FROM realtime_tracks WHERE device_id = ? AND role = 'viewer' AND close_pending = 0", deviceId);
-  if (Number(viewers.count) >= 4) throw new HttpError(409, "Close another viewer before opening more connections.");
   const prepared = cleanText(body.preparedSessionId, 200);
   if (prepared && prepared !== viewer.subscriber_session_id) throw new HttpError(403, "This receiving session belongs to another viewer.");
-  if (prepared && await dbFirst(env, "SELECT session_id FROM realtime_tracks WHERE session_id = ?", prepared)) throw new HttpError(409, "This receiving session was already subscribed. Reconnect the viewer.");
+  const transport = prepared ? await dbFirst(env, "SELECT * FROM realtime_tracks WHERE session_id = ?", prepared) : null;
+  if (transport && (transport.mid || transport.transport_channel_id == null || transport.transport_state !== 2 || transport.close_pending || transport.owner_user_id !== user.id || transport.device_id !== deviceId || transport.generation !== row.generation)) throw new HttpError(409, "This receiving session was already subscribed or replaced. Reconnect the viewer.");
+  const viewers = await dbFirst(env, "SELECT COUNT(*) AS count FROM realtime_tracks WHERE device_id = ? AND role = 'viewer' AND close_pending = 0", deviceId);
+  if (!transport && Number(viewers.count) >= 4) throw new HttpError(409, "Close another viewer before opening more connections.");
+  if (transport) {
+    const claim = await dbRun(env, "UPDATE realtime_tracks SET transport_state = 3, updated_at = ? WHERE session_id = ? AND transport_state = 2 AND close_pending = 0", Date.now(), prepared);
+    if (!claim.meta?.changes) throw new HttpError(409, "This connection is already negotiating. Reconnect the viewer.");
+  }
   let session = prepared ? { sessionId: prepared } : await sfuRequest(env, "/sessions/new");
   if (!session.sessionId) throw new HttpError(502, "Cloudflare Realtime did not create a subscriber session.");
   const pull = () => sfuRequest(env, `/sessions/${encodeURIComponent(session.sessionId)}/tracks/new`, {
@@ -2005,14 +2046,15 @@ async function subscribeRealtime(request, env, user, deviceId, ctx) {
   try { subscription = await pull(); }
   catch (error) {
     // A confirmed expired allocation is safe to replace; uncertain mutations are never retried here.
-    if (!prepared || error.sfuStatus !== 410 || error.sfuCode !== "session_error") throw error;
+    if (transport || !prepared || error.sfuStatus !== 410 || error.sfuCode !== "session_error") throw error;
     session = await sfuRequest(env, "/sessions/new");
     if (!session.sessionId) throw new HttpError(502, "Cloudflare did not create a replacement receiving session.");
     subscription = await pull();
   }
   const result = subscription.tracks?.[0];
   if (result?.mid == null || subscription.sessionDescription?.type !== "offer") throw new HttpError(502, "Cloudflare returned an incomplete subscription.");
-  await dbRun(env, "INSERT INTO realtime_tracks (session_id, device_id, owner_user_id, generation, role, mid, updated_at) VALUES (?, ?, ?, ?, 'viewer', ?, ?)", session.sessionId, deviceId, user.id, row.generation, String(result.mid), Date.now());
+  if (transport) await dbRun(env, "UPDATE realtime_tracks SET mid = ?, transport_state = 4, updated_at = ? WHERE session_id = ?", String(result.mid), Date.now(), session.sessionId);
+  else await dbRun(env, "INSERT INTO realtime_tracks (session_id, device_id, owner_user_id, generation, role, mid, updated_at) VALUES (?, ?, ?, ?, 'viewer', ?, ?)", session.sessionId, deviceId, user.id, row.generation, String(result.mid), Date.now());
   const fresh = await ensureRealtimeRow(env, deviceId);
   if (!realtimeActive(fresh) || fresh.generation !== row.generation || fresh.publisher_session_id !== row.publisher_session_id) {
     await dbRun(env, "UPDATE realtime_tracks SET close_pending = 1 WHERE session_id = ?", session.sessionId);
@@ -2040,10 +2082,19 @@ async function answerRealtime(request, env, user, deviceId) {
   const stream = await ensureRealtimeRow(env, deviceId);
   if (!track || viewer.subscriber_session_id !== subscriberSessionId) throw new HttpError(403, "This subscriber session is not authorized for this viewer.");
   if (!realtimeActive(stream) || track.generation !== stream.generation) throw new HttpError(409, "This stream was replaced. Reconnect the viewer.");
+  if (body.transportOnly === true) {
+    if (track.mid || track.transport_channel_id == null || track.transport_state !== 1) throw new HttpError(409, "This browser transport is already negotiating.");
+    const claimed = await dbRun(env, "UPDATE realtime_tracks SET transport_state = 5, updated_at = ? WHERE session_id = ? AND transport_state = 1 AND close_pending = 0", Date.now(), subscriberSessionId);
+    if (!claimed.meta?.changes) throw new HttpError(409, "This browser transport is already negotiating.");
+  } else if (!track.mid) throw new HttpError(409, "Attach the screen before answering its video offer.");
   await sfuRequest(env, `/sessions/${encodeURIComponent(subscriberSessionId)}/renegotiate`, {
     method: "PUT",
     body: { sessionDescription: { type: "answer", sdp: description.sdp } },
   });
+  if (body.transportOnly === true) {
+    const accepted = await dbRun(env, "UPDATE realtime_tracks SET transport_state = 2, updated_at = ? WHERE session_id = ? AND transport_state = 5 AND close_pending = 0", Date.now(), subscriberSessionId);
+    if (!accepted.meta?.changes) throw new HttpError(409, "This browser transport closed while connecting.");
+  }
   return json({ ok: true });
 }
 
@@ -2178,7 +2229,7 @@ function connectionDetail(value) {
   if (typeof input.warmResume === "boolean") result.warmResume = input.warmResume;
   if (input.startupStages && typeof input.startupStages === "object") {
     const stages = {};
-    for (const stage of ["security_session", "viewer_bootstrap", "start_requested", "start_accepted", "publisher_ready", "subscribed", "browser_candidates_ready", "answer_accepted", "first_frame"]) {
+    for (const stage of ["security_session", "viewer_bootstrap", "start_requested", "start_accepted", "publisher_ready", "transport_candidates_ready", "browser_transport_ready", "transport_fallback", "subscribed", "browser_candidates_ready", "answer_accepted", "first_frame"]) {
       const ms = input.startupStages[stage];
       if (typeof ms === "number" && Number.isFinite(ms) && ms >= 0 && ms <= 300000) stages[stage] = Math.round(ms);
     }

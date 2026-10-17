@@ -13,15 +13,16 @@ function harness() {
   const ctx = { deviceId: "device-1", viewerId: "viewer-1", generation: 1, closed: false, subscriberSessionId: "subscriber-1", publisherSessionId: "publisher-1", reconnecting: false, requestedSettings: { fps: 60, maxWidth: 1920 }, lastDecodedAt: now };
   const state = { realtimeContext: ctx, selected: { id: ctx.deviceId }, controlMode: "controller", streaming: true, autoConnect: true, streamAction: 1 };
   const h = { ctx, state, requests, peers, ended: 0, samples: new Map(),
-    api: async path => path.endsWith("/subscribe") ? { subscriberSessionId: "subscriber-2", publisherSessionId: "publisher-1", sessionDescription: { type: "offer", sdp: "offer" } } : path.endsWith("/start") ? { generation: 1, viewerId: ctx.viewerId, control: { mode: "controller", isController: true } } : { generation: 1, desiredActive: true, publisherReady: true, publisherSessionId: "publisher-1", control: { mode: "controller", isController: true } },
+    api: async (path,options) => path.endsWith("/subscribe") && JSON.parse(options?.body||"{}").prepareOnly ? {preparedSessionId:"subscriber-2",dataChannelId:0,sessionDescription:{type:"offer",sdp:"transport-offer"}} : path.endsWith("/subscribe") ? { subscriberSessionId: "subscriber-2", publisherSessionId: "publisher-1", sessionDescription: { type: "offer", sdp: "offer" } } : path.endsWith("/start") ? { generation: 1, viewerId: ctx.viewerId, control: { mode: "controller", isController: true } } : { generation: 1, desiredActive: true, publisherReady: true, publisherSessionId: "publisher-1", control: { mode: "controller", isController: true } },
     advance(ms) { now += ms; for (const [id, timer] of [...timers]) if (timer.at <= now) { timers.delete(id); timer.callback(); } },
     element(id) { if (!elements.has(id)) elements.set(id, { hidden: false, textContent: "unchanged", innerHTML: "", className: "", videoWidth: 1920, videoHeight: 1080, readyState: 4, play: async () => {} }); return elements.get(id); },
     get timerCount() { return timers.size; },
   };
   class FakePeer {
-    constructor() { this.connectionState = "connected"; this.iceGatheringState = "complete"; this.closed = 0; this.listeners=new Map(); peers.push(this); }
+    constructor() { this.connectionState = "connected"; this.iceGatheringState = h.peerIceState || "complete"; this.closed = 0; this.listeners=new Map(); peers.push(this); }
     getStats() { return Promise.resolve(h.samples); }
-    async setRemoteDescription() {}
+    async setRemoteDescription(value) { this.remoteDescription=value; }
+    createDataChannel(label,options) { this.channel={label,...options};return this.channel; }
     async createAnswer() { return { type: "answer", sdp: "answer" }; }
     async setLocalDescription(value) { this.localDescription = value; }
     close() { this.closed++; this.connectionState = "closed"; }
@@ -233,14 +234,67 @@ for (const warmResume of [false,true]) {
   const h=harness();h.ctx.warmResume=warmResume;let resolveReady;
   h.api=async(path,options)=>{
     if(path.includes('/state'))return new Promise(resolve=>{resolveReady=resolve});
-    if(path.endsWith('/subscribe')&&JSON.parse(options.body).prepareOnly)return {preparedSessionId:'prepared-one'};
+    if(path.endsWith('/subscribe')&&JSON.parse(options.body).prepareOnly)return {preparedSessionId:'prepared-one',dataChannelId:0,sessionDescription:{type:'offer',sdp:'transport-offer'}};
     return {subscriberSessionId:'prepared-one',publisherSessionId:'publisher-1',sessionDescription:{type:'offer',sdp:'offer'}};
   };
   const pending=h.context.connectRealtime(h.ctx);
+  for(let i=0;i<100;i++)await Promise.resolve();
   check(h.requests.some(r=>r.body?.prepareOnly),'Receiver preparation starts before publisher readiness finishes');
+  if(!warmResume)check(h.requests.some(r=>r.body?.transportOnly),'Browser answers transport offer while publisher readiness is still pending');
   resolveReady({generation:1,desiredActive:true,publisherReady:true,control:{mode:'controller'}});
   await pending;
   check(h.requests.some(r=>r.body?.preparedSessionId==='prepared-one'),'The subscription consumes the prepared receiving session');
+  check((h.ctx.startupTimes.browser_transport_ready!==undefined)!==warmResume,'Only cold starts use the parallel transport; warm reconnect keeps its shorter media path');
+}
+// Deterministic network timing fixture: compare identical 6s publisher and 3s
+// browser candidate waits. This verifies overlap, not production speed.
+const flush=async()=>{for(let i=0;i<100;i++)await Promise.resolve()};
+{
+  const h=harness(),pc=h.context.createRealtimePeer(h.ctx),track={muted:true},stream={native:true};
+  pc.ontrack({track,streams:[stream]});
+  check(!h.element('realtimeScreen').srcObject,'Muted incoming tracks wait for media before attaching playback');
+  track.muted=false;track.onunmute();
+  check(h.element('realtimeScreen').srcObject===stream,'Incoming native stream identity is preserved at playback');
+  h.context.releaseRealtimePeer(h.ctx);track.onunmute();
+  check(h.element('realtimeScreen').srcObject===null,'Late unmute cannot restore a closed viewer');
+}
+{
+  const h=harness(),pc=h.context.createRealtimePeer(h.ctx);
+  pc.ontrack({track:{muted:false},streams:[]});
+  check(!!h.element('realtimeScreen').srcObject,'Streamless SFU tracks retain the MediaStream fallback');
+}
+for(const displayedFrame of [false,true]){
+  const h=harness();h.ctx.transportChannel={id:7};h.ctx.pc.relaydeskFrameReported=displayedFrame;
+  h.context.releaseRealtimePeer(h.ctx);
+  check(!!h.ctx.transportDisabled===!displayedFrame,'Connected transport without a first frame switches recovery to media-only; successful playback keeps parallel support');
+}
+const startupFixture=[];
+for(const parallel of [false,true]){
+  const h=harness();h.ctx.startedAt=100000;h.ctx.transportDisabled=!parallel;h.peerIceState="gathering";
+  let publisherReady;
+  h.api=async(path,options)=>{
+    if(path.includes("/state"))return new Promise(resolve=>{publisherReady=resolve});
+    const body=JSON.parse(options?.body||"{}");
+    if(body.prepareOnly)return {preparedSessionId:"prepared-timing",dataChannelId:7,sessionDescription:{type:"offer",sdp:"transport"}};
+    return {subscriberSessionId:"prepared-timing",publisherSessionId:"publisher-1",sessionDescription:{type:"offer",sdp:"video"}};
+  };
+  const pending=h.context.connectRealtime(h.ctx);await flush();
+  if(parallel){h.advance(3000);const pc=h.peers.at(-1);pc.iceGatheringState="complete";pc.emit("icegatheringstatechange");await flush();h.advance(3000)}else h.advance(6000);
+  publisherReady({generation:1,desiredActive:true,publisherReady:true,control:{mode:"controller"}});await flush();
+  if(!parallel){h.advance(3000);const pc=h.peers.at(-1);pc.iceGatheringState="complete";pc.emit("icegatheringstatechange");await flush()}
+  await pending;startupFixture.push(h.ctx.startupTimes.answer_accepted);
+}
+check(startupFixture[0]===9000&&startupFixture[1]===6000,"Identical simulated waits overlap: 9s serial negotiation becomes 6s parallel negotiation");
+console.log("Controlled startup timing fixture: serial 9000ms; parallel 6000ms (simulated network delays, not a production measurement).");
+for(const status of [502,403]){
+  const h=harness();const baseline=h.api;
+  h.api=async(path,options)=>{if(path.endsWith("/subscribe")&&JSON.parse(options?.body||"{}").transport)throw problem(status,"Preparation unavailable");return baseline(path,options)};
+  if(status===403){await assert.rejects(h.context.connectRealtime(h.ctx),error=>error.status===403);check(!h.requests.some(r=>r.path.endsWith("/subscribe")&&!r.body.prepareOnly),"Preparation denial cannot fall through to a screen subscription")}
+  else {await h.context.connectRealtime(h.ctx);check(h.ctx.transportDisabled&&h.peers.at(-2).closed===1&&h.peers.at(-1).closed===0,"Failed transport closes its peer and falls back once to a fresh media connection")}
+}
+{
+  const h=harness();h.ctx.pc.connectionState="connecting";const pending=h.context.waitForPreparedTransport(h.ctx,h.ctx.pc);h.advance(10000);
+  await assert.rejects(pending,/timed out/);check(h.timerCount===0,"Preparation timeout removes timers and event listeners");
 }
 {
   const h=harness();h.context.popupMode=true;h.element('viewerToolbar').dataset={controlsInstalled:'1'};
