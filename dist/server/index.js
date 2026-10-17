@@ -1,3 +1,5 @@
+import {accountEmailService} from "./account-email.js";
+import {accountEntryPage} from "./account-pages.js";
 import { transferFilenameHeader, asciiTransferFilename, encodedTransferFilename, transferDisposition } from "./transfer-filenames.js";
 import {liveInputAuthority} from "./live-input.js";
 import { hashPassword, verifyPassword, validPassword } from "./password-hash.js";
@@ -397,6 +399,7 @@ async function authenticateAdministrator(request, env) {
   return { ...access.user, securitySessionId: session.id, reauthUntil: Number(session.reauth_until || 0) };
 }
 
+function accountMail(env){return accountEmailService(env,{HttpError,json,parseBody,cleanText,randomToken,hashToken,requestIp,validPassword,hashPassword,passwordAttempt,encrypt:value=>encryptSecuritySecret(env,value),decrypt:value=>decryptSecuritySecret(env,value)});}
 function saas(env, request = null, user = null) {
   return saasService(env, { HttpError, json, parseBody, cleanText, randomToken, hashToken,
     reconcile: workspaceId => reconcileWorkspaceAccess(env,workspaceId),
@@ -3545,7 +3548,7 @@ async function changeOwnPassword(request, env, user, ctx) {
     database(env).prepare("UPDATE password_tokens SET used_by = 'password-changed' WHERE technician_id = ? AND used_by IS NULL").bind(tech.id),
   ]);
   await cleanupPasswordViewers(env,user.id,ctx);
-  await securityEvent(env,user,request,'password.changed');
+  await securityEvent(env,user,request,'password.changed');await accountMail(env).notify('password-changed',user.email,ctx);
   return json({ok:true,message:'Password saved. Sign in with your email and new password.'},{headers:{'set-cookie':clearLoginCookie}});
 }
 async function createPasswordLink(request,env,user) {
@@ -3582,7 +3585,7 @@ async function redeemPasswordLink(request,env,ctx) {
   ]);
   if(!result[0].meta?.changes||!result[1].meta?.changes)throw new HttpError(400,'This setup link is invalid, expired or already used.');
   await cleanupPasswordViewers(env,userId,ctx);
-  await securityEvent(env,{id:userId,email:row.email},request,'password.reset');
+  await securityEvent(env,{id:userId,email:row.email},request,'password.reset');await accountMail(env).notify('password-changed',row.email,ctx);
   return json({ok:true,message:'Password saved. Sign in with your email and new password.'},{headers:{'set-cookie':clearLoginCookie}});
 }
 async function bootstrapAdministrator(request, env) {
@@ -3635,7 +3638,7 @@ async function router(request, env, ctx) {
     return request.method === "HEAD" ? new Response(null, { status: response.status, headers: response.headers }) : response;
   }
   if (pathname === "/sitemap.xml" && request.method === "GET") return new Response(productSitemap(url.origin), { headers: securityHeaders({ "content-type": "application/xml; charset=utf-8" }) });
-  if (pathname === "/robots.txt" && request.method === "GET") return new Response("User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /console\nDisallow: /api/\nDisallow: /install\nDisallow: /join\nDisallow: /support\nDisallow: /login\nDisallow: /setup\nDisallow: /password/\nDisallow: /account/\nSitemap: " + url.origin + "/sitemap.xml\n", { headers: securityHeaders({ "content-type": "text/plain; charset=utf-8" }) });
+  if (pathname === "/robots.txt" && request.method === "GET") return new Response("User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /console\nDisallow: /api/\nDisallow: /install\nDisallow: /join\nDisallow: /support\nDisallow: /login\nDisallow: /setup\nDisallow: /signup\nDisallow: /password/\nDisallow: /account/\nSitemap: " + url.origin + "/sitemap.xml\n", { headers: securityHeaders({ "content-type": "text/plain; charset=utf-8" }) });
   if (pathname === "/join" || pathname === "/support") return html(joinPage());
   if (pathname === "/install") return html(installPage(url.searchParams.get("code")));
   if (pathname === "/setup" && request.method === "GET") {
@@ -3644,7 +3647,15 @@ async function router(request, env, ctx) {
     return html(bootstrapPage());
   }
   if (pathname === "/api/auth/bootstrap" && request.method === "POST") return bootstrapAdministrator(request,env);
-  if (pathname === "/login") return html(passwordPage("login"));
+  if (pathname === "/api/auth/options" && request.method === "GET") return json(accountMail(env).options());
+  if (pathname === "/signup" && request.method === "GET") return html(accountEntryPage('signup',accountMail(env).options()));
+  if (pathname === "/signup/verify" && request.method === "GET") return html(passwordPage('verify'));
+  if (pathname === "/password/forgot" && request.method === "GET") return html(accountEntryPage('forgot',accountMail(env).options()));
+  if (pathname === "/api/auth/signup" && request.method === "POST") return accountMail(env).signup(request,ctx);
+  if (pathname === "/api/auth/verify-email" && request.method === "POST") return accountMail(env).verify(request,ctx);
+  if (pathname === "/api/auth/forgot-password" && request.method === "POST") return accountMail(env).forgot(request,ctx);
+  if (pathname === "/api/admin/saas/email-status" && request.method === "GET") {const user=await requireAdmin(request,env);if(!user.platformAdmin||user.nativeLaunchId)throw new HttpError(403,'Only the platform administrator can review email delivery.');return json(await accountMail(env).status());}
+  if (pathname === "/login") return html(passwordPage("login",accountMail(env).options()));
   if (pathname === "/password/reset") return html(passwordPage("reset"));
   if (pathname === "/account/password") {
     const local=await localPasswordSession(request,env);
@@ -3665,7 +3676,7 @@ async function router(request, env, ctx) {
     if(local)return adminUiAsset("/admin");
     const access=await identityAccess(request,env);
     if(access.allowed&&!access.user.technician?.password_hash)return adminUiAsset("/admin");
-    return html(passwordPage("login"),401);
+    return html(passwordPage("login",accountMail(env).options()),401);
   }
 
   if (pathname === "/api/security/session" && request.method === "POST") return createSecuritySession(request, env);
@@ -3853,7 +3864,7 @@ async function router(request, env, ctx) {
 
 export default {
   async scheduled(event, env, ctx) {
-    ctx.waitUntil((async()=>{await cleanupExpiredRecordings(env);await cleanupExpiredTransfers(env);await dbRun(env,"DELETE FROM password_tokens WHERE expires_at < ?",Date.now()-86400000);await dbRun(env,"DELETE FROM security_events WHERE event_type='password.attempt' AND created_at < ?",Date.now()-86400000);const expired=await dbAll(env,"SELECT workspace_id FROM workspace_subscriptions WHERE expires_at<=? OR status NOT IN ('active','trialing')",Date.now());for(const row of expired)await reconcileWorkspaceAccess(env,row.workspace_id);})());
+    ctx.waitUntil((async()=>{try{await accountMail(env).drain();}catch{console.warn('Account email retry failed');}if(event.cron==='*/5 * * * *')return;try{await accountMail(env).cleanup();}catch{console.warn('Account email cleanup failed');}await cleanupExpiredRecordings(env);await cleanupExpiredTransfers(env);await dbRun(env,"DELETE FROM password_tokens WHERE expires_at < ?",Date.now()-86400000);await dbRun(env,"DELETE FROM security_events WHERE event_type='password.attempt' AND created_at < ?",Date.now()-86400000);const expired=await dbAll(env,"SELECT workspace_id FROM workspace_subscriptions WHERE expires_at<=? OR status NOT IN ('active','trialing')",Date.now());for(const row of expired)await reconcileWorkspaceAccess(env,row.workspace_id);})());
   },
   async fetch(request, env, ctx) {
     const timed = /\/(realtime\/(start|state|subscribe|answer)|viewer-bootstrap)$/.test(new URL(request.url).pathname);
