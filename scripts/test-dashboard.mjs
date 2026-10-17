@@ -31,7 +31,22 @@ const sample = { ...snapshot, devices: [{ id: "test-device", name: '<script>aler
 const fleet = renderDashboard(sample);
 assert.ok(fleet.includes("&lt;script&gt;") && !fleet.includes('<script>alert("unsafe")'));
 for (const label of ["Managed devices", "Office", "2.5.5", "Connect", "Devices", "Diagnostics", "Recordings", "Automation", "Audit history"]) assert.ok(fleet.includes(label), `Missing dashboard feature: ${label}`);
-for (const view of ["devices", "sessions", "diagnostics", "recordings", "automation", "security", "audit"]) assert.ok(renderDashboard({ ...snapshot, currentView: view }).includes(`aria-current="page"`));
+for (const view of ["devices", "diagnostics", "recordings", "automation", "security", "audit"]) assert.ok(renderDashboard({ ...snapshot, currentView: view }).includes(`aria-current="page"`));
+// Retired attended UI must be absent from rendered markup and executable controller.
+for (const id of ["sessionsView", "newSessionButton", "createSession", "attendedViewerCard", "remoteVideo"]) {
+  assert.ok(!ids(main).includes(id), `Retired attended control remains: ${id}`);
+}
+assert.ok(!main.includes("Live support") && !main.includes("Support sessions"));
+assert.ok(!adminUiDefinition.controller.includes("/api/admin/sessions"));
+assert.ok(!adminUiDefinition.controller.includes("sessionPc"));
+const attention = renderDashboard({...sample, devices:[
+  {...sample.devices[0], id:"healthy"},
+  {...sample.devices[0], id:"update", updateAvailable:true},
+  {...sample.devices[0], id:"issue", diagnostics:{capture:{state:"failed"}}},
+  {...sample.devices[0], id:"both", updateAvailable:true, diagnostics:{capture:{state:"error"}}},
+]});
+assert.match(attention, /id="metricAttention">3<\/strong>/, "Count each affected device once");
+assert.match(attention, /Needs attention/);
 assert.ok(!main.includes("Signal Grid"), "The old decorative dashboard shell is still mounted");
 // No executable string injection is used to attach the session controller.
 assert.ok(!/\beval\s*\(/.test(adminUiDefinition.controller));

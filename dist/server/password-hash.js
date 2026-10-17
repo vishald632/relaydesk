@@ -1,7 +1,7 @@
 //#region scripts/webcrypto-random.js
 var webcrypto_random_default = { randomBytes: (length) => crypto.getRandomValues(new Uint8Array(length)) };
 //#endregion
-//#region ../relaydesk-cloudflare/node_modules/bcryptjs/index.js
+//#region node_modules/bcryptjs/index.js
 /**
 * The random implementation to use as a fallback.
 * @type {?function(number):!Array.<number>}

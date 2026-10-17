@@ -197,12 +197,38 @@ if(browserName==='chromium'){
 }else console.log('Manual check still required: operating-system clipboard permissions for',browserName);
 await page.goto('http://127.0.0.1:4178/__test/login');
 await page.setViewportSize({width:1440,height:1000});
-for(const [view,title] of Object.entries({devices:'Devices',sessions:'Live support',recordings:'Recordings',diagnostics:'Diagnostics',automation:'Automation',security:'Security',audit:'Audit history',billing:'Company & billing'})){
+for(const [view,title] of Object.entries({devices:'Devices',recordings:'Recordings',diagnostics:'Diagnostics',automation:'Automation',security:'Security',audit:'Audit history',billing:'Company & billing'})){
  await page.locator('.nav [data-view="'+view+'"]').click();
  await page.locator('#pageTitle').getByText(title,{exact:true}).waitFor();
  assert.ok(await page.locator('#'+view+'View').isVisible(),view+' did not open');
  console.log('Admin navigation passed:',view);
 }
+// Retired bookmarks open Devices and never reintroduce attended sharing controls.
+await page.goto('http://127.0.0.1:4178/admin?view=sessions');
+await page.waitForFunction(()=>window.__drawerSnapshot?.ready===true);
+await page.locator('#devicesView').waitFor({state:'visible'});
+await page.waitForURL(url=>!url.searchParams.has('view'));
+assert.equal(await page.locator('[data-view="sessions"],#newSessionButton,#sessionsView,#createSession').count(),0);
+assert.equal(await page.locator('#metricAttention').count(),1);
+for(const width of [320,390,768,1440])for(const theme of ['light','dark']){
+ await page.setViewportSize({width,height:1000});
+ await page.getByLabel('Theme',{exact:true}).selectOption(theme);
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),`Dashboard overflows at ${width} ${theme}`);
+ for(const selector of ['#refreshButton','#enrollButton']){
+  const box=await page.locator(selector).boundingBox();assert.ok(box&&box.x>=0&&box.x+box.width<=width+1,selector+' outside viewport');
+ }
+ if(width<851){
+  await page.getByRole('button',{name:'Toggle navigation',exact:true}).click();
+  await page.getByRole('navigation',{name:'Primary'}).getByRole('button',{name:'Security',exact:true}).click();
+  await page.locator('#securityView').waitFor({state:'visible'});
+  assert.equal(await page.getByRole('button',{name:'Toggle navigation',exact:true}).getAttribute('aria-expanded'),'false');
+  await page.getByRole('button',{name:'Toggle navigation',exact:true}).click();
+  await page.getByRole('navigation',{name:'Primary'}).getByRole('button',{name:/^Devices/}).click();
+  await page.locator('#devicesView').waitFor({state:'visible'});
+ }
+ if(width===320||width===1440)await page.screenshot({path:`test-results/dashboard-${browserName}-${theme}-${width}.png`,fullPage:true});
+}
+console.log('Dashboard cleanup passed: retired controls absent, old links canonicalized, mobile navigation and both themes at 320/390/768/1440px.');
 await checkAccountEmailPages(browser,browserName);
 await checkMfaPages(browser,browserName);
 assert.deepEqual(errors,[],`Browser page errors: ${errors.join('; ')}`);

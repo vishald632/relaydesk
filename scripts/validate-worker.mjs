@@ -127,7 +127,6 @@ if (
   !adminHtml.includes('keepalive:true') ||
   !adminHtml.includes('Both are also cancelled automatically when the remote viewer stops') ||
   !adminHtml.includes('function maybeAutoConnect()') ||
-  !adminHtml.includes('id="attendedFullscreen"') ||
   !adminHtml.includes('id="createInstallCode"') ||
   !adminHtml.includes('id="installCodeResult"') ||
   !adminHtml.includes('id="adaptiveState"') ||
