@@ -1,8 +1,10 @@
 name: Native viewer Windows UI checks
 on:
   push:
-    branches: [feature/native-viewer, main]
-    paths: [viewer/windows-native/RelayDesk.Viewer/**, viewer/windows-native/tests/**, .github/workflows/native-viewer-ui.yml]
+    branches: [main]
+    paths: ['viewer/windows-native/RelayDesk.Viewer/**', 'viewer/windows-native/tests/**', '.github/workflows/native-viewer-ui.yml']
+  pull_request:
+    paths: ['viewer/windows-native/RelayDesk.Viewer/**', 'viewer/windows-native/tests/**', '.github/workflows/native-viewer-ui.yml']
   workflow_dispatch:
 permissions:
   contents: read
