@@ -3,11 +3,11 @@ import {createServer} from 'node:http';
 import {env,owner,b,sqlite,request as fixtureRequest} from './test-saas.mjs';
 import worker from '../dist/server/index.js';
 // Explicit local-only trial exercise. No real provider requests leave this fixture.
-const fixtureWebhookKey=Buffer.alloc(32,71);let fixtureEvent=0;
+const fixtureWebhookKey=Buffer.alloc(32,71);let fixtureEvent=0,fixtureMail=0;
 const trialEmails=[];const nativeFetch=globalThis.fetch;
 globalThis.fetch=async(url,options)=>{
  if(String(url)==='https://api.resend.com/emails'&&options?.headers?.authorization==='Bearer re_local_onboarding_fixture'){
-  const mail=JSON.parse(options.body);trialEmails.push(mail);return Response.json({id:'local-fixture-'+trialEmails.length});
+  const mail=JSON.parse(options.body),providerId='local-fixture-'+(++fixtureMail);trialEmails.push({...mail,fixtureProviderId:providerId});return Response.json({id:providerId});
  }
  return nativeFetch(url,options);
 };
@@ -34,9 +34,9 @@ const server=createServer(async(req,res)=>{
   }
   if(req.url==='/__test/trial/inbox'){
    const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-   const messages=trialEmails.map((mail,index)=>{
+   const messages=trialEmails.map(mail=>{
     const match=mail.text.match(/https:\/\/\S+/),link=match?new URL(match[0]):null;
-    return '<article><h2>'+escape(mail.subject)+'</h2><p>To: '+escape(mail.to.join(', '))+'</p>'+(link?'<a href="'+escape(link.pathname+link.hash)+'">Open local '+(mail.subject.includes('Verify')?'verification':mail.subject==='You are invited to RelayDesk'?'invitation':'sign-in')+' page</a>':'')+'<form method="post" action="/__test/invitations/delivery"><input type="hidden" name="provider" value="local-fixture-'+(index+1)+'"><label>Simulate delivery <select name="type"><option value="delivered">Delivered</option><option value="bounced">Bounced</option><option value="delivery_delayed">Delayed</option><option value="failed">Failed</option><option value="complained">Spam complaint</option></select></label> <button>Apply local event</button></form></article>';
+    return '<article><h2>'+escape(mail.subject)+'</h2><p>To: '+escape(mail.to.join(', '))+'</p>'+(link?'<a href="'+escape(link.pathname+link.hash)+'">Open local '+(mail.subject.includes('Verify')?'verification':mail.subject==='You are invited to RelayDesk'?'invitation':'sign-in')+' page</a>':'')+'<form method="post" action="/__test/invitations/delivery"><input type="hidden" name="provider" value="'+escape(mail.fixtureProviderId)+'"><label>Simulate delivery <select name="type"><option value="delivered">Delivered</option><option value="bounced">Bounced</option><option value="delivery_delayed">Delayed</option><option value="failed">Failed</option><option value="complained">Spam complaint</option></select></label> <button>Apply local event</button></form></article>';
    }).reverse().join('');
    res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store'});res.end('<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RelayDesk local test inbox</title><style>body{font:16px/1.6 system-ui;max-width:700px;margin:32px auto;padding:16px;color:#172033;background:#f5f7fb}article{padding:20px;margin:16px 0;background:white;border:1px solid #d8dfea;border-radius:12px}a{color:#087e8b}h2{font-size:20px}</style><h1>Local test inbox</h1><p>Synthetic messages only. No email was sent.</p><p><a href="/__test/trial/inbox">Refresh inbox</a> · <a href="/__test/trial/stop">Return to platform owner</a></p>'+(messages||'<p>No messages yet. Submit the local trial signup form, then refresh.</p>')+'</html>');return;
   }

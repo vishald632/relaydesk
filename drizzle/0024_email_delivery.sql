@@ -13,3 +13,5 @@ CREATE INDEX idx_email_delivery_provider ON account_email_delivery_events(provid
 CREATE INDEX idx_email_delivery_retention ON account_email_delivery_events(received_at);
 --> statement-breakpoint
 CREATE INDEX idx_email_outbox_provider ON account_email_outbox(provider_id);
+--> statement-breakpoint
+CREATE INDEX idx_email_outbox_invitation ON account_email_outbox(token_hash,token_kind,created_at DESC,id DESC);
