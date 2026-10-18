@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+async function previewLog(page,name){const bytes=await page.screenshot({type:'jpeg',quality:45,fullPage:true}),encoded=bytes.toString('base64');if(encoded.length<250000){console.log('TEAM_REVIEW_BEGIN:'+name);for(let i=0;i<encoded.length;i+=8000)console.log(encoded.slice(i,i+8000));console.log('TEAM_REVIEW_END:'+name)}}
 export async function checkTeamInvitations(browser,browserName){
  const base='http://127.0.0.1:4178',context=await browser.newContext({serviceWorkers:'block'}),recipient=await browser.newContext({serviceWorkers:'block'}),page=await context.newPage(),join=await recipient.newPage(),errors=[];
  for(const p of [page,join])p.on('pageerror',e=>errors.push(e.message));
@@ -22,9 +23,11 @@ export async function checkTeamInvitations(browser,browserName){
   for(const width of [320,390,768,1440])for(const theme of ['light','dark']){
    await page.setViewportSize({width,height:1100});await page.getByLabel('Theme',{exact:true}).selectOption(theme);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),`Team invitations overflow ${width} ${theme}`);
    if(width===390||width===1440)await page.screenshot({path:`test-results/team-invitations-${browserName}-${width}-${theme}.png`,fullPage:true});
+   if(browserName==='chromium'&&width===390&&theme==='light')await previewLog(page,'management-390-light');
   }
   await join.goto(await mail(inviteEmail,'You are invited to RelayDesk'));await join.locator('#acceptInvitation').waitFor();assert.equal(new URL(join.url()).hash,'','Invitation token must leave the address bar');
   for(const width of [320,390,768,1440])for(const theme of ['light','dark']){await join.setViewportSize({width,height:1000});await join.getByLabel('Theme',{exact:true}).selectOption(theme);assert.ok(await join.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),`Accept invitation overflow ${width} ${theme}`);if(width===390)await join.screenshot({path:`test-results/team-accept-${browserName}-${width}-${theme}.png`,fullPage:true});}
+  if(browserName==='chromium')await previewLog(join,'accept-1440-dark');
   await join.getByLabel('Invited email address',{exact:true}).fill(inviteEmail);await join.getByLabel('Choose a password',{exact:true}).fill(password);await join.getByLabel('Confirm password',{exact:true}).fill('Different passphrase 2026!');await join.getByRole('button',{name:'Accept invitation',exact:true}).click();await join.locator('#message').filter({hasText:'Passwords do not match.'}).waitFor();await join.getByLabel('Confirm password',{exact:true}).fill(password);await join.getByRole('button',{name:'Accept invitation',exact:true}).click();await join.waitForURL('**/login');
   await join.getByLabel('Email address',{exact:true}).fill(inviteEmail);await join.locator('#password').fill(password);await join.getByRole('button',{name:'Sign in',exact:true}).click();await join.waitForURL('**/app/devices');await join.locator('#devicesView').waitFor({state:'visible'});
   assert.equal((await recipient.request.get(base+'/api/admin/team-invitations')).status(),403);assert.equal((await recipient.request.get(base+'/owner/customers')).status(),403);assert.equal(await join.locator('.nav [data-view="security"]').count(),0);

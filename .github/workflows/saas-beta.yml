@@ -32,6 +32,7 @@ jobs:
           npm install --no-save --package-lock=false wrangler@4.150.0
           node scripts/test-account-email-runtime.mjs
           node scripts/test-mfa-runtime.mjs
+          node scripts/test-team-invitations-runtime.mjs
           node scripts/test-turn-runtime.mjs
       - name: Install browser test runtime
         run: |
