@@ -1,7 +1,9 @@
+import {createHmac} from 'node:crypto';
 import {createServer} from 'node:http';
 import {env,owner,b,sqlite,request as fixtureRequest} from './test-saas.mjs';
 import worker from '../dist/server/index.js';
 // Explicit local-only trial exercise. No real provider requests leave this fixture.
+const fixtureWebhookKey=Buffer.alloc(32,71);let fixtureEvent=0;
 const trialEmails=[];const nativeFetch=globalThis.fetch;
 globalThis.fetch=async(url,options)=>{
  if(String(url)==='https://api.resend.com/emails'&&options?.headers?.authorization==='Bearer re_local_onboarding_fixture'){
@@ -12,7 +14,7 @@ globalThis.fetch=async(url,options)=>{
 const server=createServer(async(req,res)=>{
  try{
   if(req.url==='/__test/invitations/start'){
-   Object.assign(env,{PUBLIC_APP_URL:'https://support.example.test',RESEND_API_KEY:'re_local_onboarding_fixture',RESEND_FROM:'RelayDesk <accounts@example.test>'});
+   Object.assign(env,{PUBLIC_APP_URL:'https://support.example.test',RESEND_WEBHOOK_SECRET:'whsec_'+fixtureWebhookKey.toString('base64'),RESEND_API_KEY:'re_local_onboarding_fixture',RESEND_FROM:'RelayDesk <accounts@example.test>'});
    res.writeHead(302,{'set-cookie':['rd_test_auth=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict','rd_test_workspace=owner; Path=/; HttpOnly; SameSite=Strict'],location:'/app/security'});res.end();return;
   }
   if(req.url==='/__test/invitations/age'&&req.method==='POST'){
@@ -20,14 +22,21 @@ const server=createServer(async(req,res)=>{
    sqlite.prepare('UPDATE team_invitations SET last_sent_at=1 WHERE id=?').run(String(body.id||''));res.writeHead(200,{'content-type':'application/json'});res.end('{}');return;
   }
   if(req.url==='/__test/trial/start'){
-   Object.assign(env,{PUBLIC_SIGNUP_ENABLED:'true',PUBLIC_SIGNUP_PLAN_ID:'starter',PUBLIC_APP_URL:'https://support.example.test',RESEND_API_KEY:'re_local_onboarding_fixture',RESEND_FROM:'RelayDesk <accounts@example.test>'});
+   Object.assign(env,{PUBLIC_SIGNUP_ENABLED:'true',PUBLIC_SIGNUP_PLAN_ID:'starter',PUBLIC_APP_URL:'https://support.example.test',RESEND_WEBHOOK_SECRET:'whsec_'+fixtureWebhookKey.toString('base64'),RESEND_API_KEY:'re_local_onboarding_fixture',RESEND_FROM:'RelayDesk <accounts@example.test>'});
    res.writeHead(302,{'set-cookie':'rd_test_auth=real; Path=/; HttpOnly; SameSite=Strict',location:'/signup'});res.end();return;
+  }
+  if(req.url==='/__test/invitations/delivery'&&req.method==='POST'){
+   const chunks=[];let length=0;for await(const chunk of req){length+=chunk.length;if(length>2048)throw Error('Fixture request too large');chunks.push(chunk);}const body=new URLSearchParams(Buffer.concat(chunks).toString());
+   const provider=body.get('provider'),type=body.get('type');if(!/^local-fixture-\d+$/.test(provider||'')||!['delivered','bounced','delivery_delayed','failed','complained'].includes(type))throw Error('Invalid synthetic delivery event');
+   const id='msg_local_delivery_'+(++fixtureEvent),timestamp=String(Math.floor(Date.now()/1000)),raw=JSON.stringify({type:'email.'+type,created_at:new Date().toISOString(),data:{email_id:provider}}),signature=createHmac('sha256',fixtureWebhookKey).update(id+'.'+timestamp+'.'+raw).digest('base64');
+   const result=await worker.fetch(new Request('http://127.0.0.1:4178/api/webhooks/resend',{method:'POST',headers:{'svix-id':id,'svix-timestamp':timestamp,'svix-signature':'v1,'+signature},body:raw}),env);if(!result.ok)throw Error('Synthetic delivery event failed: '+await result.text());
+   res.writeHead(303,{location:'/__test/trial/inbox'});res.end();return;
   }
   if(req.url==='/__test/trial/inbox'){
    const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-   const messages=trialEmails.map(mail=>{
+   const messages=trialEmails.map((mail,index)=>{
     const match=mail.text.match(/https:\/\/\S+/),link=match?new URL(match[0]):null;
-    return '<article><h2>'+escape(mail.subject)+'</h2><p>To: '+escape(mail.to.join(', '))+'</p>'+(link?'<a href="'+escape(link.pathname+link.hash)+'">Open local '+(mail.subject.includes('Verify')?'verification':mail.subject==='You are invited to RelayDesk'?'invitation':'sign-in')+' page</a>':'')+'</article>';
+    return '<article><h2>'+escape(mail.subject)+'</h2><p>To: '+escape(mail.to.join(', '))+'</p>'+(link?'<a href="'+escape(link.pathname+link.hash)+'">Open local '+(mail.subject.includes('Verify')?'verification':mail.subject==='You are invited to RelayDesk'?'invitation':'sign-in')+' page</a>':'')+'<form method="post" action="/__test/invitations/delivery"><input type="hidden" name="provider" value="local-fixture-'+(index+1)+'"><label>Simulate delivery <select name="type"><option value="delivered">Delivered</option><option value="bounced">Bounced</option><option value="delivery_delayed">Delayed</option><option value="failed">Failed</option><option value="complained">Spam complaint</option></select></label> <button>Apply local event</button></form></article>';
    }).reverse().join('');
    res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store'});res.end('<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RelayDesk local test inbox</title><style>body{font:16px/1.6 system-ui;max-width:700px;margin:32px auto;padding:16px;color:#172033;background:#f5f7fb}article{padding:20px;margin:16px 0;background:white;border:1px solid #d8dfea;border-radius:12px}a{color:#087e8b}h2{font-size:20px}</style><h1>Local test inbox</h1><p>Synthetic messages only. No email was sent.</p><p><a href="/__test/trial/inbox">Refresh inbox</a> · <a href="/__test/trial/stop">Return to platform owner</a></p>'+(messages||'<p>No messages yet. Submit the local trial signup form, then refresh.</p>')+'</html>');return;
   }
@@ -36,7 +45,7 @@ const server=createServer(async(req,res)=>{
    res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify({emails:trialEmails}));return;
   }
   if(req.url==='/__test/trial/stop'){
-   env.PUBLIC_SIGNUP_ENABLED='false';delete env.RESEND_API_KEY;delete env.RESEND_FROM;delete env.PUBLIC_APP_URL;trialEmails.length=0;
+   env.PUBLIC_SIGNUP_ENABLED='false';delete env.RESEND_WEBHOOK_SECRET;delete env.RESEND_API_KEY;delete env.RESEND_FROM;delete env.PUBLIC_APP_URL;trialEmails.length=0;
    res.writeHead(302,{'set-cookie':['rd_test_auth=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict','rd_test_workspace=owner; Path=/; HttpOnly; SameSite=Strict'],location:'/owner/overview'});res.end();return;
   }
   if(req.url.startsWith('/__test/login')){const workspace=new URL(req.url,'http://127.0.0.1:4178').searchParams.get('workspace');res.writeHead(302,{'set-cookie':'rd_test_workspace='+ (workspace==='bravo'?'bravo':'owner')+'; Path=/; HttpOnly; SameSite=Strict',location:'/admin?view=billing'});res.end();return;}

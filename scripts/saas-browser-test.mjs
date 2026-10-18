@@ -1,3 +1,4 @@
+import {checkEmailDelivery} from './email-delivery-browser-check.mjs';
 import {checkTeamInvitations} from './team-invitations-browser-check.mjs';
 import {checkTrialOnboarding} from './trial-onboarding-browser-check.mjs';
 import {checkOwnerConsole} from './owner-console-browser-check.mjs';
@@ -283,4 +284,5 @@ console.log('Browser checks passed: billing navigation, actual API company creat
 await checkOwnerConsole(browser,browserName);
 await checkTrialOnboarding(browser,browserName);
 await checkTeamInvitations(browser,browserName);
+await checkEmailDelivery(browser,browserName);
 await browser.close();

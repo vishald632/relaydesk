@@ -13,7 +13,8 @@ PUBLIC_APP_URL = "https://support.printnexas.com"
 PUBLIC_SIGNUP_ENABLED = "false"
 ADMIN_MFA_REQUIRED = "false" # Enable after administrators enroll and save recovery codes.
 PUBLIC_SIGNUP_PLAN_ID = "starter"
-# RESEND_API_KEY and RESEND_FROM are configured as Worker secrets; never commit credentials.
+# RESEND_API_KEY, RESEND_FROM and RESEND_WEBHOOK_SECRET are Worker secrets; never commit credentials.
+# Delivery endpoint: POST /api/webhooks/resend. See docs/email-delivery-stage-d.md.
 
 [[d1_databases]]
 binding = "DB"

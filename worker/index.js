@@ -1,3 +1,4 @@
+import {emailDelivery} from './email-delivery.js';
 import {teamInvitations} from './team-invitations.js';
 import {invitationPage} from './invitation-page.js';
 import {publicTrialOffer} from './account-email.js';
@@ -3670,6 +3671,7 @@ async function passwordLogout(request,env,ctx) {
 async function router(request, env, ctx) {
   const url = new URL(request.url);
   const { pathname } = url;
+  if(pathname==='/api/webhooks/resend'&&request.method==='POST')return emailDelivery(env,{HttpError,json}).webhook(request);
   if (request.headers.get("x-relaydesk-view-only") === "1" && request.method !== "GET" && /^\/api\/admin\/devices\/[^/]+\/(commands|operations|repair|uninstall|revoke|restore|rotate-secret|native-launch|wake|wake-settings|files)(?:\/|$)/.test(pathname)) {
     const body = /\/commands$/.test(pathname) ? await parseBody(request.clone(),4096) : {};
     const safeRelease = ["privacy-screen","local-input"].includes(body.type) && body.payload?.enabled === false;
@@ -3705,7 +3707,7 @@ async function router(request, env, ctx) {
   }
   if(pathname.startsWith("/api/owner/")&&request.method==="GET"){
     const user=await requireAdmin(request,env);requirePlatform(user);
-    const service=ownerConsole(env,{HttpError,json,invitationListing:(id,url)=>teamInvite(env).listing(id,url),saas:saas(env),readFirst:(sql,...values)=>dbFirst(env,sql,...values),readAll:(sql,...values)=>dbAll(env,sql,...values)});
+    const service=ownerConsole(env,{HttpError,json,invitationSummary:id=>teamInvite(env).summary(id),invitationListing:(id,url)=>teamInvite(env).listing(id,url),saas:saas(env),readFirst:(sql,...values)=>dbFirst(env,sql,...values),readAll:(sql,...values)=>dbAll(env,sql,...values)});
     if(pathname==="/api/owner/overview")return service.overview(user);
     if(pathname==="/api/owner/companies")return service.companies(user,url);
     const match=pathname.match(/^\/api\/owner\/companies\/([^/]+)$/);if(match)return service.details(user,decodeURIComponent(match[1]),url);
@@ -3737,7 +3739,7 @@ async function router(request, env, ctx) {
     if(request.method==='GET')return service.list(user,url);
     if(request.method==='POST')return service.create(request,user,ctx);
   }
-  const invitationAction=pathname.match(/^\/api\/admin\/team-invitations\/([^/]+)\/(resend|revoke)$/);
+  const invitationAction=pathname.match(/^\/api\/admin\/team-invitations\/([^/]+)\/(resend|revoke|correct)$/);
   if(invitationAction&&request.method==='POST')return teamInvite(env).change(request,await requireAdmin(request,env),decodeURIComponent(invitationAction[1]),invitationAction[2],ctx);
   if (pathname === "/api/auth/signup" && request.method === "POST") return accountMail(env).signup(request,ctx);
   if (pathname === "/api/auth/verify-email" && request.method === "POST") return accountMail(env).verify(request,ctx);

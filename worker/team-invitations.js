@@ -1,3 +1,4 @@
+import {deliveryProjection} from './email-delivery.js';
 import {accountEmailConfig} from './account-email.js';
 // Invitations carry no account authority until the atomic accept transaction commits.
 export function teamInvitations(env,dep){
@@ -16,10 +17,22 @@ export function teamInvitations(env,dep){
   let cursor=null;const raw=url.searchParams.get('cursor');if(raw){try{cursor=JSON.parse(atob(raw));if(!Number.isSafeInteger(cursor.time)||cursor.time<0||typeof cursor.id!=='string'||!cursor.id||cursor.id.length>120)throw Error();}catch{throw new HttpError(400,'Invalid invitation cursor.');}}
   const values=[workspaceId];let where='i.workspace_id=?';if(cursor){where+=' AND (i.created_at<? OR (i.created_at=? AND i.id<?))';values.push(cursor.time,cursor.time,cursor.id);}
   const rows=(await stmt(`SELECT i.id,i.email,i.name,i.role,i.status,i.created_at,i.expires_at,i.last_sent_at,i.revision,i.accepted_at,
-   (SELECT o.status FROM account_email_outbox o WHERE o.token_hash=i.token_hash AND o.token_kind='invite' ORDER BY o.created_at DESC,o.id DESC LIMIT 1) AS email_status
+   (SELECT COALESCE(${deliveryProjection},CASE WHEN o.status='sent' THEN 'provider_accepted' ELSE o.status END) FROM account_email_outbox o WHERE o.token_hash=i.token_hash AND o.token_kind='invite' ORDER BY o.created_at DESC,o.id DESC LIMIT 1) AS email_status
    FROM team_invitations i WHERE ${where} ORDER BY i.created_at DESC,i.id DESC LIMIT 26`,...values).all()).results||[];
   const more=rows.length>25,items=rows.slice(0,25),last=items.at(-1);
-  return {invitations:items.map(r=>({id:r.id,email:r.email,name:r.name,role:r.role,status:r.status==='pending'&&Number(r.expires_at)<=Date.now()?'expired':r.status,createdAt:Number(r.created_at),expiresAt:Number(r.expires_at),lastSentAt:Number(r.last_sent_at),revision:Number(r.revision),acceptedAt:r.accepted_at?Number(r.accepted_at):null,emailStatus:r.email_status==='sent'?'provider_accepted':r.email_status||'unavailable'})),nextCursor:more?btoa(JSON.stringify({time:Number(last.created_at),id:last.id})):null,emailConfigured:Boolean(accountEmailConfig(env)),seatsReserved:false};
+  return {invitations:items.map(r=>({id:r.id,email:r.email,name:r.name,role:r.role,status:r.status==='pending'&&Number(r.expires_at)<=Date.now()?'expired':r.status,createdAt:Number(r.created_at),expiresAt:Number(r.expires_at),lastSentAt:Number(r.last_sent_at),revision:Number(r.revision),acceptedAt:r.accepted_at?Number(r.accepted_at):null,emailStatus:r.email_status==='sent'?'provider_accepted':r.email_status||'unavailable'})),nextCursor:more?btoa(JSON.stringify({time:Number(last.created_at),id:last.id})):null,emailConfigured:Boolean(accountEmailConfig(env)),seatsReserved:false,deliveryTrackingConfigured:Boolean(env.RESEND_WEBHOOK_SECRET)};
+ }
+ async function summary(workspaceId){
+  const row=await first(`SELECT
+   SUM(CASE WHEN status='pending' AND expires_at>? THEN 1 ELSE 0 END) AS pending,
+   SUM(CASE WHEN status='accepted' THEN 1 ELSE 0 END) AS accepted,
+   SUM(CASE WHEN status='revoked' THEN 1 ELSE 0 END) AS revoked,
+   SUM(CASE WHEN status='expired' OR (status='pending' AND expires_at<=?) THEN 1 ELSE 0 END) AS expired,
+   SUM(CASE WHEN status='pending' AND expires_at>? AND email_status IN ('failed','bounced','complained','delayed') THEN 1 ELSE 0 END) AS deliveryIssues
+   FROM (SELECT i.status,i.expires_at,
+   (SELECT COALESCE(${deliveryProjection},CASE WHEN o.status='sent' THEN 'provider_accepted' ELSE o.status END) FROM account_email_outbox o WHERE o.token_hash=i.token_hash AND o.token_kind='invite' ORDER BY o.created_at DESC,o.id DESC LIMIT 1) AS email_status
+   FROM team_invitations i WHERE i.workspace_id=?)`,Date.now(),Date.now(),Date.now(),workspaceId);
+  return Object.fromEntries(Object.entries(row).map(([key,value])=>[key,Number(value||0)]));
  }
  async function create(request,user,ctx){
   admin(user,true);const cfg=config(),body=await parseBody(request,4096),email=cleanText(body.email,200).trim().toLowerCase(),name=cleanText(body.name,100).trim(),role=body.role;
@@ -37,22 +50,25 @@ export function teamInvitations(env,dep){
   await audit(user,request,'team.invitation.created',{invitationId:id,role});await mail.kick(ctx);return json({ok:true,invitationId:id,expiresAt},{status:201});
  }
  async function change(request,user,id,action,ctx){
-  admin(user,true);const body=await parseBody(request,1024),expected=revision(body),row=await first('SELECT * FROM team_invitations WHERE id=? AND workspace_id=?',id,user.workspaceId);
+  admin(user,true);const body=await parseBody(request,2048),expected=revision(body),row=await first('SELECT * FROM team_invitations WHERE id=? AND workspace_id=?',id,user.workspaceId);
   if(!row)throw new HttpError(404,'Invitation not found.');if(row.status!=='pending'||row.revision!==expected)throw new HttpError(409,'Invitation changed. Refresh the list.');
   const now=Date.now();let result;
   if(action==='revoke')result=await env.DB.batch([stmt("UPDATE team_invitations SET status='revoked',revision=revision+1 WHERE id=? AND workspace_id=? AND status='pending' AND revision=?",id,user.workspaceId,expected),cancel(row.token_hash)]);
   else{
-   const cfg=config();await seat(user.workspaceId);if(now-Number(row.last_sent_at)<60000)throw new HttpError(429,'Wait one minute before resending this invitation.');await mail.reserve(request,row.email);
-   if(await first('SELECT id FROM technicians WHERE lower(email)=?',row.email))throw new HttpError(409,'This email is unavailable for a new invitation.');
+   const cfg=config();await seat(user.workspaceId);
+   const email=action==='correct'?cleanText(body.email,200).trim().toLowerCase():row.email;
+   if(!/^[^\s@<>\r\n]+@[^\s@<>\r\n]+\.[^\s@<>\r\n]+$/.test(email)||action==='correct'&&email===row.email)throw new HttpError(400,'Enter a different valid email address.');if(now-Number(row.last_sent_at)<60000)throw new HttpError(429,'Wait one minute before resending this invitation.');await mail.reserve(request,email);
+   if(await first('SELECT id FROM technicians WHERE lower(email)=?',email))throw new HttpError(409,'This email is unavailable for a new invitation.');
+   if(action==='resend'&&await first("SELECT o.id FROM account_email_outbox o JOIN account_email_delivery_events e ON e.provider_id=o.provider_id WHERE o.token_hash=? AND e.status IN ('bounced','complained') LIMIT 1",row.token_hash))throw new HttpError(409,'Delivery was bounced or reported as spam. Correct the email address or revoke this invitation.');
    // Keep the raw token only in the encrypted outbox payload, never in admin JSON.
    const token=randomToken('join',32),tokenHash=await hashToken(token),workspace=await first('SELECT name FROM workspaces WHERE id=?',user.workspaceId),expiresAt=now+86400000;
-   const prepared=await mail.prepare({kind:'invite',to:row.email,link:cfg.origin+'/invite#token='+encodeURIComponent(token),expiresAt,tokenHash,tokenKind:'invite',company:workspace.name,role:row.role,when:{sql:"EXISTS(SELECT 1 FROM team_invitations WHERE id=? AND token_hash=? AND status='pending' AND revision=?)",values:[id,tokenHash,expected+1]}});
-   result=await env.DB.batch([stmt("UPDATE team_invitations SET token_hash=?,created_by=?,last_sent_at=?,expires_at=?,revision=revision+1 WHERE id=? AND workspace_id=? AND status='pending' AND revision=? AND last_sent_at<=?",tokenHash,user.technicianId,now,expiresAt,id,user.workspaceId,expected,now-60000),cancel(row.token_hash),
+   const prepared=await mail.prepare({kind:'invite',to:email,link:cfg.origin+'/invite#token='+encodeURIComponent(token),expiresAt,tokenHash,tokenKind:'invite',company:workspace.name,role:row.role,when:{sql:"EXISTS(SELECT 1 FROM team_invitations WHERE id=? AND token_hash=? AND status='pending' AND revision=?)",values:[id,tokenHash,expected+1]}});
+   try{result=await env.DB.batch([stmt("UPDATE team_invitations SET email=?,token_hash=?,created_by=?,last_sent_at=?,expires_at=?,revision=revision+1 WHERE id=? AND workspace_id=? AND status='pending' AND revision=? AND last_sent_at<=?",email,tokenHash,user.technicianId,now,expiresAt,id,user.workspaceId,expected,now-60000),cancel(row.token_hash),
     prepared.statement,
-   ]);
+   ]);}catch(e){if(String(e.message).includes('UNIQUE'))throw new HttpError(409,'An invitation already exists for that email. Refresh invitations.');throw e;}
   }
   if(!result[0].meta?.changes)throw new HttpError(409,'Invitation changed. Refresh the list.');
-  await audit(user,request,'team.invitation.'+(action==='revoke'?'revoked':'resent'),{invitationId:id});if(action==='resend')await mail.kick(ctx);return json({ok:true});
+  await audit(user,request,'team.invitation.'+(action==='revoke'?'revoked':action==='correct'?'corrected':'resent'),{invitationId:id});if(action!=='revoke')await mail.kick(ctx);return json({ok:true});
  }
  async function resolve(request){
   const body=await parseBody(request,4096),token=String(body.token||'').slice(0,200),hash=await hashToken(token);
@@ -78,5 +94,5 @@ export function teamInvitations(env,dep){
   await audit({id:userId,email:row.email,workspaceId:row.workspace_id},request,'team.invitation.accepted',{invitationId:row.id,role:row.role});
   return json({ok:true,message:'Invitation accepted. Sign in with your email and password.'});
  }
- return {list,listing,create,change,preview,accept};
+ return {list,listing,summary,create,change,preview,accept};
 }
