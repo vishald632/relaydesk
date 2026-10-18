@@ -324,6 +324,12 @@ for(const mode of ['connect','view','denied','viewer','closed']){
   check(report.dashboardVersion===DASHBOARD_VERSION&&report.viewport.width===390&&report.inbound.framesDecoded===2,'Download diagnostics include current dashboard version, viewport and decoder evidence');
   check(!JSON.stringify(report).includes('not exported'),'Playback diagnostics use an allowlist of safe counters');
 }
+{
+  const h=harness(),pc=h.context.createRealtimePeer(h.ctx),video=h.element('realtimeScreen');h.state.acquireAfterVideo=true;h.state.viewerReadOnly=true;video.paused=true;
+  h.api=async()=>({isController:true,mode:'controller'});pc.ontrack({track:{muted:false},streams:[{}]});video.onplaying();await flush();
+  check(!pc.relaydeskFrameReported&&h.requests.length===0,'A stale playing event on paused video cannot report a first frame or acquire control');
+  video.paused=false;video.onplaying();await flush();check(pc.relaydeskFrameReported&&h.requests.length===1,'Actual resumed playback records first display and only then requests control');
+}
 const startupFixture=[];
 for(const parallel of [false,true]){
   const h=harness();h.ctx.startedAt=100000;h.ctx.transportDisabled=!parallel;h.peerIceState="gathering";

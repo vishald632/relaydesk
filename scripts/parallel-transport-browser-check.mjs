@@ -15,7 +15,7 @@ export async function checkParallelTransport(browser,browserName){
     await page.evaluate(({streamless,mobile,blocked})=>{window.runParallelFixture=async()=>{
       const elements=new Map(),operations=[],playbackErrors=[];
       let resumeAllowed=!blocked;const originalPlay=HTMLMediaElement.prototype.play;
-      HTMLMediaElement.prototype.play=function(){if(!resumeAllowed)return Promise.reject(new DOMException("Fixture requires a tap","NotAllowedError"));const playing=originalPlay.call(this);playing.catch(error=>playbackErrors.push(error.name+': '+error.message));return playing};
+      HTMLMediaElement.prototype.play=function(){if(!resumeAllowed){this.pause();return Promise.reject(new DOMException("Fixture requires a tap","NotAllowedError"));}const playing=originalPlay.call(this);playing.catch(error=>playbackErrors.push(error.name+': '+error.message));return playing};
       window.$=id=>{
         if(!elements.has(id)){const el=document.createElement(id==='realtimeScreen'?'video':id==='resumeVideo'?'button':'div');el.id=id;if(id==='realtimeScreen'){el.muted=true;el.autoplay=!blocked;el.playsInline=true}if(id==='resumeVideo'){el.hidden=true;el.textContent="Tap to display screen";el.addEventListener("click",()=>{resumeAllowed=true},true)}document.body.append(el);elements.set(id,el)}
         return elements.get(id);

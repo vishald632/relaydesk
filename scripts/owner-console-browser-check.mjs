@@ -24,6 +24,7 @@ export async function checkOwnerConsole(browser,browserName){
     // rendering when the local browser download is unavailable.
     const encoded=bytes.toString('base64');if(encoded.length<300000){console.log('CONSOLE_REVIEW_BEGIN:'+name);for(let i=0;i<encoded.length;i+=8000)console.log(encoded.slice(i,i+8000));console.log('CONSOLE_REVIEW_END:'+name)}
    }
+   if(width<760)assert.equal(await page.locator('.customer-workspace td[data-label="Ends"]').first().evaluate(cell=>getComputedStyle(cell,"::before").content),'"Ends"',"Customer card inherited a device-table label");
    if(width===390){await page.getByRole('button',{name:'Toggle navigation',exact:true}).click();await page.getByRole('dialog',{name:'Workspace navigation',exact:true}).waitFor();await page.keyboard.press('Escape');assert.equal(await page.getByRole('dialog',{name:'Workspace navigation',exact:true}).count(),0);}
   }
   await page.setViewportSize({width:1440,height:1000});await page.goto('http://127.0.0.1:4178/owner/overview');await page.getByRole('button',{name:'Open my workspace',exact:true}).first().click();await page.waitForURL('**/app/devices');await page.locator('#devicesView').waitFor({state:'visible'});await page.getByRole('button',{name:'Back to platform',exact:true}).click();await page.waitForURL('**/owner/overview');
