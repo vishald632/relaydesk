@@ -2,7 +2,11 @@
 
 Private source repository for RelayDesk on support.printnexas.com.
 
-Current snapshot: dashboard 2.5.0, Windows native agent 2.6.11.
+Current review snapshot: dashboard 2.5.26, Windows native agent 2.6.14.
+
+The Stage A console upgrade is reviewed on `feature/saas-console-stage-a`, based
+on `fix/mobile-direct-video` (PR #27). The older `main` branch is not the latest
+SaaS snapshot. See [Stage A architecture and review](docs/saas-console-stage-a.md).
 
 ## Development
 
