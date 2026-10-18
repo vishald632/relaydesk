@@ -2,12 +2,12 @@
 
 Private source repository for RelayDesk on support.printnexas.com.
 
-Current review snapshot: dashboard 2.5.27, Windows native agent 2.6.14.
+Current review snapshot: dashboard 2.5.28, Windows native agent 2.6.14.
 
-The Stage B onboarding review is on `feature/saas-onboarding-stage-b`, based on
-`feature/saas-console-stage-a` (PR #28). The older `main` branch is not the latest
-SaaS snapshot. See [Stage B trial onboarding and review](docs/saas-onboarding-stage-b.md).
-This review adds migration 0022; public signup remains disabled until a separate rollout.
+The Stage C team-invitation review is on `feature/saas-team-invitations`, based on
+`feature/saas-onboarding-stage-b` (PR #29). The older `main` branch is not the latest
+SaaS snapshot. See [Stage C team invitations and review](docs/saas-team-invitations-stage-c.md).
+This review adds migration 0023; public signup remains disabled until a separate rollout.
 
 ## Development
 

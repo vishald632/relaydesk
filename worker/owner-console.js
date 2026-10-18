@@ -1,6 +1,6 @@
 import {onboardingProjection,onboardingState} from './onboarding.js';
 // Read-only platform metadata. These endpoints never issue viewer/control leases.
-export function ownerConsole(env,{HttpError,json,saas,readFirst,readAll}) {
+export function ownerConsole(env,{HttpError,json,saas,readFirst,readAll,invitationListing}) {
   function owner(user){if(!user.platformAdmin||user.role!=='administrator'||user.nativeLaunchId)throw new HttpError(403,'Platform administrator access is required.');}
   const describe=row=>({id:row.id,name:row.workspace_name,status:row.workspace_status,createdAt:Number(row.created_at),needsSetup:Boolean(row.needs_setup),onboarding:onboardingState(row),subscription:saas.subscription(row),usage:{devices:Number(row.device_count),technicians:Number(row.technician_count)}});
   const companySelect=`SELECT ${onboardingProjection},w.id,w.name AS workspace_name,w.status AS workspace_status,w.created_at,s.plan_id,s.status,s.expires_at,s.revision,
@@ -42,6 +42,7 @@ export function ownerConsole(env,{HttpError,json,saas,readFirst,readAll}) {
     const tab=url.searchParams.get('tab')||'overview',cursor=paging(url),where=['workspace_id=?'],values=[id];
     if(cursor){where.push('(created_at<? OR (created_at=? AND id<?))');values.push(cursor.time,cursor.time,cursor.id);}
     const condition=where.join(' AND ');let rows=[];
+    if(tab==='invitations'){const list=await invitationListing(id,url);return json({company:describe(row),tab,items:list.invitations,nextCursor:list.nextCursor,remoteAccessGranted:false});}
     if(tab==='users')rows=await readAll(`SELECT id,name,email,role,status,totp_enabled AS mfaEnabled,(password_hash IS NOT NULL) AS setupComplete,created_at FROM technicians WHERE ${condition} ORDER BY created_at DESC,id DESC LIMIT 26`,...values);
     else if(tab==='devices')rows=await readAll(`SELECT id,name,hostname,agent_version AS agentVersion,last_seen_at AS lastSeenAt,revoked_at AS revokedAt,created_at FROM devices WHERE ${condition} ORDER BY created_at DESC,id DESC LIMIT 26`,...values);
     else if(tab==='activity'||tab==='subscription')rows=await readAll(`SELECT id,action,detail_json,created_at FROM subscription_events WHERE ${condition} ORDER BY created_at DESC,id DESC LIMIT 26`,...values);
