@@ -30,7 +30,7 @@ function harness() {
     removeEventListener(name, callback) { this.listeners.get(name)?.delete(callback); }
     emit(name, value) { for(const callback of this.listeners.get(name)||[])callback(value); }
   }
-  ctx.pc = new FakePeer();
+  ctx.pc = new FakePeer();ctx.pc.relaydeskFrameReported=true;
   h.context = vm.createContext({
     state, liveInput:{deviceId:"",started:false,start(){},stop(){}}, $: h.element, crypto: webcrypto, AbortSignal, RTCPeerConnection: FakePeer, MediaStream: class {}, rtcConfig: {}, Date: class extends Date { static now() { return now; } },
     setTimeout(callback, ms) { const id = ++timerId; timers.set(id, { callback, at: now + ms }); return id; }, clearTimeout(id) { timers.delete(id); }, setInterval() { return ++timerId; }, clearInterval() {},
@@ -103,7 +103,7 @@ for (const status of [500, 502, 503, undefined]) {
   check(h.element("adaptiveState").textContent === "Stable", "Static content has a stable status, not a false freeze error");
 }
 {
-  const h = harness(); h.element("realtimeScreen").videoWidth = 0; h.element("realtimeScreen").readyState = 0;
+  const h = harness(); h.ctx.pc.relaydeskFrameReported=false; h.element("realtimeScreen").videoWidth = 0; h.element("realtimeScreen").readyState = 0;
   await h.context.updateRealtimeStats(h.ctx); h.advance(16_000); await h.context.updateRealtimeStats(h.ctx);
   check(h.ctx.reconnecting && h.ctx.subscriberRecoveryCount === 1, "No first video frame triggers bounded subscriber recovery");
 }
@@ -209,7 +209,13 @@ function dashboardFunction(name) {
   prepared=null;h.context.isMobileViewer=()=>true;h.context.location.assign=url=>{check(prepared!==null,'Mobile starts preparation before navigating');launched=url};
   h.context.openViewerWindow('device-1',true);
   check(prepared.body.viewerId===new URL(launched,'https://example.test').searchParams.get('launchViewer')&&prepared.body.viewOnly===true,'Mobile retry uses the same viewer lease and view-only intent');
-  h.context.isMobileViewer=()=>false;
+  check(!new URL(launched,'https://example.test').searchParams.has('acquireAfterVideo'),'Explicit View only never requests automatic control');
+  h.context.openViewerWindow('device-1',false);
+  const directMobile=new URL(launched,'https://example.test');
+  check(prepared.body.viewOnly===true&&directMobile.searchParams.get('access')==='view'&&directMobile.searchParams.get('acquireAfterVideo')==='1','Mobile direct Connect starts video read-only with separate post-video control intent');
+  h.state.security={current:{role:'viewer'}};h.context.openViewerWindow('device-1',false);
+  check(!new URL(launched,'https://example.test').searchParams.has('acquireAfterVideo'),'Viewer role cannot create post-video control intent');
+  h.state.security=null;h.context.isMobileViewer=()=>false;
   prepared=null;h.state.devices[0].online=false;h.context.openViewerWindow('device-1');
   check(prepared===null,'Opening an offline device cannot create a background publisher');
 }
@@ -267,6 +273,55 @@ for(const displayedFrame of [false,true]){
   const h=harness();h.ctx.transportChannel={id:7};h.ctx.pc.relaydeskFrameReported=displayedFrame;
   h.context.releaseRealtimePeer(h.ctx);
   check(!!h.ctx.transportDisabled===!displayedFrame,'Connected transport without a first frame switches recovery to media-only; successful playback keeps parallel support');
+}
+// Reproduce decoded-but-undisplayed media, a policy rejection, and a real
+// gesture callback without involving remote input or forced control takeover.
+{
+  const h=harness(),pc=h.context.createRealtimePeer(h.ctx),video=h.element('realtimeScreen');
+  video.play=()=>Promise.reject(Object.assign(new Error('gesture required'),{name:'NotAllowedError'}));
+  pc.ontrack({track:{muted:false},streams:[{}]});await flush();
+  check(h.ctx.playbackBlocked&&!h.element('resumeVideo').hidden,'Autoplay denial exposes a working resume button');
+  h.samples=new Map([['video',{type:'inbound-rtp',kind:'video',framesDecoded:80,bytesReceived:2000}]]);
+  await h.context.updateRealtimeStats(h.ctx);h.advance(30000);await h.context.updateRealtimeStats(h.ctx);
+  check(h.ctx.pc===pc&&!pc.closed&&!h.ctx.reconnecting,'Policy-blocked playback preserves its connected peer instead of a reconnect loop');
+  let stopped=0;video.play=async()=>{};
+  h.element('resumeVideo').onclick({preventDefault(){},stopPropagation(){stopped++}});await flush();video.onplaying();
+  check(stopped===1&&h.element('resumeVideo').hidden&&pc.relaydeskFrameReported&&!h.ctx.playbackBlocked,'Resume gesture starts video, hides prompt and records first display without forwarding a remote click');
+  check(video.muted&&video.defaultMuted&&video.playsInline,'Playback reasserts silent inline properties');
+  h.context.releaseRealtimePeer(h.ctx);
+  check(h.element('resumeVideo').onclick===null&&video.onpause===null&&video.onloadeddata===null,'Peer cleanup removes playback actions and media handlers');
+}
+{
+  const h=harness(),pc=h.context.createRealtimePeer(h.ctx);h.ctx.transportChannel={id:7};
+  h.samples=new Map([['video',{type:'inbound-rtp',kind:'video',framesDecoded:80,bytesReceived:2000}]]);
+  await h.context.updateRealtimeStats(h.ctx);h.advance(16000);await h.context.updateRealtimeStats(h.ctx);
+  check(pc.closed===1&&h.ctx.transportDisabled&&h.ctx.reconnecting,'Decoded frames with no presentation trigger media-only recovery after the bounded wait');
+}
+for(const mode of ['connect','view','denied','viewer','closed']){
+  const h=harness(),pc=h.context.createRealtimePeer(h.ctx);h.state.viewerReadOnly=true;h.state.acquireAfterVideo=mode!=='view';
+  if(mode==='viewer')h.state.security={current:{role:'viewer'}};
+  h.api=async()=>({mode:mode==='denied'?'view-only':'controller',isController:mode!=='denied'});
+  pc.ontrack({track:{muted:false},streams:[{}]});await flush();
+  check(h.requests.length===0,mode+': input control is never requested before video playback');
+  if(mode==='closed')h.ctx.closed=true;
+  h.element('realtimeScreen').onplaying();await flush();
+  const control=h.requests.filter(r=>r.path.endsWith('/control/acquire'));
+  check(control.length===(['connect','denied'].includes(mode)?1:0),mode+': only explicit mobile Connect requests post-display control');
+  if(control.length)check(control[0].body.force===false,mode+': automatic acquisition cannot force takeover');
+  check(h.state.viewerReadOnly===(mode!=='connect'),mode+': denied, viewer-only and closed sessions retain read-only intent');
+}
+{
+  const h=harness(),pc=h.context.createRealtimePeer(h.ctx);h.state.acquireAfterVideo=true;h.state.viewerReadOnly=true;let resolve;
+  h.api=()=>new Promise(done=>{resolve=done});pc.ontrack({track:{muted:false},streams:[{}]});h.element('realtimeScreen').onplaying();
+  h.ctx.closed=true;resolve({isController:true,mode:'controller'});await flush();
+  check(h.state.viewerReadOnly,'Late acquisition response cannot activate a closed viewer');
+}
+{
+  const h=harness();h.context.window={innerWidth:390,innerHeight:844};h.context.navigator={userAgent:'fixture mobile',platform:'fixture'};
+  h.context.videoPlaybackDiagnostics(h.ctx,{bytesReceived:50,framesDecoded:2,secret:'not exported',candidateUrl:'not exported'});
+  const report=h.context.window.relaydeskVideoDiagnostics;
+  check(report.dashboardVersion==='2.5.25'&&report.viewport.width===390&&report.inbound.framesDecoded===2,'Download diagnostics include current dashboard version, viewport and decoder evidence');
+  check(!JSON.stringify(report).includes('not exported'),'Playback diagnostics use an allowlist of safe counters');
 }
 const startupFixture=[];
 for(const parallel of [false,true]){

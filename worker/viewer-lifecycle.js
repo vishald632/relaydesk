@@ -1,3 +1,5 @@
+import { DASHBOARD_VERSION } from "./release-metadata.js";
+
 // This script runs inside the authenticated dashboard. Keeping lifecycle code in
 // one module lets the regression harness exercise the same code shipped to users.
 export const viewerLifecycleScript = String.raw`
@@ -47,6 +49,58 @@ export const viewerLifecycleScript = String.raw`
   }
   function transientRealtimeError(error){return error&&(error.name==="TimeoutError"||error.name==="AbortError"||!error.status||error.status>=500)}
   function harmlessVideoPlayError(error){return error&&(error.name==="AbortError"||/interrupted by a new load request/i.test(error.message||""))}
+  function videoPlaybackDiagnostics(ctx,inbound){
+    if(typeof window==="undefined"||!realtimeCurrent(ctx))return;
+    var video=$("realtimeScreen"),pc=ctx.pc;
+    // Deliberately omit SDP, ICE addresses, candidate URLs and credentials.
+    window.relaydeskVideoDiagnostics={dashboardVersion:"${DASHBOARD_VERSION}",capturedAt:new Date().toISOString(),
+      browser:typeof navigator==="undefined"?null:{userAgent:String(navigator.userAgent||"").slice(0,350),platform:String(navigator.platform||"").slice(0,80)},
+      viewport:{width:window.innerWidth,height:window.innerHeight},connectionState:pc&&pc.connectionState,iceConnectionState:pc&&pc.iceConnectionState,
+      playback:{paused:video.paused,readyState:video.readyState,width:video.videoWidth,height:video.videoHeight,muted:video.muted,playsInline:video.playsInline,displayed:!!(pc&&pc.relaydeskFrameReported),blocked:!!ctx.playbackBlocked,error:ctx.playbackError||null},
+      track:ctx.videoTrack?{muted:ctx.videoTrack.muted,readyState:ctx.videoTrack.readyState}:null,
+      inbound:inbound?{bytesReceived:inbound.bytesReceived,packetsReceived:inbound.packetsReceived,framesReceived:inbound.framesReceived,framesDecoded:inbound.framesDecoded,keyFramesDecoded:inbound.keyFramesDecoded}:ctx.videoInbound||null};
+    if(inbound)ctx.videoInbound=window.relaydeskVideoDiagnostics.inbound;
+  }
+  function showVideoResume(ctx,pc){
+    if(!realtimeCurrent(ctx)||ctx.pc!==pc)return;
+    var button=$("resumeVideo");if(!button)return;
+    button.hidden=false;
+    button.onpointerdown=function(event){event.stopPropagation()};
+    button.onclick=function(event){event.preventDefault();event.stopPropagation();if(realtimeCurrent(ctx)&&ctx.pc===pc)playRealtimeVideo(ctx,pc)};
+  }
+  function playRealtimeVideo(ctx,pc){
+    if(!realtimeCurrent(ctx)||ctx.pc!==pc||ctx.playPending)return;
+    var video=$("realtimeScreen");if(!video.srcObject)return;
+    // Reassert properties as well as HTML attributes after each mobile navigation.
+    video.muted=true;video.defaultMuted=true;video.playsInline=true;
+    ctx.playPending=true;ctx.playAttempts=(ctx.playAttempts||0)+1;
+    var pending;
+    try{pending=video.play()}catch(error){pending=Promise.reject(error)}
+    Promise.resolve(pending).then(function(){
+      if(!realtimeCurrent(ctx)||ctx.pc!==pc)return;
+      ctx.playbackBlocked=false;ctx.playbackError=null;videoPlaybackDiagnostics(ctx);
+    },function(error){
+      if(!realtimeCurrent(ctx)||ctx.pc!==pc||harmlessVideoPlayError(error))return;
+      ctx.playbackBlocked=error.name==="NotAllowedError";ctx.playbackError=String(error.name||"PlaybackError").slice(0,80);
+      showVideoResume(ctx,pc);videoPlaybackDiagnostics(ctx);
+    }).finally(function(){if(ctx.pc===pc)ctx.playPending=false});
+  }
+  async function acquireControlAfterVideo(ctx){
+    if(!realtimeCurrent(ctx)||!state.acquireAfterVideo||ctx.controlAfterVideoAttempted)return;
+    // Mobile Connect intentionally follows View -> Acquire. Explicit View only
+    // never sets this intent. Server permissions still govern this request.
+    ctx.controlAfterVideoAttempted=true;state.acquireAfterVideo=false;
+    var generation=ctx.generation;
+    if(typeof history!=="undefined"){var clean=new URL(location.href);clean.searchParams.delete("acquireAfterVideo");history.replaceState(null,"",clean)}
+    if(state.security&&state.security.current&&state.security.current.role==="viewer")return;
+    try{
+      var control=await api("/api/admin/devices/"+encodeURIComponent(ctx.deviceId)+"/control/acquire",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({force:false}),signal:AbortSignal.timeout(10000)});
+      if(!realtimeCurrent(ctx)||ctx.generation!==generation)return;
+      if(control.isController){state.viewerReadOnly=false;ctx.hadControl=true;if(typeof history!=="undefined"){var url=new URL(location.href);url.searchParams.delete("access");history.replaceState(null,"",url)}}
+      updateControlState(control);
+      if(!control.isController)toast("Screen connected. Another technician has control; use Acquire control when available.");
+    }catch(error){if(realtimeCurrent(ctx))toast("Screen connected. Use Acquire control to request control.",true)}
+  }
   function releaseRealtimePeer(ctx){
     clearTimeout(ctx.disconnectTimer);ctx.disconnectTimer=null;
     // A transport can connect while media negotiation/decoding is incompatible.
@@ -58,7 +112,7 @@ export const viewerLifecycleScript = String.raw`
       ctx.subscriberSessionId="";
     }
     ctx.transportChannel=null;ctx.lastStats=null;ctx.statsPc=null;
-    var video=$("realtimeScreen");video.onplaying=null;video.srcObject=null;video.hidden=true;
+    var video=$("realtimeScreen");video.onplaying=null;video.onloadeddata=null;video.onpause=null;video.srcObject=null;video.hidden=true;ctx.playPending=false;ctx.playbackBlocked=false;ctx.playAttempts=0;ctx.videoTrack=null;ctx.videoInbound=null;ctx.noPresentationSince=0;var resume=$("resumeVideo");if(resume){resume.hidden=true;resume.onclick=null;resume.onpointerdown=null}
   }
   function finishRealtime(ctx,message){
     if(!realtimeCurrent(ctx))return;
@@ -132,6 +186,14 @@ export const viewerLifecycleScript = String.raw`
       stats.forEach(function(report){if(report.type==="inbound-rtp"&&(report.kind==="video"||report.mediaType==="video"))inbound=report;if(report.type==="candidate-pair"&&report.state==="succeeded"&&(report.nominated||report.selected))pair=report});
       var video=$("realtimeScreen");
       var decoded=inbound&&inbound.framesDecoded;
+      videoPlaybackDiagnostics(ctx,inbound);
+      // Decoding is not presentation: a paused/blocked element can decode forever.
+      if(!pc.relaydeskFrameReported||video.paused===true){
+        ctx.noPresentationSince=ctx.noPresentationSince||Date.now();
+        if(ctx.playbackBlocked){showVideoResume(ctx,pc);return}
+        if(video.srcObject&&ctx.playAttempts<3&&!ctx.playPending)playRealtimeVideo(ctx,pc);
+        if(Date.now()-ctx.noPresentationSince>=15000){recoverRealtimeVideo(ctx,"Video did not start displaying.");return}
+      }else ctx.noPresentationSince=0;
       var hasFrame=Number(decoded||0)>0||video.videoWidth>0&&video.readyState>=2;
       if(!hasFrame){
         ctx.noMediaSince=ctx.noMediaSince||Date.now();
@@ -180,13 +242,23 @@ export const viewerLifecycleScript = String.raw`
       pc.ontrack=function(event){
         if(!realtimeCurrent(ctx)||ctx.pc!==pc)return;
         var video=$("realtimeScreen"),stream=event.streams&&event.streams[0];
-        video.onplaying=function(){if(realtimeCurrent(ctx)&&ctx.pc===pc){$("viewerEmpty").hidden=true;applyViewerScale();if(!pc.relaydeskFrameReported){pc.relaydeskFrameReported=true;startupTiming(ctx,"first_frame");reportViewerConnection(ctx,"first_frame",{width:video.videoWidth,height:video.videoHeight,startupMs:ctx.startupTimes.first_frame,startupStages:ctx.startupTimes,warmResume:!!ctx.warmResume})}}};
+        ctx.videoTrack=event.track;
+        function displayed(){
+          if(!realtimeCurrent(ctx)||ctx.pc!==pc||!video.videoWidth||video.readyState<2)return;
+          $("viewerEmpty").hidden=true;var resume=$("resumeVideo");if(resume)resume.hidden=true;
+          ctx.playbackBlocked=false;ctx.playbackError=null;ctx.noPresentationSince=0;applyViewerScale();
+          if(!pc.relaydeskFrameReported){pc.relaydeskFrameReported=true;startupTiming(ctx,"first_frame");reportViewerConnection(ctx,"first_frame",{width:video.videoWidth,height:video.videoHeight,startupMs:ctx.startupTimes.first_frame,startupStages:ctx.startupTimes,warmResume:!!ctx.warmResume});acquireControlAfterVideo(ctx)}
+          videoPlaybackDiagnostics(ctx);
+        }
+        video.onplaying=displayed;
+        video.onloadeddata=function(){if(video.paused===false)displayed()};
+        video.onpause=function(){if(realtimeCurrent(ctx)&&ctx.pc===pc&&video.srcObject){showVideoResume(ctx,pc);videoPlaybackDiagnostics(ctx)}};
         function playTrack(){
           if(!realtimeCurrent(ctx)||ctx.pc!==pc)return;
           if(!stream)stream=new MediaStream([event.track]);
           if(video.srcObject!==stream)video.srcObject=stream;
           video.hidden=false;$("agentScreen").hidden=true;
-          video.play().catch(function(error){if(realtimeCurrent(ctx)&&ctx.pc===pc&&!harmlessVideoPlayError(error))toast("Tap the screen to resume video playback.",true)});
+          playRealtimeVideo(ctx,pc);
         }
         // Follow the WebRTC reception pattern: attach when packets unmute the
         // track, and preserve its native stream when the SFU supplies one.

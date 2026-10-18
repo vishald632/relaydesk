@@ -48,6 +48,12 @@ export async function checkViewerUi(browser,cookies,deviceId,browserName){
   for(const theme of ['dark','light']){
    await page.evaluate(theme=>{document.documentElement.dataset.theme=theme},theme);
    await page.screenshot({path:`test-results/relaydesk-viewer-${browserName}-${width}-${theme}.png`,fullPage:true});
+   assert.equal(await page.locator('#resumeVideo').isVisible(),false,'Playback action must be hidden during normal viewing');
+   await page.locator('#resumeVideo').evaluate(button=>{button.hidden=false});
+   const resume=await page.locator('#resumeVideo').boundingBox();
+   assert.ok(resume&&resume.height>=44&&resume.x>=0&&resume.x+resume.width<=width+1&&resume.y>=0&&resume.y+resume.height<=height+1,'Resume playback tap target must fit the viewport');
+   assert.equal(await page.locator('#resumeVideo').evaluate(button=>button.closest('#screenCanvas')===null),true,'Playback tap target must remain outside remote input surface');
+   await page.locator('#resumeVideo').evaluate(button=>{button.hidden=true});
    const contrast=await page.evaluate(()=>{
     const rgb=value=>[...value.matchAll(/[\d.]+/g)].slice(0,3).map(x=>Number(x[0])/255);
     const lum=value=>{const c=rgb(value).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4);return .2126*c[0]+.7152*c[1]+.0722*c[2]};

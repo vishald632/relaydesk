@@ -6,7 +6,8 @@ export function StartupDiagnostics() {
   const [rows, setRows] = useState<Timing[]>([]);
   useEffect(() => { const timer = setInterval(() => setRows([...read()]), 1000); return () => clearInterval(timer); }, []);
   function download() {
-    const data = {requests: read(), startup: (window as unknown as {relaydeskStartupTiming?: unknown}).relaydeskStartupTiming};
+    const diagnostics = window as unknown as {relaydeskStartupTiming?: unknown; relaydeskVideoDiagnostics?: unknown};
+    const data = {requests: read(), startup: diagnostics.relaydeskStartupTiming, video: diagnostics.relaydeskVideoDiagnostics};
     const url = URL.createObjectURL(new Blob([JSON.stringify(data,null,2)], {type:"application/json"}));
     const link = document.createElement("a"); link.href=url; link.download="RelayDesk-Connection-Speed.json"; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
