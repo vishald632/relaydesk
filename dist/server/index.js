@@ -1,3 +1,5 @@
+import {publicTrialOffer} from './account-email.js';
+import {workspaceOnboarding} from './onboarding.js';
 import {ownerConsole} from "./owner-console.js";
 import {consoleLanding,consoleView} from "./console-routing.js";
 import {createTurnIceLoader} from "./turn-credentials.js";
@@ -2303,6 +2305,7 @@ async function reportConnectionEvent(request, env, user, deviceId) {
   const recent = await dbFirst(env, "SELECT COUNT(*) AS count FROM connection_events WHERE device_id = ? AND actor_user_id = ? AND created_at > ?", deviceId, user.id, Date.now() - 60000);
   if (Number(recent?.count) >= 120) throw new HttpError(429, "Connection event reporting is temporarily rate limited.");
   await appendConnectionEvent(env, { deviceId, viewerId, actorId: user.id, source: "browser", generation: Math.round(clamp(body.generation, 0, 2147483647, 0)), code, detail: body.detail });
+  if(code==='first_frame')await dbRun(env,"INSERT INTO workspace_onboarding(workspace_id,first_video_at) SELECT workspace_id,? FROM devices WHERE id=? AND workspace_id=? ON CONFLICT(workspace_id) DO NOTHING",Date.now(),deviceId,user.workspaceId);
   return json({ ok: true });
 }
 
@@ -3679,7 +3682,7 @@ async function router(request, env, ctx) {
   if (pathname === "/relaydesk-sw.js") return new Response(relayDeskServiceWorker, { headers: securityHeaders({ "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache", "service-worker-allowed": "/" }) });
   if (productPaths.includes(pathname) && ["GET", "HEAD"].includes(request.method)) {
     const plans = pathname === "/" || pathname === "/pricing" ? await publicProductPlans(env) : [];
-    const response = html(productPage(pathname, plans, url.origin));
+    const response = html(productPage(pathname, plans, url.origin, await publicTrialOffer(env)));
     return request.method === "HEAD" ? new Response(null, { status: response.status, headers: response.headers }) : response;
   }
   if (pathname === "/sitemap.xml" && request.method === "GET") return new Response(productSitemap(url.origin), { headers: securityHeaders({ "content-type": "application/xml; charset=utf-8" }) });
@@ -3720,7 +3723,7 @@ async function router(request, env, ctx) {
     }
   }
   if (pathname === "/api/auth/options" && request.method === "GET") return json(accountMail(env).options());
-  if (pathname === "/signup" && request.method === "GET") return html(accountEntryPage('signup',accountMail(env).options()));
+  if (pathname === "/signup" && request.method === "GET") {const offer=await publicTrialOffer(env);return html(accountEntryPage('signup',{...accountMail(env).options(),signupAvailable:Boolean(offer),trialOffer:offer}));}
   if (pathname === "/signup/verify" && request.method === "GET") return html(passwordPage('verify'));
   if (pathname === "/password/forgot" && request.method === "GET") return html(accountEntryPage('forgot',accountMail(env).options()));
   if (pathname === "/api/auth/signup" && request.method === "POST") return accountMail(env).signup(request,ctx);
@@ -3779,6 +3782,10 @@ async function router(request, env, ctx) {
     if (pathname === "/downloads/realtime-renderer.html") return download(realtimeRenderer, "renderer.html", "text/html; charset=utf-8");
   }
 
+  if(pathname==='/api/admin/onboarding'&&request.method==='GET'){
+    const user=await requireAdmin(request,env);requireRole(user,['administrator']);if(user.nativeLaunchId)throw new HttpError(403,'Use browser sign-in.');
+    return json(await workspaceOnboarding(env,user.workspaceId));
+  }
   if (pathname === "/api/admin/subscription" && request.method === "GET") return saas(env).summary(await requireAdmin(request, env));
   if (pathname === "/api/admin/saas/workspaces" && ["GET", "POST"].includes(request.method)) {
     const user = await requireAdmin(request, env), service = saas(env, request, user);if(request.method!=="GET"){requirePlatform(user);requireReauth(user);}

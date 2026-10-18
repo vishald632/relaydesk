@@ -10,6 +10,15 @@ export function accountEmailConfig(env){
     return {origin:origin.origin,from,...(replyTo?{reply_to:replyTo}:{})};
   }catch{return null}
 }
+// Read only the configured public signup plan; URL parameters never select a plan.
+export async function publicTrialOffer(env) {
+  if(env.PUBLIC_SIGNUP_ENABLED!=='true'||!accountEmailConfig(env))return null;
+  try {
+    const row=await env.DB.prepare('SELECT id,name,trial_days,device_limit,technician_limit FROM subscription_plans WHERE id=? AND public=1').bind(env.PUBLIC_SIGNUP_PLAN_ID||'starter').first();
+    if(!row||!Number.isInteger(Number(row.trial_days))||Number(row.trial_days)<1||Number(row.trial_days)>90)return null;
+    return {planId:row.id,planName:row.name,trialDays:Number(row.trial_days),devices:Number(row.device_limit),technicians:Number(row.technician_limit)};
+  }catch{return null;}
+}
 // Workers supports manual redirects. Never forward the API key to a redirect target.
 export function requestAccountEmail(env,payload,id){
   return fetch('https://api.resend.com/emails',{method:'POST',headers:{authorization:'Bearer '+env.RESEND_API_KEY,'content-type':'application/json','Idempotency-Key':id},body:JSON.stringify(payload),signal:AbortSignal.timeout(8000),redirect:'manual'});

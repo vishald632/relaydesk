@@ -1,3 +1,4 @@
+import {checkTrialOnboarding} from './trial-onboarding-browser-check.mjs';
 import {checkOwnerConsole} from './owner-console-browser-check.mjs';
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
@@ -277,4 +278,5 @@ await checkMfaPages(browser,browserName);
 assert.deepEqual(errors,[],`Browser page errors: ${errors.join('; ')}`);
 console.log('Browser checks passed: billing navigation, actual API company creation, setup link, activation, mobile dialog and no horizontal page overflow.');
 await checkOwnerConsole(browser,browserName);
+await checkTrialOnboarding(browser,browserName);
 await browser.close();
