@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { initializeController } from "./generated/controller";
 import { featureTree } from "./generated/feature-tree";
 import type { DashboardController, DashboardSnapshot, View } from "./types";
-import { Button, FeatureSurface, Icon } from "./ui";
+import { Button, ConsoleBoundary, FeatureSurface, Icon } from "./ui";
 import { FleetWorkspace } from "./FleetWorkspace";
 import { DeviceDrawer } from "./DeviceDrawer";
 import { DiagnosticsWorkspace } from "./DiagnosticsWorkspace";
@@ -79,11 +79,11 @@ export function App({ popup = false, initialSnapshot = initial }: { popup?: bool
           {featureTree.sections.map((node) => <FeatureSurface node={node} key={String(node.attrs.id)}/>)}
           <section id="billingView" hidden={snapshot.currentView!=="billing"}>{snapshot.currentView==="billing"&&<BillingWorkspace key={snapshot.consoleMode} mode={companyMode?"company":"legacy"} controller={controller} active={snapshot.ready}/>}</section>
           {isOwner&&<>
-            <section id="owner-overviewView" hidden={snapshot.currentView!=="owner-overview"}>{snapshot.currentView==="owner-overview"&&<Suspense fallback={<p role="status">Loading platform overview…</p>}><OwnerOverview controller={controller} active={snapshot.ready}/></Suspense>}</section>
-            <section id="customersView" hidden={snapshot.currentView!=="customers"}>{snapshot.currentView==="customers"&&<Suspense fallback={<p role="status">Loading customers…</p>}><CustomersWorkspace controller={controller} active={snapshot.ready}/></Suspense>}</section>
+            <section id="owner-overviewView" hidden={snapshot.currentView!=="owner-overview"}>{snapshot.currentView==="owner-overview"&&<ConsoleBoundary><Suspense fallback={<p role="status">Loading platform overview…</p>}><OwnerOverview controller={controller} active={snapshot.ready}/></Suspense></ConsoleBoundary>}</section>
+            <section id="customersView" hidden={snapshot.currentView!=="customers"}>{snapshot.currentView==="customers"&&<ConsoleBoundary><Suspense fallback={<p role="status">Loading customers…</p>}><CustomersWorkspace controller={controller} active={snapshot.ready}/></Suspense></ConsoleBoundary>}</section>
             {(["plans","subscriptions","email","operations"] as const).map(mode=><section key={mode} id={mode+"View"} hidden={snapshot.currentView!==mode}>{snapshot.currentView===mode&&<BillingWorkspace mode={mode} controller={controller} active={snapshot.ready}/>}</section>)}
           </>}
-          <section id="company-overviewView" hidden={snapshot.currentView!=="company-overview"}>{snapshot.role==="administrator"&&snapshot.currentView==="company-overview"&&<Suspense fallback={<p role="status">Loading company overview…</p>}><CompanyOverview controller={controller} snapshot={snapshot} active={snapshot.ready}/></Suspense>}</section>
+          <section id="company-overviewView" hidden={snapshot.currentView!=="company-overview"}>{snapshot.role==="administrator"&&snapshot.currentView==="company-overview"&&<ConsoleBoundary><Suspense fallback={<p role="status">Loading company overview…</p>}><CompanyOverview controller={controller} snapshot={snapshot} active={snapshot.ready}/></Suspense></ConsoleBoundary>}</section>
           <section id="diagnosticsView" hidden={snapshot.currentView !== "diagnostics"}><DiagnosticsWorkspace devices={snapshot.devices} controller={controller} active={snapshot.ready && snapshot.currentView === "diagnostics"}/></section>
           <section id="recordingsView" hidden={snapshot.currentView !== "recordings"}><RecordingsWorkspace controller={controller} role={snapshot.role} active={snapshot.ready && snapshot.currentView === "recordings"}/></section>
         </div>

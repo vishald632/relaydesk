@@ -1,8 +1,14 @@
-import { createElement, memo, type CSSProperties, type ReactNode, type ButtonHTMLAttributes } from "react";
+import { Component, createElement, memo, type CSSProperties, type ReactNode, type ButtonHTMLAttributes } from "react";
 import type { FeatureNode } from "./types";
 
 export function Button({ className = "", children, ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
   return <button type="button" className={`button ${className}`} {...props}>{children}</button>;
+}
+// A failed optional console chunk must leave navigation and retained viewer DOM alive.
+export class ConsoleBoundary extends Component<{children:ReactNode},{failed:boolean}> {
+  state={failed:false};
+  static getDerivedStateFromError(){return {failed:true};}
+  render(){return this.state.failed?<div className="inline-error" role="alert">This view could not load. Navigation remains available. <Button onClick={()=>location.reload()}>Reload dashboard</Button></div>:this.props.children;}
 }
 export function Status({ children, tone = "neutral" }: { children: ReactNode; tone?: string }) {
   return <span className={`state-badge ${tone}`}>{children}</span>;
