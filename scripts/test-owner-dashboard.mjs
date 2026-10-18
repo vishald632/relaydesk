@@ -4,6 +4,8 @@ import {consoleLanding,consoleView} from '../worker/console-routing.js';
 async function get(path,cookie=owner,status=200){const r=await request(path,{cookie});assert.equal(r.status,status,`${path}: ${await r.clone().text()}`);return r.headers.get('content-type')?.includes('json')?r.json():r.text();}
 const principal=await get('/api/auth/me');assert.equal(principal.workspace.id,'global');assert.equal(principal.nextRoute,'/owner/overview');assert.equal(principal.platformAdmin,true);
 assert.equal((await get('/api/auth/me',a.cookie)).nextRoute,'/app/overview');await get('/api/auth/me','',401);
+assert.match(await get('/owner/overview','',401),/id="authForm"/,'A logged-out console bookmark must show sign-in');
+assert.match(await get('/app/devices','',401),/id="authForm"/);
 for(const path of ['/owner/overview','/owner/customers','/owner/plans','/owner/subscriptions','/owner/email','/owner/operations','/owner/customers/'+a.workspaceId]){
  assert.match(await get(path),/console-assets/);await get(path,a.cookie,403);await get(path,'',401);
 }

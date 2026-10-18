@@ -3707,10 +3707,17 @@ async function router(request, env, ctx) {
   }
   if(pathname.startsWith("/owner/")||pathname.startsWith("/app/")){
     const view=consoleView(pathname);if(!view)throw new HttpError(404,"Page not found.");
-    const user=await requireAdmin(request,env);if(user.nativeLaunchId)throw new HttpError(403,"Use browser sign-in.");
-    if(pathname.startsWith("/owner/"))requirePlatform(user);
-    else if(['company-overview','security','billing','automation','audit'].includes(view))requireRole(user,['administrator']);
-    return adminUiAsset("/admin");
+    try{
+      const user=await requireAdmin(request,env);if(user.nativeLaunchId)throw new HttpError(403,"Use browser sign-in.");
+      if(pathname.startsWith("/owner/"))requirePlatform(user);
+      else if(['company-overview','security','billing','automation','audit'].includes(view))requireRole(user,['administrator']);
+      return adminUiAsset("/admin");
+    }catch(error){
+      if(error.status===401)return html(passwordPage("login",accountMail(env).options()),401);
+      if(error.status===403&&/Administrator MFA is required/.test(error.message))return redirect('/account/mfa');
+      if(error.status===403)return html(forbiddenPage(),403);
+      throw error;
+    }
   }
   if (pathname === "/api/auth/options" && request.method === "GET") return json(accountMail(env).options());
   if (pathname === "/signup" && request.method === "GET") return html(accountEntryPage('signup',accountMail(env).options()));
