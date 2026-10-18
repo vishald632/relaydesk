@@ -144,5 +144,5 @@ export function saasService(env, dependencies) {
     await audit('saas.company.setup_link',{workspaceId:id,administratorId:target.id});
     return json({setupUrl:new URL('/password/reset',request.url).href+'#token='+token,setupExpiresAt});
   }
-  return {summary,companies,createCompany,updateSubscription,savePlan,setupLink,requireAccess,requireFeature,license,entitled};
+  return {subscription,summary,companies,createCompany,updateSubscription,savePlan,setupLink,requireAccess,requireFeature,license,entitled};
 }

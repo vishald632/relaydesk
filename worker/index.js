@@ -1,3 +1,5 @@
+import {ownerConsole} from "./owner-console.js";
+import {consoleLanding,consoleView} from "./console-routing.js";
 import {createTurnIceLoader} from "./turn-credentials.js";
 import {cleanupExpiredPayloads} from "./retention-cleanup.js";
 import {csvCell} from "./csv-export.js";
@@ -3690,6 +3692,33 @@ async function router(request, env, ctx) {
     return html(bootstrapPage());
   }
   if (pathname === "/api/auth/bootstrap" && request.method === "POST") return bootstrapAdministrator(request,env);
+  if(pathname==="/api/auth/me"&&request.method==="GET"){
+    const user=await requireAdmin(request,env);if(user.nativeLaunchId)throw new HttpError(403,"Use browser sign-in.");
+    const service=saas(env),license=await service.license(user.workspaceId);
+    return json({role:user.role,platformAdmin:user.platformAdmin,name:user.name||user.email,workspace:{id:user.workspaceId,name:license.workspace_name},nextRoute:consoleLanding(user),entitlements:{active:service.entitled(license),features:planFeatures(license.features_json)}});
+  }
+  if(pathname.startsWith("/api/owner/")&&request.method==="GET"){
+    const user=await requireAdmin(request,env);requirePlatform(user);
+    const service=ownerConsole(env,{HttpError,json,saas:saas(env),readFirst:(sql,...values)=>dbFirst(env,sql,...values),readAll:(sql,...values)=>dbAll(env,sql,...values)});
+    if(pathname==="/api/owner/overview")return service.overview(user);
+    if(pathname==="/api/owner/companies")return service.companies(user,url);
+    const match=pathname.match(/^\/api\/owner\/companies\/([^/]+)$/);if(match)return service.details(user,decodeURIComponent(match[1]),url);
+    throw new HttpError(404,"Endpoint not found.");
+  }
+  if(pathname.startsWith("/owner/")||pathname.startsWith("/app/")){
+    const view=consoleView(pathname);if(!view)throw new HttpError(404,"Page not found.");
+    try{
+      const user=await requireAdmin(request,env);if(user.nativeLaunchId)throw new HttpError(403,"Use browser sign-in.");
+      if(pathname.startsWith("/owner/"))requirePlatform(user);
+      else if(['company-overview','security','billing','automation','audit'].includes(view))requireRole(user,['administrator']);
+      return adminUiAsset("/admin");
+    }catch(error){
+      if(error.status===401)return html(passwordPage("login",accountMail(env).options()),401);
+      if(error.status===403&&/Administrator MFA is required/.test(error.message))return redirect('/account/mfa');
+      if(error.status===403)return html(forbiddenPage(),403);
+      throw error;
+    }
+  }
   if (pathname === "/api/auth/options" && request.method === "GET") return json(accountMail(env).options());
   if (pathname === "/signup" && request.method === "GET") return html(accountEntryPage('signup',accountMail(env).options()));
   if (pathname === "/signup/verify" && request.method === "GET") return html(passwordPage('verify'));

@@ -244,7 +244,7 @@ export const viewerLifecycleScript = String.raw`
         var video=$("realtimeScreen"),stream=event.streams&&event.streams[0];
         ctx.videoTrack=event.track;
         function displayed(){
-          if(!realtimeCurrent(ctx)||ctx.pc!==pc||!video.videoWidth||video.readyState<2)return;
+          if(!realtimeCurrent(ctx)||ctx.pc!==pc||video.paused===true||!video.videoWidth||video.readyState<2)return;
           $("viewerEmpty").hidden=true;var resume=$("resumeVideo");if(resume)resume.hidden=true;
           ctx.playbackBlocked=false;ctx.playbackError=null;ctx.noPresentationSince=0;applyViewerScale();
           if(!pc.relaydeskFrameReported){pc.relaydeskFrameReported=true;startupTiming(ctx,"first_frame");reportViewerConnection(ctx,"first_frame",{width:video.videoWidth,height:video.videoHeight,startupMs:ctx.startupTimes.first_frame,startupStages:ctx.startupTimes,warmResume:!!ctx.warmResume});acquireControlAfterVideo(ctx)}

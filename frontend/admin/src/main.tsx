@@ -13,3 +13,5 @@ import "./viewer-workspace.css";
 import "./generated/theme.css";
 
 import "./premium-dashboard.css";
+
+import "./console.css";

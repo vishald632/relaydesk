@@ -14,10 +14,17 @@ export async function checkParallelTransport(browser,browserName){
     await page.addScriptTag({content:viewerLifecycleScript});
     await page.evaluate(({streamless,mobile,blocked})=>{window.runParallelFixture=async()=>{
       const elements=new Map(),operations=[],playbackErrors=[];
-      let resumeAllowed=!blocked;const originalPlay=HTMLMediaElement.prototype.play;
-      HTMLMediaElement.prototype.play=function(){if(!resumeAllowed)return Promise.reject(new DOMException("Fixture requires a tap","NotAllowedError"));const playing=originalPlay.call(this);playing.catch(error=>playbackErrors.push(error.name+': '+error.message));return playing};
+      let resumeAllowed=!blocked,blockedPlayAttempts=0;const originalPlay=HTMLMediaElement.prototype.play;
+      const nativeSource=Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,"srcObject");
+      const heldSources=new WeakMap();
+      HTMLMediaElement.prototype.play=function(){if(!resumeAllowed){blockedPlayAttempts++;this.pause();return Promise.reject(new DOMException("Fixture requires a tap","NotAllowedError"));}if(heldSources.has(this))nativeSource.set.call(this,heldSources.get(this));const playing=originalPlay.call(this);playing.catch(error=>playbackErrors.push(error.name+': '+error.message));return playing};
       window.$=id=>{
-        if(!elements.has(id)){const el=document.createElement(id==='realtimeScreen'?'video':id==='resumeVideo'?'button':'div');el.id=id;if(id==='realtimeScreen'){el.muted=true;el.autoplay=!blocked;el.playsInline=true}if(id==='resumeVideo'){el.hidden=true;el.textContent="Tap to display screen";el.addEventListener("click",()=>{resumeAllowed=true},true)}document.body.append(el);elements.set(id,el)}
+        if(!elements.has(id)){const el=document.createElement(id==='realtimeScreen'?'video':id==='resumeVideo'?'button':'div');el.id=id;if(id==='realtimeScreen'){el.muted=true;el.autoplay=!blocked;el.playsInline=true;
+          // WebKit can auto-start a MediaStream before play() is called. A
+          // deterministic policy fixture must withhold native attachment too;
+          // the production setter still sees the same native stream identity.
+          if(blocked)Object.defineProperty(el,'srcObject',{configurable:true,get(){return heldSources.has(this)?heldSources.get(this):nativeSource.get.call(this)},set(value){heldSources.set(this,value);if(resumeAllowed||!value)nativeSource.set.call(this,value)}});
+        }if(id==='resumeVideo'){el.hidden=true;el.textContent="Tap to display screen";el.addEventListener("click",()=>{resumeAllowed=true},true)}document.body.append(el);elements.set(id,el)}
         return elements.get(id);
       };
       const ctx={deviceId:'fixture',viewerId:'viewer-fixture',generation:1,startedAt:Date.now(),closed:false};
@@ -69,7 +76,7 @@ export async function checkParallelTransport(browser,browserName){
         const deadline=Date.now()+10000;
         while(ctx.startupTimes?.first_frame===undefined&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,50));
         const stats=await ctx.pc.getStats(),sent=await sfu.getStats();
-        return {operations,times:ctx.startupTimes,connected:ctx.pc.connectionState,channel:ctx.transportChannel.id,readOnly:state.viewerReadOnly,controlMode:state.controlMode,resumeHidden:$('resumeVideo').hidden,width:$('realtimeScreen').videoWidth,playbackErrors,video:{paused:$('realtimeScreen').paused,readyState:$('realtimeScreen').readyState,error:$('realtimeScreen').error?.message},received:[...stats.values()].filter(s=>s.type==='inbound-rtp'||s.type==='codec'),sent:[...sent.values()].filter(s=>s.type==='outbound-rtp'||s.type==='codec')};
+        return {operations,blockedPlayAttempts,times:ctx.startupTimes,connected:ctx.pc.connectionState,channel:ctx.transportChannel.id,readOnly:state.viewerReadOnly,controlMode:state.controlMode,resumeHidden:$('resumeVideo').hidden,width:$('realtimeScreen').videoWidth,playbackErrors,video:{paused:$('realtimeScreen').paused,readyState:$('realtimeScreen').readyState,error:$('realtimeScreen').error?.message},received:[...stats.values()].filter(s=>s.type==='inbound-rtp'||s.type==='codec'),sent:[...sent.values()].filter(s=>s.type==='outbound-rtp'||s.type==='codec')};
       }finally{clearInterval(mediaTimer);ctx.closed=true;ctx.pc?.close();sfu.close();HTMLMediaElement.prototype.play=originalPlay}
     };
     const button=document.createElement('button');button.id='fixtureConnect';button.textContent='Connect';button.onclick=()=>{window.parallelFixtureResult=window.runParallelFixture()};document.body.append(button);
@@ -82,7 +89,7 @@ export async function checkParallelTransport(browser,browserName){
     assert.equal(result.width,320,JSON.stringify(result));assert.ok(result.times.first_frame>=0);
     assert.equal(result.operations.filter(item=>item==='acquire_control').length,mobile?1:0,JSON.stringify(result));
     if(mobile){assert.equal(result.readOnly,false);assert.equal(result.controlMode,'controller')}
-    if(blocked)assert.equal(result.resumeHidden,true);
+    if(blocked){assert.ok(result.blockedPlayAttempts>0,"Permission fixture did not reject playback");assert.equal(result.resumeHidden,true);}
     assert.ok(result.operations.indexOf('transport_answer')<result.operations.indexOf('publisher_ready'));
     assert.ok(result.operations.indexOf('publisher_ready')<result.operations.indexOf('media_offer'));
     assert.ok(result.times.browser_transport_ready<=result.times.subscribed);

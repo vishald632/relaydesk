@@ -46,11 +46,11 @@ export type Overview = {
   };
 };
 
-export type View = "devices" | "recordings" | "diagnostics" | "automation" | "security" | "audit" | "billing";
+export type View = "owner-overview" | "customers" | "plans" | "subscriptions" | "email" | "operations" | "company-overview" | "devices" | "recordings" | "diagnostics" | "automation" | "security" | "audit" | "billing";
 export type FeatureNode = { tag: string; attrs: Record<string, string | boolean>; children: Array<FeatureNode | string> };
 export type DashboardSnapshot = {
   devices: Device[]; disabledDevices: Device[]; selectedId: string; currentView: View;
-  platformAdmin?: boolean; features?: Record<string,boolean>; overview: Overview | null; loading: boolean; error: string; role: string; ready: boolean;
+  consoleMode?:"owner"|"company"|"legacy"; workspace?:{id:string;name:string}; platformAdmin?: boolean; features?: Record<string,boolean>; overview: Overview | null; loading: boolean; error: string; role: string; ready: boolean;
 };
 export type DashboardController = {
   request: (url: string, options?: RequestInit) => Promise<unknown>;
