@@ -1,8 +1,9 @@
+import {onboardingProjection,onboardingState} from './onboarding.js';
 // Read-only platform metadata. These endpoints never issue viewer/control leases.
 export function ownerConsole(env,{HttpError,json,saas,readFirst,readAll}) {
   function owner(user){if(!user.platformAdmin||user.role!=='administrator'||user.nativeLaunchId)throw new HttpError(403,'Platform administrator access is required.');}
-  const describe=row=>({id:row.id,name:row.workspace_name,status:row.workspace_status,createdAt:Number(row.created_at),needsSetup:Boolean(row.needs_setup),subscription:saas.subscription(row),usage:{devices:Number(row.device_count),technicians:Number(row.technician_count)}});
-  const companySelect=`SELECT w.id,w.name AS workspace_name,w.status AS workspace_status,w.created_at,s.plan_id,s.status,s.expires_at,s.revision,
+  const describe=row=>({id:row.id,name:row.workspace_name,status:row.workspace_status,createdAt:Number(row.created_at),needsSetup:Boolean(row.needs_setup),onboarding:onboardingState(row),subscription:saas.subscription(row),usage:{devices:Number(row.device_count),technicians:Number(row.technician_count)}});
+  const companySelect=`SELECT ${onboardingProjection},w.id,w.name AS workspace_name,w.status AS workspace_status,w.created_at,s.plan_id,s.status,s.expires_at,s.revision,
     p.name AS plan_name,p.device_limit,p.technician_limit,p.features_json,p.price_minor,p.currency,p.billing_interval,
     (SELECT COUNT(*) FROM devices d WHERE d.workspace_id=w.id AND d.revoked_at IS NULL) AS device_count,
     (SELECT COUNT(*) FROM technicians t WHERE t.workspace_id=w.id AND t.status='active') AS technician_count,
