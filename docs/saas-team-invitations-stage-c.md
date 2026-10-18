@@ -41,6 +41,8 @@ node scripts/saas-browser-server.mjs
 Keep the terminal running. The test server uses disposable in-memory SQLite, synthetic authentication and a fake inbox, bound only to localhost. Never deploy or expose it publicly.
 
 1. Open `http://127.0.0.1:4178/__test/invitations/start`. This configures only the local fake mail provider, resets the selected company to the synthetic owner and opens its own workspace Security page.
+The synthetic owner reauthentication password, if prompted after five minutes, is `Beta-test-password-2026!` (local fixture only).
+
 2. In Team invitations, enter a fake name and email, select Viewer or Technician, review, then confirm/send. No real email is sent. The local fixture owner has ample seats; production company limits remain enforced.
 3. Open `http://127.0.0.1:4178/__test/trial/inbox` in a second tab. Click Open local invitation page in your synthetic message.
 4. Enter that fake email and choose a test passphrase of at least 15 characters. Accept once, then sign in. Opening the same link again must fail. The local invitation page automatically selects the fixture's real password-login mode, so no extra authentication-switch link is needed. For simultaneous sender/recipient testing, open the invitation in an incognito/private browser window.

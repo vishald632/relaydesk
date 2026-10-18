@@ -208,6 +208,8 @@ if(browserName==='chromium'){
  await page.getByRole('status').getByText('Brief copied.',{exact:false}).waitFor();assert.match(await page.evaluate(()=>navigator.clipboard.readText()),/Test product brief/);
 }else console.log('Manual check still required: operating-system clipboard permissions for',browserName);
 await page.goto('http://127.0.0.1:4178/__test/login');
+await page.getByRole('heading',{name:'Company & subscription',exact:true}).waitFor();
+await page.waitForFunction(()=>window.__drawerSnapshot?.ready===true);
 await page.setViewportSize({width:1440,height:1000});
 for(const [view,title] of Object.entries({devices:'Devices',recordings:'Recordings',diagnostics:'Diagnostics',automation:'Automation',security:'Security',audit:'Audit history',billing:'Company & billing'})){
  await page.locator('.nav [data-view="'+view+'"]').click();
