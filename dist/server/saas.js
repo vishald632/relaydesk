@@ -64,25 +64,30 @@ export function saasService(env, dependencies) {
     return json({workspaces:rows.map(row=>({id:row.id,name:row.workspace_name,status:row.workspace_status,needsSetup:Boolean(row.needs_setup),subscription:subscription(row),usage:{devices:Number(row.device_count),technicians:Number(row.technician_count)}})),billingMode:'manual'});
   }
 
-  async function createCompany(request,user) {
+  async function createCompany(request,user,ctx) {
     platform(user);
     const body=await parseBody(request,4096),name=cleanText(body.name,120),email=cleanText(body.adminEmail,200).toLowerCase();
-    if(!name||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw new HttpError(400,'Enter a company name and valid administrator email.');
+    if(!name||!/^[^\s@<>\r\n]+@[^\s@<>\r\n]+\.[^\s@<>\r\n]+$/.test(email))throw new HttpError(400,'Enter a company name and valid administrator email.');
     if(await first('SELECT id FROM technicians WHERE lower(email)=?',email))throw new HttpError(409,'This email already has an account. Use a different administrator email.');
     const plan=await first('SELECT * FROM subscription_plans WHERE id=? AND public=1',cleanText(body.planId||'starter',60));
     if(!plan)throw new HttpError(400,'Choose an available plan.');
     const id=randomToken('company',12),techId=randomToken('tech',16),token=randomToken('setup',32),now=Date.now();
-    const setupExpiresAt=now+86400000,expiresAt=now+Number(plan.trial_days)*86400000;
+    const emailSetup=body.setupDelivery==='email';
+    if(body.setupDelivery&&!['email','manual'].includes(body.setupDelivery))throw new HttpError(400,'Choose email or manual setup.');
+    if(emailSetup)await dependencies.mail.reserve(request,email);
+    const prepared=emailSetup?await dependencies.prepareSetup({workspaceId:id,technicianId:techId,email,company:name,issuer:user.technicianId,createdAt:now}):null;
+    const setupExpiresAt=prepared?.expiresAt||now+86400000,expiresAt=now+Number(plan.trial_days)*86400000;
     await db.batch([
       statement("INSERT INTO workspaces(id,name,status,created_at,updated_at) VALUES(?,?,'active',?,?)",id,name,now,now),
       statement("INSERT INTO workspace_subscriptions(workspace_id,plan_id,status,expires_at,updated_at,updated_by) VALUES(?,?,'trialing',?,?,?)",id,plan.id,expiresAt,now,user.id),
       statement("INSERT INTO technicians(id,email,name,role,status,created_at,workspace_id,platform_admin) VALUES(?,?,?,'administrator','active',?,?,0)",techId,email,cleanText(body.adminName||email,100),now,id),
       statement("INSERT INTO security_settings(id,session_timeout_minutes,sensitive_reauth_minutes,ip_allowlist,updated_at) VALUES(?,30,5,'',?)",id,now),
       statement('INSERT INTO recording_policies(id,enabled,retention_days,require_reason,allow_download,max_duration_minutes,updated_at) VALUES(?,0,7,1,0,30,?)',id,now),
-      statement('INSERT INTO password_tokens(token_hash,technician_id,expires_at,created_at) VALUES(?,?,?,?)',await hashToken(token),techId,setupExpiresAt,now),
+      ...(prepared?[prepared.insert,prepared.statement]:[statement('INSERT INTO password_tokens(token_hash,technician_id,expires_at,created_at) VALUES(?,?,?,?)',await hashToken(token),techId,setupExpiresAt,now)]),
       statement('INSERT INTO subscription_events(id,workspace_id,actor_user_id,action,detail_json,created_at) VALUES(?,?,?,?,?,?)',randomToken('subevt',12),id,user.id,'trial.created',JSON.stringify({planId:plan.id,expiresAt}),now),
     ]);
     await audit('saas.company.created',{workspaceId:id,name,adminEmail:email,planId:plan.id});
+    if(prepared){await dependencies.mail.kick(ctx);return json({workspaceId:id,administratorId:techId,setupDelivery:'email',setupExpiresAt,trialExpiresAt:expiresAt},{status:201});}
     return json({workspaceId:id,administratorId:techId,setupUrl:new URL('/password/reset',request.url).href+'#token='+token,setupExpiresAt,trialExpiresAt:expiresAt},{status:201});
   }
   async function updateSubscription(request,user,id) {
@@ -134,6 +139,7 @@ export function saasService(env, dependencies) {
   }
   async function setupLink(request,user,id) {
     platform(user);
+    if(await first('SELECT workspace_id FROM company_setup_invitations WHERE workspace_id=?',id))throw new HttpError(409,'Manage this customer through its administrator setup invitation.');
     const target=await first("SELECT id FROM technicians WHERE workspace_id=? AND role='administrator' AND status='active' AND password_hash IS NULL ORDER BY created_at,id LIMIT 1",id);
     if(!target)throw new HttpError(409,'No administrator is waiting for password setup. Existing passwords are not reset by this action.');
     const token=randomToken('setup',32),now=Date.now(),setupExpiresAt=now+86400000;

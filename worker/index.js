@@ -1,3 +1,4 @@
+import {companySetup} from './company-setup.js';
 import {emailDelivery} from './email-delivery.js';
 import {teamInvitations} from './team-invitations.js';
 import {invitationPage} from './invitation-page.js';
@@ -407,8 +408,9 @@ async function authenticateAdministrator(request, env) {
 function mfa(env,ctx){return mfaService(env,{HttpError,json,parseBody,cleanText,randomToken,hashToken,requestIp,cookieValue,verifyPassword,passwordAttempt,securitySettings,ipAllowed,securityEvent,passwordPrincipal,base32Encode,totpStep,requireReauth,dummyHash:DUMMY_PASSWORD_HASH,encrypt:value=>encryptSecuritySecret(env,value),decrypt:value=>decryptSecuritySecret(env,value),notify:(kind,email)=>accountMail(env).notify(kind,email,ctx)});}
 function accountMail(env){return accountEmailService(env,{HttpError,json,parseBody,cleanText,randomToken,hashToken,requestIp,validPassword,hashPassword,passwordAttempt,encrypt:value=>encryptSecuritySecret(env,value),decrypt:value=>decryptSecuritySecret(env,value)});}
 function teamInvite(env){return teamInvitations(env,{HttpError,json,parseBody,cleanText,randomToken,hashToken,hashPassword,validPassword,passwordAttempt,requireReauth,mail:accountMail(env),saas:saas(env),audit:(user,request,action,detail)=>securityEvent(env,user,request,action,detail)});}
+function customerSetup(env){return companySetup(env,{HttpError,json,parseBody,cleanText,randomToken,hashToken,hashPassword,validPassword,passwordAttempt,requireReauth,mail:accountMail(env),requireAccess:id=>saas(env).requireAccess(id),cleanup:(id,ctx)=>cleanupPasswordViewers(env,id,ctx),audit:(user,request,action,detail)=>securityEvent(env,user,request,action,detail)});}
 function saas(env, request = null, user = null) {
-  return saasService(env, { HttpError, json, parseBody, cleanText, randomToken, hashToken,
+  return saasService(env, { HttpError, json, parseBody, cleanText, randomToken, hashToken,mail:accountMail(env),prepareSetup:values=>customerSetup(env).prepare(values),
     readFirst:(sql,...values)=>dbFirst(env,sql,...values),readAll:(sql,...values)=>dbAll(env,sql,...values),
     reconcile: workspaceId => reconcileWorkspaceAccess(env,workspaceId),
     audit: (action, detail) => request && user ? securityEvent(env, user, request, action, detail) : Promise.resolve() });
@@ -3691,7 +3693,7 @@ async function router(request, env, ctx) {
     return request.method === "HEAD" ? new Response(null, { status: response.status, headers: response.headers }) : response;
   }
   if (pathname === "/sitemap.xml" && request.method === "GET") return new Response(productSitemap(url.origin), { headers: securityHeaders({ "content-type": "application/xml; charset=utf-8" }) });
-  if (pathname === "/robots.txt" && request.method === "GET") return new Response("User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /console\nDisallow: /api/\nDisallow: /install\nDisallow: /join\nDisallow: /support\nDisallow: /login\nDisallow: /setup\nDisallow: /signup\nDisallow: /invite\nDisallow: /password/\nDisallow: /account/\nSitemap: " + url.origin + "/sitemap.xml\n", { headers: securityHeaders({ "content-type": "text/plain; charset=utf-8" }) });
+  if (pathname === "/robots.txt" && request.method === "GET") return new Response("User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /console\nDisallow: /api/\nDisallow: /install\nDisallow: /join\nDisallow: /support\nDisallow: /login\nDisallow: /setup\nDisallow: /signup\nDisallow: /invite\nDisallow: /company/setup\nDisallow: /password/\nDisallow: /account/\nSitemap: " + url.origin + "/sitemap.xml\n", { headers: securityHeaders({ "content-type": "text/plain; charset=utf-8" }) });
   if (pathname === "/join" || pathname === "/support") return html(joinPage());
   if (pathname === "/install") return html(installPage(url.searchParams.get("code")));
   if (pathname === "/setup" && request.method === "GET") {
@@ -3731,6 +3733,11 @@ async function router(request, env, ctx) {
   if (pathname === "/signup" && request.method === "GET") {const offer=await publicTrialOffer(env);return html(accountEntryPage('signup',{...accountMail(env).options(),signupAvailable:Boolean(offer),trialOffer:offer}));}
   if (pathname === "/signup/verify" && request.method === "GET") return html(passwordPage('verify'));
   if (pathname === "/password/forgot" && request.method === "GET") return html(accountEntryPage('forgot',accountMail(env).options()));
+  if(pathname==='/company/setup'&&request.method==='GET')return html(invitationPage(true));
+  if(pathname==='/api/auth/company-setup/preview'&&request.method==='POST')return customerSetup(env).preview(request);
+  if(pathname==='/api/auth/company-setup/accept'&&request.method==='POST')return customerSetup(env).accept(request,ctx);
+  const setupInvitationRoute=pathname.match(/^\/api\/admin\/saas\/workspaces\/([^/]+)\/setup-invitation(?:\/(send|resend|revoke|correct))?$/);
+  if(setupInvitationRoute){const user=await requireAdmin(request,env),id=decodeURIComponent(setupInvitationRoute[1]);if(request.method==='GET'&&!setupInvitationRoute[2])return customerSetup(env).status(user,id);if(request.method==='POST'&&setupInvitationRoute[2])return customerSetup(env).change(request,user,id,setupInvitationRoute[2],ctx);throw new HttpError(405,'Method not allowed.');}
   if(pathname==='/invite'&&request.method==='GET')return html(invitationPage());
   if(pathname==='/api/auth/invitations/preview'&&request.method==='POST')return teamInvite(env).preview(request);
   if(pathname==='/api/auth/invitations/accept'&&request.method==='POST')return teamInvite(env).accept(request);
@@ -3804,7 +3811,7 @@ async function router(request, env, ctx) {
   if (pathname === "/api/admin/subscription" && request.method === "GET") return saas(env).summary(await requireAdmin(request, env));
   if (pathname === "/api/admin/saas/workspaces" && ["GET", "POST"].includes(request.method)) {
     const user = await requireAdmin(request, env), service = saas(env, request, user);if(request.method!=="GET"){requirePlatform(user);requireReauth(user);}
-    return request.method === "GET" ? service.companies(user) : service.createCompany(request, user);
+    return request.method === "GET" ? service.companies(user) : service.createCompany(request, user,ctx);
   }
   const subscriptionRoute = pathname.match(/^\/api\/admin\/saas\/subscriptions\/([^/]+)$/);
   if (subscriptionRoute && request.method === "PATCH") { const user=await requireAdmin(request,env); requirePlatform(user);requireReauth(user);return saas(env,request,user).updateSubscription(request,user,decodeURIComponent(subscriptionRoute[1])); }
