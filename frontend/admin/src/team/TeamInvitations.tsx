@@ -2,7 +2,7 @@ import {useEffect,useState,type FormEvent} from 'react';
 import type {DashboardController} from '../types';
 import {Button,Empty,Status,formatTime} from '../ui';
 export type Invitation={id:string;email:string;name:string;role:string;status:string;createdAt:number;expiresAt:number;lastSentAt:number;revision:number;emailStatus:string;acceptedAt:number|null};
-const emailLabels:Record<string,string>={provider_accepted:'Provider accepted · delivery unconfirmed',delivered:'Delivered to recipient mail server',delayed:'Delivery delayed · provider is retrying',bounced:'Bounced · correct the email address',complained:'Reported as spam · contact recipient before inviting again',failed:'Email failed · review address and email configuration',pending:'Queued',sending:'Sending',cancelled:'Sending cancelled',unavailable:'Delivery status unavailable'};
+export const emailLabels:Record<string,string>={provider_accepted:'Provider accepted · delivery unconfirmed',delivered:'Delivered to recipient mail server',delayed:'Delivery delayed · provider is retrying',bounced:'Bounced · correct the email address',complained:'Reported as spam · contact recipient before inviting again',failed:'Email failed · review address and email configuration',pending:'Queued',sending:'Sending',cancelled:'Sending cancelled',unavailable:'Delivery status unavailable'};
 type Action='resend'|'revoke'|'correct';
 type Listing={invitations:Invitation[];nextCursor:string|null;emailConfigured:boolean;seatsReserved:false;deliveryTrackingConfigured:boolean};
 export function InvitationTable({items,onAction,busy=false}:{items:Invitation[];onAction?:(item:Invitation,action:Action)=>void;busy?:boolean}){

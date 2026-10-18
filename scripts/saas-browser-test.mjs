@@ -1,3 +1,4 @@
+import {checkCompanySetup} from './company-setup-browser-check.mjs';
 import {checkEmailDelivery} from './email-delivery-browser-check.mjs';
 import {checkTeamInvitations} from './team-invitations-browser-check.mjs';
 import {checkTrialOnboarding} from './trial-onboarding-browser-check.mjs';
@@ -285,4 +286,5 @@ await checkOwnerConsole(browser,browserName);
 await checkTrialOnboarding(browser,browserName);
 await checkTeamInvitations(browser,browserName);
 await checkEmailDelivery(browser,browserName);
+await checkCompanySetup(browser,browserName);
 await browser.close();

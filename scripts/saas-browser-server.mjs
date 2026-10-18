@@ -13,13 +13,13 @@ globalThis.fetch=async(url,options)=>{
 };
 const server=createServer(async(req,res)=>{
  try{
-  if(req.url==='/__test/invitations/start'){
+  if((req.url==='/__test/invitations/start'||req.url==='/__test/company-setup/start')){
    Object.assign(env,{PUBLIC_APP_URL:'https://support.example.test',RESEND_WEBHOOK_SECRET:'whsec_'+fixtureWebhookKey.toString('base64'),RESEND_API_KEY:'re_local_onboarding_fixture',RESEND_FROM:'RelayDesk <accounts@example.test>'});
-   res.writeHead(302,{'set-cookie':['rd_test_auth=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict','rd_test_workspace=owner; Path=/; HttpOnly; SameSite=Strict'],location:'/app/security'});res.end();return;
+   res.writeHead(302,{'set-cookie':['rd_test_auth=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict','rd_test_workspace=owner; Path=/; HttpOnly; SameSite=Strict'],location:req.url==='/__test/company-setup/start'?'/owner/customers':'/app/security'});res.end();return;
   }
-  if(req.url==='/__test/invitations/age'&&req.method==='POST'){
+  if((req.url==='/__test/invitations/age'||req.url==='/__test/company-setup/age')&&req.method==='POST'){
    const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=JSON.parse(Buffer.concat(chunks).toString());
-   sqlite.prepare('UPDATE team_invitations SET last_sent_at=1 WHERE id=?').run(String(body.id||''));res.writeHead(200,{'content-type':'application/json'});res.end('{}');return;
+   if(req.url==='/__test/company-setup/age')sqlite.prepare('UPDATE company_setup_invitations SET last_sent_at=1 WHERE workspace_id=?').run(String(body.id||''));else sqlite.prepare('UPDATE team_invitations SET last_sent_at=1 WHERE id=?').run(String(body.id||''));res.writeHead(200,{'content-type':'application/json'});res.end('{}');return;
   }
   if(req.url==='/__test/trial/start'){
    Object.assign(env,{PUBLIC_SIGNUP_ENABLED:'true',PUBLIC_SIGNUP_PLAN_ID:'starter',PUBLIC_APP_URL:'https://support.example.test',RESEND_WEBHOOK_SECRET:'whsec_'+fixtureWebhookKey.toString('base64'),RESEND_API_KEY:'re_local_onboarding_fixture',RESEND_FROM:'RelayDesk <accounts@example.test>'});
@@ -36,7 +36,7 @@ const server=createServer(async(req,res)=>{
    const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
    const messages=trialEmails.map(mail=>{
     const match=mail.text.match(/https:\/\/\S+/),link=match?new URL(match[0]):null;
-    return '<article><h2>'+escape(mail.subject)+'</h2><p>To: '+escape(mail.to.join(', '))+'</p>'+(link?'<a href="'+escape(link.pathname+link.hash)+'">Open local '+(mail.subject.includes('Verify')?'verification':mail.subject==='You are invited to RelayDesk'?'invitation':'sign-in')+' page</a>':'')+'<form method="post" action="/__test/invitations/delivery"><input type="hidden" name="provider" value="'+escape(mail.fixtureProviderId)+'"><label>Simulate delivery <select name="type"><option value="delivered">Delivered</option><option value="bounced">Bounced</option><option value="delivery_delayed">Delayed</option><option value="failed">Failed</option><option value="complained">Spam complaint</option></select></label> <button>Apply local event</button></form></article>';
+    return '<article><h2>'+escape(mail.subject)+'</h2><p>To: '+escape(mail.to.join(', '))+'</p>'+(link?'<a href="'+escape(link.pathname+link.hash)+'">Open local '+(mail.subject.includes('Verify')?'verification':mail.subject==='You are invited to RelayDesk'?'invitation':mail.subject==='Set up your RelayDesk company'?'administrator setup':'sign-in')+' page</a>':'')+'<form method="post" action="/__test/invitations/delivery"><input type="hidden" name="provider" value="'+escape(mail.fixtureProviderId)+'"><label>Simulate delivery <select name="type"><option value="delivered">Delivered</option><option value="bounced">Bounced</option><option value="delivery_delayed">Delayed</option><option value="failed">Failed</option><option value="complained">Spam complaint</option></select></label> <button>Apply local event</button></form></article>';
    }).reverse().join('');
    res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store'});res.end('<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RelayDesk local test inbox</title><style>body{font:16px/1.6 system-ui;max-width:700px;margin:32px auto;padding:16px;color:#172033;background:#f5f7fb}article{padding:20px;margin:16px 0;background:white;border:1px solid #d8dfea;border-radius:12px}a{color:#087e8b}h2{font-size:20px}</style><h1>Local test inbox</h1><p>Synthetic messages only. No email was sent.</p><p><a href="/__test/trial/inbox">Refresh inbox</a> · <a href="/__test/trial/stop">Return to platform owner</a></p>'+(messages||'<p>No messages yet. Submit the local trial signup form, then refresh.</p>')+'</html>');return;
   }
@@ -64,6 +64,6 @@ const server=createServer(async(req,res)=>{
   if(!/rd_test_auth=real/.test(req.headers.cookie||''))headers.set('cookie', /rd_test_workspace=bravo/.test(req.headers.cookie||'') ? b.cookie : owner);
   const response=await worker.fetch(new Request('http://127.0.0.1:4178'+req.url,{method:req.method,headers,...(['GET','HEAD'].includes(req.method)?{}:{body:Buffer.concat(buffers)})}),env);
   // HTTP-only local fixture adapter; production Secure cookie flags are checked in workerd tests.
-  const responseHeaders=Object.fromEntries(response.headers),setCookies=response.headers.getSetCookie().map(cookie=>cookie.replace(/; Secure(?=;|$)/g,''));if(req.url==='/invite'&&req.method==='GET')setCookies.push('rd_test_auth=real; Path=/; HttpOnly; SameSite=Strict');if(setCookies.length)responseHeaders['set-cookie']=setCookies;res.writeHead(response.status,responseHeaders);res.end(Buffer.from(await response.arrayBuffer()));
+  const responseHeaders=Object.fromEntries(response.headers),setCookies=response.headers.getSetCookie().map(cookie=>cookie.replace(/; Secure(?=;|$)/g,''));if(['/invite','/company/setup'].includes(req.url)&&req.method==='GET')setCookies.push('rd_test_auth=real; Path=/; HttpOnly; SameSite=Strict');if(setCookies.length)responseHeaders['set-cookie']=setCookies;res.writeHead(response.status,responseHeaders);res.end(Buffer.from(await response.arrayBuffer()));
  }catch(error){res.writeHead(500);res.end(error.message);}
 });server.listen(4178,'127.0.0.1',()=>console.log('Subscription browser test server on http://127.0.0.1:4178 — keep this terminal open. Synthetic trial: /__test/trial/start; fake inbox: /__test/trial/inbox'));
