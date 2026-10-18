@@ -2,7 +2,7 @@
 
 Private source repository for RelayDesk on support.printnexas.com.
 
-Current review snapshot: dashboard 2.5.28, Windows native agent 2.6.14.
+Current review snapshot: dashboard 2.5.29, Windows native agent 2.6.14.
 
 The Stage C team-invitation review is on `feature/saas-team-invitations`, based on
 `feature/saas-onboarding-stage-b` (PR #29). The older `main` branch is not the latest

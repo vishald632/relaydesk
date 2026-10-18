@@ -124,7 +124,7 @@ export function accountEmailService(env,dep){
   }
   async function status(){const rows=(await stmt('SELECT status,COUNT(*) AS count FROM account_email_outbox GROUP BY status').all()).results||[];return {provider:'resend',configured:Boolean(cfg),signupEnabled,signupPlanId:env.PUBLIC_SIGNUP_PLAN_ID||'starter',queue:Object.fromEntries(rows.map(row=>[row.status,Number(row.count)])),sentMeaning:'Accepted by email provider; inbox delivery is not confirmed.'};}
   async function cleanup(){
-    if(!db)return;const now=Date.now();await stmt("UPDATE account_email_outbox SET status='cancelled',payload_encrypted=NULL,error_code='EXPIRED' WHERE status IN ('pending','sending') AND expires_at<=?",now).run();await stmt('DELETE FROM account_email_attempts WHERE created_at<?',now-86400000).run();await stmt('DELETE FROM account_signup_requests WHERE expires_at<?',now-86400000).run();await stmt('DELETE FROM account_email_outbox WHERE expires_at<?',now-7*86400000).run();
+    if(!db)return;const now=Date.now();await stmt("UPDATE account_email_outbox SET status='cancelled',payload_encrypted=NULL,error_code='EXPIRED' WHERE status IN ('pending','sending') AND expires_at<=?",now).run();await stmt('DELETE FROM account_email_attempts WHERE created_at<?',now-86400000).run();await stmt('DELETE FROM account_signup_requests WHERE expires_at<?',now-86400000).run();await stmt('DELETE FROM account_email_outbox WHERE expires_at<?',now-30*86400000).run();await stmt('DELETE FROM account_email_delivery_events WHERE received_at<?',now-37*86400000).run();
   }
   return {prepare,reserve,options:()=>({emailRecoveryAvailable:Boolean(cfg),signupAvailable:signupEnabled}),signup,verify,forgot,notify,kick,drain,status,cleanup};
 }

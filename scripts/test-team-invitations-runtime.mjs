@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import {createHmac} from 'node:crypto';
 import {readFile,readdir} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {Miniflare} from 'miniflare';
 const modules={};for(const name of (await readdir('dist/server')).filter(n=>n.endsWith('.js')))modules[name]={type:'esm',contents:await readFile('dist/server/'+name,'utf8')};
-const mails=[];const bindings={DB:{type:'d1',id:'team-runtime'},AUTH_MODE:{type:'text',value:'password'},BOOTSTRAP_TOKEN:{type:'text',value:'a'.repeat(64)},RELAYDESK_SECURITY_KEY:{type:'text',value:Buffer.alloc(32,9).toString('base64url')},PUBLIC_APP_URL:{type:'text',value:'https://support.example.test'},RESEND_API_KEY:{type:'text',value:'re_runtime_invitation_fixture'},RESEND_FROM:{type:'text',value:'RelayDesk <accounts@example.test>'}};
+const deliveryKey=Buffer.alloc(32,37);
+const mails=[];const bindings={DB:{type:'d1',id:'team-runtime'},RESEND_WEBHOOK_SECRET:{type:'text',value:'whsec_'+deliveryKey.toString('base64')},AUTH_MODE:{type:'text',value:'password'},BOOTSTRAP_TOKEN:{type:'text',value:'a'.repeat(64)},RELAYDESK_SECURITY_KEY:{type:'text',value:Buffer.alloc(32,9).toString('base64url')},PUBLIC_APP_URL:{type:'text',value:'https://support.example.test'},RESEND_API_KEY:{type:'text',value:'re_runtime_invitation_fixture'},RESEND_FROM:{type:'text',value:'RelayDesk <accounts@example.test>'}};
 const runtime=new Miniflare({cf:false,workers:[{config:{name:'team-runtime',compatibilityDate:'2026-10-05',manifest:{mainModule:'index.js',modulesRoot:resolve('dist/server'),modules},env:bindings},dev:{outboundService:{type:'fetcher',handler:async req=>{assert.equal(req.url,'https://api.resend.com/emails');assert.equal(req.headers.get('authorization'),'Bearer re_runtime_invitation_fixture');mails.push(await req.json());return Response.json({id:'runtime-invite-'+mails.length});}}}}]});
 let ip=1;const call=(path,body,cookie='')=>runtime.dispatchFetch('https://support.example.test'+path,{method:body===undefined?'GET':'POST',headers:{'cf-connecting-ip':'192.0.2.'+ip++,...(cookie?{cookie}:{}),...(body===undefined?{}:{'content-type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})});
 async function ok(path,body,cookie='',status=200){const r=await call(path,body,cookie);assert.equal(r.status,status,await r.clone().text());return r.json();}
@@ -20,5 +22,10 @@ try{
  const account=await db.prepare('SELECT * FROM technicians WHERE email=?').bind(winner).first();assert.equal(account.workspace_id,company.workspaceId);assert.equal(account.platform_admin,0);assert.ok(account.email_verified_at);assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM technicians WHERE workspace_id=? AND status='active'").bind(company.workspaceId).first()).n,2);
  r=await call('/api/auth/login',{email:winner,password});assert.equal(r.status,200);assert.equal((await call(root,undefined,session(r))).status,403);assert.equal((await call('/api/owner/companies',undefined,session(r))).status,403);
  const list=await ok(root,undefined,admin);assert.equal(list.invitations.filter(i=>i.status==='accepted').length,1);assert.ok(!JSON.stringify(list).includes(replacement));assert.equal(list.invitations.find(i=>i.email===winner).emailStatus,'provider_accepted');
+ const sent=await db.prepare("SELECT o.provider_id FROM account_email_outbox o JOIN team_invitations i ON i.token_hash=o.token_hash WHERE i.email=? AND o.token_kind='invite'").bind(winner).first(),eventId='msg_runtime_delivery',timestamp=String(Math.floor(Date.now()/1000)),raw=JSON.stringify({type:'email.delivered',created_at:new Date().toISOString(),data:{email_id:sent.provider_id}}),signature=createHmac('sha256',deliveryKey).update(eventId+'.'+timestamp+'.'+raw).digest('base64');
+ for(let i=0;i<2;i++){const receipt=await runtime.dispatchFetch('https://support.example.test/api/webhooks/resend',{method:'POST',headers:{'svix-id':eventId,'svix-timestamp':timestamp,'svix-signature':'v1,'+signature},body:raw});assert.equal(receipt.status,200,await receipt.text());}
+ assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM account_email_delivery_events WHERE id=?').bind(eventId).first()).n,1);
+ assert.equal((await ok(root,undefined,admin)).invitations.find(i=>i.email===winner).emailStatus,'delivered');
+ console.log('Actual workerd/D1 verified signed delivery receipts, duplicate handling and delivered invitation projection.');
  console.log('Actual workerd/D1 invitations passed: encrypted outbox dispatch, token rotation, old-link denial, concurrent last-seat acceptance, scoped account/password login and safe list metadata. All mail intercepted locally.');
 }finally{await runtime.dispose();}

@@ -1,6 +1,6 @@
 import {onboardingProjection,onboardingState} from './onboarding.js';
 // Read-only platform metadata. These endpoints never issue viewer/control leases.
-export function ownerConsole(env,{HttpError,json,saas,readFirst,readAll,invitationListing}) {
+export function ownerConsole(env,{HttpError,json,saas,readFirst,readAll,invitationSummary,invitationListing}) {
   function owner(user){if(!user.platformAdmin||user.role!=='administrator'||user.nativeLaunchId)throw new HttpError(403,'Platform administrator access is required.');}
   const describe=row=>({id:row.id,name:row.workspace_name,status:row.workspace_status,createdAt:Number(row.created_at),needsSetup:Boolean(row.needs_setup),onboarding:onboardingState(row),subscription:saas.subscription(row),usage:{devices:Number(row.device_count),technicians:Number(row.technician_count)}});
   const companySelect=`SELECT ${onboardingProjection},w.id,w.name AS workspace_name,w.status AS workspace_status,w.created_at,s.plan_id,s.status,s.expires_at,s.revision,
@@ -48,7 +48,7 @@ export function ownerConsole(env,{HttpError,json,saas,readFirst,readAll,invitati
     else if(tab==='activity'||tab==='subscription')rows=await readAll(`SELECT id,action,detail_json,created_at FROM subscription_events WHERE ${condition} ORDER BY created_at DESC,id DESC LIMIT 26`,...values);
     else if(tab!=='overview')throw new HttpError(400,'Invalid company tab.');
     const result=page(rows);
-    return json({company:describe(row),tab,items:result.items.map(({detail_json,created_at,...item})=>({...item,createdAt:Number(created_at),...(detail_json?{detail:JSON.parse(detail_json)}:{})})),nextCursor:result.nextCursor,remoteAccessGranted:false});
+    return json({invitationSummary:tab==='overview'?await invitationSummary(id):undefined,company:describe(row),tab,items:result.items.map(({detail_json,created_at,...item})=>({...item,createdAt:Number(created_at),...(detail_json?{detail:JSON.parse(detail_json)}:{})})),nextCursor:result.nextCursor,remoteAccessGranted:false});
   }
   return {overview,companies,details};
 }
