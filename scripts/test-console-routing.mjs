@@ -22,4 +22,10 @@ for(const [role,owner,target] of [['administrator',true,'/owner/overview'],['adm
  const h=fixture('administrator',true,'/admin?view=billing');await h.context.loadConsoleIdentity();assert.equal(h.state.consoleMode,'legacy');assert.equal(h.context.routeConsoleView('billing'),false);assert.equal(h.context.location.href,'https://example.test/admin?view=billing');
  h.context.popupMode=true;h.context.location=new URL('https://example.test/admin?viewer=device&access=view&acquireAfterVideo=1');assert.equal(h.context.routeConsoleView('owner-overview'),false);assert.ok(h.context.location.searchParams.has('viewer'));
 }
+{
+ const h=fixture('administrator',true,'/admin?view=billing');await h.context.loadConsoleIdentity();h.context.location=new URL('https://example.test/admin');h.state.currentView='devices';await h.context.loadConsoleIdentity();assert.equal(h.state.consoleMode,'legacy');assert.equal(h.context.location.pathname,'/admin','Periodic identity refresh must not redirect a legacy workspace');
+}
+{
+ const h=fixture('administrator',true,'/owner/customers/company-123');await h.context.loadConsoleIdentity();let navigations=0;h.context.setView=()=>{navigations++};await h.context.loadConsoleIdentity();assert.equal(navigations,0,'Identity refresh must preserve customer tab, pagination and in-progress UI');
+}
 console.log('Console client routing: role landing, owner workspace switch, customer deep links, immediate role downgrade, legacy bookmarks and popup isolation passed.');

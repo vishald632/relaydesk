@@ -23,9 +23,9 @@ export const consoleRoutingScript=String.raw`
     if(view==="security")loadSecurity();if(view==="audit")loadAudit();if(view==="automation")loadAutomations();publishDashboard();window.dispatchEvent(new CustomEvent("relaydesk:console-route"));return true;
   }
   async function loadConsoleIdentity(){
-    state.consolePrincipal=await api("/api/auth/me");if(state.security&&state.security.current){state.security.current.role=state.consolePrincipal.role;state.security.current.platformAdmin=state.consolePrincipal.platformAdmin;}
-    var url=new URL(location.href),view=consoleViewForPath(url.pathname);state.consoleCanonical=!!view||(!url.searchParams.has("view")&&url.pathname==="/admin"&&!url.searchParams.has("viewer"));
+    var initialized=!!state.consoleRoutingResolved;state.consolePrincipal=await api("/api/auth/me");state.consoleRoutingResolved=true;if(state.security&&state.security.current){state.security.current.role=state.consolePrincipal.role;state.security.current.platformAdmin=state.consolePrincipal.platformAdmin;}
+    var url=new URL(location.href),view=consoleViewForPath(url.pathname);if(!initialized)state.consoleCanonical=!!view||(!url.searchParams.has("view")&&url.pathname==="/admin"&&!url.searchParams.has("viewer"));else if(view)state.consoleCanonical=true;
     state.consoleMode=state.consoleCanonical?(url.pathname.startsWith("/owner/")||url.pathname==="/admin"&&state.consolePrincipal.platformAdmin?"owner":"company"):"legacy";
-    if(state.consoleCanonical){var target=view||consoleViewForPath(state.consolePrincipal.nextRoute);if(url.pathname==="/admin"){url.pathname=consolePaths[target];history.replaceState({view:target},"",url)}setView(target,true)}
+    if(state.consoleCanonical){var target=view||consoleViewForPath(state.consolePrincipal.nextRoute);if(url.pathname==="/admin"){url.pathname=consolePaths[target];history.replaceState({view:target},"",url)}if(!initialized||state.currentView!==target||!consoleViewAllowed(target))setView(target,true);else publishDashboard()}else if(!consoleViewAllowed(state.currentView))setView(state.currentView,true);else publishDashboard()
   }
 `;
