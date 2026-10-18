@@ -4,25 +4,27 @@ import {viewerLifecycleScript} from '../worker/viewer-lifecycle.js';
 // Real browser WebRTC, with a second local peer standing in for the SFU.
 // No provider credentials or production media are used in this compatibility test.
 export async function checkParallelTransport(browser,browserName){
-  for(const streamless of [false,true]){
-  const context=await browser.newContext();
+  for(const fixture of [{streamless:false},{streamless:true},{streamless:false,mobile:true},{streamless:true,mobile:true,blocked:true}]){
+  const {streamless,mobile=false,blocked=false}=fixture;
+  const context=await browser.newContext(mobile?{viewport:{width:390,height:844},hasTouch:true}:{});
   try{
     const page=await context.newPage();
     await page.route('**/__transport-fixture',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><body></body>'}));
     await page.goto('http://127.0.0.1:4178/__transport-fixture');
     await page.addScriptTag({content:viewerLifecycleScript});
-    await page.evaluate(streamless=>{window.runParallelFixture=async()=>{
+    await page.evaluate(({streamless,mobile,blocked})=>{window.runParallelFixture=async()=>{
       const elements=new Map(),operations=[],playbackErrors=[];
-      const originalPlay=HTMLMediaElement.prototype.play;
-      HTMLMediaElement.prototype.play=function(){const playing=originalPlay.call(this);playing.catch(error=>playbackErrors.push(error.name+': '+error.message));return playing};
+      let resumeAllowed=!blocked;const originalPlay=HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play=function(){if(!resumeAllowed)return Promise.reject(new DOMException("Fixture requires a tap","NotAllowedError"));const playing=originalPlay.call(this);playing.catch(error=>playbackErrors.push(error.name+': '+error.message));return playing};
       window.$=id=>{
-        if(!elements.has(id)){const el=document.createElement(id==='realtimeScreen'?'video':'div');el.id=id;if(id==='realtimeScreen'){el.muted=true;el.autoplay=true;el.playsInline=true}document.body.append(el);elements.set(id,el)}
+        if(!elements.has(id)){const el=document.createElement(id==='realtimeScreen'?'video':id==='resumeVideo'?'button':'div');el.id=id;if(id==='realtimeScreen'){el.muted=true;el.autoplay=!blocked;el.playsInline=true}if(id==='resumeVideo'){el.hidden=true;el.textContent="Tap to display screen";el.addEventListener("click",()=>{resumeAllowed=true},true)}document.body.append(el);elements.set(id,el)}
         return elements.get(id);
       };
       const ctx={deviceId:'fixture',viewerId:'viewer-fixture',generation:1,startedAt:Date.now(),closed:false};
-      window.state={selected:{id:'fixture'},realtimeContext:ctx,controlMode:'controller'};
+      window.state={selected:{id:'fixture'},realtimeContext:ctx,controlMode:mobile?'view-only':'controller',viewerReadOnly:mobile,acquireAfterVideo:mobile};
       window.rtcConfig={iceServers:[]};window.loadIceConfiguration=async()=>{};
       for(const name of ['updateControlState','applyViewerScale','toast','requestViewerWakeLock'])window[name]=()=>{};
+      window.updateControlState=control=>{window.state.controlMode=control.mode};
       window.WebSocket=undefined;window.fetch=async()=>({ok:true});
       const sfu=new RTCPeerConnection({iceServers:[]});
       const gather=pc=>pc.iceGatheringState==='complete'?Promise.resolve():new Promise((resolve,reject)=>{
@@ -35,6 +37,7 @@ export async function checkParallelTransport(browser,browserName){
       let mediaTimer;
       window.api=async(path,options)=>{
         const body=JSON.parse(options?.body||'{}');
+        if(path.endsWith('/control/acquire')){if(ctx.startupTimes?.first_frame===undefined)throw Error('Control requested before first display');if(body.force!==false)throw Error('Unexpected force takeover');operations.push('acquire_control');return {mode:'controller',isController:true}};
         if(path.includes('/state')){
           // The publisher is deliberately withheld until the browser transport
           // connects: a serial implementation would deadlock and fail this test.
@@ -66,20 +69,24 @@ export async function checkParallelTransport(browser,browserName){
         const deadline=Date.now()+10000;
         while(ctx.startupTimes?.first_frame===undefined&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,50));
         const stats=await ctx.pc.getStats(),sent=await sfu.getStats();
-        return {operations,times:ctx.startupTimes,connected:ctx.pc.connectionState,channel:ctx.transportChannel.id,width:$('realtimeScreen').videoWidth,playbackErrors,video:{paused:$('realtimeScreen').paused,readyState:$('realtimeScreen').readyState,error:$('realtimeScreen').error?.message},received:[...stats.values()].filter(s=>s.type==='inbound-rtp'||s.type==='codec'),sent:[...sent.values()].filter(s=>s.type==='outbound-rtp'||s.type==='codec')};
+        return {operations,times:ctx.startupTimes,connected:ctx.pc.connectionState,channel:ctx.transportChannel.id,readOnly:state.viewerReadOnly,controlMode:state.controlMode,resumeHidden:$('resumeVideo').hidden,width:$('realtimeScreen').videoWidth,playbackErrors,video:{paused:$('realtimeScreen').paused,readyState:$('realtimeScreen').readyState,error:$('realtimeScreen').error?.message},received:[...stats.values()].filter(s=>s.type==='inbound-rtp'||s.type==='codec'),sent:[...sent.values()].filter(s=>s.type==='outbound-rtp'||s.type==='codec')};
       }finally{clearInterval(mediaTimer);ctx.closed=true;ctx.pc?.close();sfu.close();HTMLMediaElement.prototype.play=originalPlay}
     };
     const button=document.createElement('button');button.id='fixtureConnect';button.textContent='Connect';button.onclick=()=>{window.parallelFixtureResult=window.runParallelFixture()};document.body.append(button);
-    },streamless);
+    },fixture);
     // Reproduce the real Connect gesture, including WebKit media activation.
     await page.click('#fixtureConnect');
+    if(blocked){await page.locator('#resumeVideo').waitFor({state:'visible',timeout:25000});await page.click('#resumeVideo')}
     const result=await page.evaluate(()=>window.parallelFixtureResult);
     assert.equal(result.connected,'connected');assert.equal(result.channel,7);
     assert.equal(result.width,320,JSON.stringify(result));assert.ok(result.times.first_frame>=0);
+    assert.equal(result.operations.filter(item=>item==='acquire_control').length,mobile?1:0,JSON.stringify(result));
+    if(mobile){assert.equal(result.readOnly,false);assert.equal(result.controlMode,'controller')}
+    if(blocked)assert.equal(result.resumeHidden,true);
     assert.ok(result.operations.indexOf('transport_answer')<result.operations.indexOf('publisher_ready'));
     assert.ok(result.operations.indexOf('publisher_ready')<result.operations.indexOf('media_offer'));
     assert.ok(result.times.browser_transport_ready<=result.times.subscribed);
-    console.log(`${browserName} (streamless=${streamless}): real local WebRTC transport preparation, video renegotiation and first-frame playback passed (not a Cloudflare/production speed test).`);
+    console.log(`${browserName} (streamless=${streamless}, mobile=${mobile}, gestureResume=${blocked}): real local WebRTC transport preparation, video renegotiation and first-frame playback passed (not a Cloudflare/production speed test).`);
   }finally{await context.close()}
   }
 }
