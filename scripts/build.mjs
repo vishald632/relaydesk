@@ -11,7 +11,7 @@ const adminUi = resolve(root, "dist/admin-ui");
 
 await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
-for (const file of ["onboarding.js", "owner-console.js", "console-routing.js", "turn-credentials.js", "retention-cleanup.js", "csv-export.js", "release-qualification.js", "release-metadata.js"]) await cp(resolve(worker,file),resolve(output,file));
+for (const file of ["team-invitations.js", "invitation-page.js", "onboarding.js", "owner-console.js", "console-routing.js", "turn-credentials.js", "retention-cleanup.js", "csv-export.js", "release-qualification.js", "release-metadata.js"]) await cp(resolve(worker,file),resolve(output,file));
 await cp(resolve(worker, "installer-package.js"), resolve(output, "installer-package.js"));
 await cp(resolve(worker, "device-capabilities.js"), resolve(output, "device-capabilities.js"));
 await viteBuild({ configFile: false, logLevel: "error", resolve: { alias: { crypto: resolve(root,"scripts/webcrypto-random.js") } }, build: { target:"es2022", outDir:output, emptyOutDir:false, minify:false, lib:{entry:resolve(worker,"password-hash.js"),formats:["es"],fileName:()=>"password-hash.js"} } });
