@@ -1169,9 +1169,9 @@ async function nativeInstallerRequest(request, env) {
   const invite = await dbFirst(env, "SELECT id,workspace_id,device_name,expires_at FROM install_invites WHERE code_hash = ? AND status = 'open' AND expires_at > ?", await hashToken(code), Date.now());
   if (!invite) throw new HttpError(404, "This installation code is invalid, expired, or already used.");
   await saas(env).requireFeature(invite.workspace_id,"enrollment");
-  const bootstrap = await activeInstaller(env, "bootstrap");
-  const chosen = url.searchParams.get("full") === "1" ? release : bootstrap && bootstrap.fullSha256 === release.sha256 ? bootstrap : release;
-  if (request.method === "POST") return json({ companyName:(await saas(env).license(invite.workspace_id)).workspace_name,deviceName:invite.device_name,expiresAt:invite.expires_at,version: release.version, signingProfile: release.signingProfile, size: chosen.size, bootstrap: chosen.kind === "bootstrap", downloadUrl: "/api/install/native/download?code=" + code });
+  const msi = await activeInstaller(env,"msi");
+  const chosen = url.searchParams.get("full") === "1" ? release : msi&&msi.fullSha256===release.sha256?msi:release;
+  if (request.method === "POST") return json({ companyName:(await saas(env).license(invite.workspace_id)).workspace_name,deviceName:invite.device_name,expiresAt:invite.expires_at,version: release.version, signingProfile: release.signingProfile, size: chosen.size, bootstrap: false, format:chosen.kind==='msi'?'msi':'exe', downloadUrl: "/api/install/native/download?code=" + code });
   return installerDownload(env, chosen, code, request);
 }
 

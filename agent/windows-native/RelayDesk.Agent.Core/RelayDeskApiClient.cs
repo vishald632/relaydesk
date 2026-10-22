@@ -21,7 +21,7 @@ public sealed class RelayDeskApiClient : IAgentTransport
         _httpClient.BaseAddress = new Uri(config.ServerUrl, UriKind.Absolute);
         _httpClient.Timeout = TimeSpan.FromSeconds(20);
 
-        _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("RelayDesk-Native-Agent/2.6.14");
+        _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("RelayDesk-Native-Agent/2.6.15");
     }
 
     public Task<HeartbeatResponse?> HeartbeatAsync(HeartbeatRequest request, CancellationToken cancellationToken) =>

@@ -112,3 +112,19 @@ env.INSTALLER_PUBLICATION_MODE='prod';
 await assert.rejects(()=>call('action=start','POST',{release,size:bytes.length}),e=>e.status===503,'Invalid modes fail closed');
 delete env.INSTALLER_PUBLICATION_MODE;
 console.log('Installer qualification passed: development and missing gates denied by production policy; valid build evidence survives publication and status reads.');
+
+// MSI is a separate, signed-metadata channel; never rename EXE bytes as an MSI.
+const msiBytes=new Uint8Array([208,207,17,224,161,177,26,225,7,8,9]);
+const msiHash=Buffer.from(await crypto.subtle.digest('SHA-256',msiBytes)).toString('hex');
+const msiMeta={...release,msi:{signed:true,standaloneEnrollment:true,sha256:msiHash,size:msiBytes.length}};
+await assert.rejects(()=>call('action=start','POST',{kind:'msi',release,size:msiBytes.length}),e=>e.status===400);
+const msiStart=await (await call('action=start','POST',{kind:'msi',release:msiMeta,size:msiBytes.length})).json();
+await assert.rejects(()=>call('action=part&id='+msiStart.uploadId+'&part=0','PUT',new Uint8Array(msiBytes.length).fill(77)),e=>e.status===400);
+const msiPart=await (await call('action=part&id='+msiStart.uploadId+'&part=0','PUT',msiBytes)).json();
+const oldFull=await activeInstaller(env);
+await call('action=complete&id='+msiStart.uploadId,'POST',{parts:[msiPart],sha256:msiHash});
+await call('action=complete&id='+msiStart.uploadId,'POST',{parts:[msiPart],sha256:msiHash});
+const msi=await activeInstaller(env,'msi');assert.equal(msi.kind,'msi');assert.equal(msi.fullSha256,release.sha256);assert.equal((await activeInstaller(env)).id,oldFull.id);
+const msiDownload=installerDownload(env,msi,'ABCD1234');assert.match(msiDownload.headers.get('content-disposition'),/\.msi"$/);assert.equal(msiDownload.headers.get('content-type'),'application/x-msi');assert.deepEqual(new Uint8Array(await msiDownload.arrayBuffer()),msiBytes);
+assert.equal((await (await installerAdmin(new Request('https://relaydesk.test/api/admin/installer-package'),env,user,deps)).json()).msiReady,true);
+console.log('MSI publication passed: standalone metadata, OLE signature, matching full release, distinct active pointer, idempotent completion and exact MSI download bytes.');

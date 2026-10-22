@@ -10,7 +10,7 @@ const tick=async(n=1)=>{trips++;statements+=n;if(latencyMs)await new Promise(res
 env.DB={prepare(sql){const statement=originalDB.prepare(sql);return {_statement:statement,bind(...values){statement.bind(...values);return this},async first(){await tick();return statement.first()},async all(){await tick();return statement.all()},async run(){await tick();return statement.run()}}},async batch(items){await tick(items.length);return originalDB.batch(items.map(item=>item._statement))}};
 const deviceResponse=await request('/api/admin/agents',{cookie:owner,method:'POST',body:{name:'Database round-trip fixture'}});assert.equal(deviceResponse.status,201);
 const device=await deviceResponse.json(),root='/api/admin/devices/'+device.agentId;
-await request('/api/agent/heartbeat?agentId='+device.agentId,{method:'POST',headers:{authorization:'Bearer '+device.config.secret},body:{hostname:'DB-FIXTURE',platform:'Windows',agentVersion:'2.6.14',monitors:[{id:'display-0',width:1920,height:1080,primary:true}]}});
+await request('/api/agent/heartbeat?agentId='+device.agentId,{method:'POST',headers:{authorization:'Bearer '+device.config.secret},body:{hostname:'DB-FIXTURE',platform:'Windows',agentVersion:'2.6.15',monitors:[{id:'display-0',width:1920,height:1080,primary:true}]}});
 sqlite.prepare('UPDATE realtime_streams SET agent_seen_at=? WHERE device_id=?').run(Date.now(),device.agentId);
 env.REALTIME_SFU_APP_ID='fixture-only';env.REALTIME_SFU_BEARER_TOKEN='fixture-only';
 globalThis.fetch=async(input,options)=>{
