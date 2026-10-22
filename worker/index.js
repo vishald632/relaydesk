@@ -1,3 +1,4 @@
+import {productEnquiries,enquiryInbox} from './product-enquiries.js';
 import {subscriptionReminders} from './subscription-reminders.js';
 import {companySetup} from './company-setup.js';
 import {emailDelivery} from './email-delivery.js';
@@ -410,6 +411,7 @@ function mfa(env,ctx){return mfaService(env,{HttpError,json,parseBody,cleanText,
 function accountMail(env){return accountEmailService(env,{HttpError,json,parseBody,cleanText,randomToken,hashToken,requestIp,validPassword,hashPassword,passwordAttempt,encrypt:value=>encryptSecuritySecret(env,value),decrypt:value=>decryptSecuritySecret(env,value)});}
 function teamInvite(env){return teamInvitations(env,{HttpError,json,parseBody,cleanText,randomToken,hashToken,hashPassword,validPassword,passwordAttempt,requireReauth,mail:accountMail(env),saas:saas(env),audit:(user,request,action,detail)=>securityEvent(env,user,request,action,detail)});}
 function subscriptionMail(env){return subscriptionReminders(env,{HttpError,json,parseBody,cleanText,randomToken,mail:accountMail(env),audit:(user,request,action,detail)=>securityEvent(env,user,request,action,detail)});}
+function enquiries(env){return productEnquiries(env,{HttpError,json,parseBody,randomToken,hashToken,requestIp,encrypt:v=>encryptSecuritySecret(env,v),decrypt:v=>decryptSecuritySecret(env,v),mail:accountMail(env),audit:(u,r,a,d)=>securityEvent(env,u,r,a,d)});}
 function customerSetup(env){return companySetup(env,{HttpError,json,parseBody,cleanText,randomToken,hashToken,hashPassword,validPassword,passwordAttempt,requireReauth,mail:accountMail(env),requireAccess:id=>saas(env).requireAccess(id),cleanup:(id,ctx)=>cleanupPasswordViewers(env,id,ctx),audit:(user,request,action,detail)=>securityEvent(env,user,request,action,detail)});}
 function saas(env, request = null, user = null) {
   return saasService(env, { HttpError, json, parseBody, cleanText, randomToken, hashToken,mail:accountMail(env),prepareSetup:values=>customerSetup(env).prepare(values),
@@ -3691,7 +3693,7 @@ async function router(request, env, ctx) {
   if (pathname === "/relaydesk-sw.js") return new Response(relayDeskServiceWorker, { headers: securityHeaders({ "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache", "service-worker-allowed": "/" }) });
   if (productPaths.includes(pathname) && ["GET", "HEAD"].includes(request.method)) {
     const plans = pathname === "/" || pathname === "/pricing" ? await publicProductPlans(env) : [];
-    const response = html(productPage(pathname, plans, url.origin, await publicTrialOffer(env)));
+    const response = html(productPage(pathname, plans, url.origin, await publicTrialOffer(env),enquiryInbox(env)));
     return request.method === "HEAD" ? new Response(null, { status: response.status, headers: response.headers }) : response;
   }
   if (pathname === "/sitemap.xml" && request.method === "GET") return new Response(productSitemap(url.origin), { headers: securityHeaders({ "content-type": "application/xml; charset=utf-8" }) });
@@ -3709,6 +3711,10 @@ async function router(request, env, ctx) {
     const service=saas(env),license=await service.license(user.workspaceId);
     return json({role:user.role,platformAdmin:user.platformAdmin,name:user.name||user.email,workspace:{id:user.workspaceId,name:license.workspace_name},nextRoute:consoleLanding(user),entitlements:{active:service.entitled(license),features:planFeatures(license.features_json)}});
   }
+  if(pathname==='/api/public/enquiries'&&request.method==='POST')return enquiries(env).submit(request,ctx);
+  if(pathname==='/api/owner/enquiries'&&request.method==='GET')return enquiries(env).listing(await requireAdmin(request,env),url);
+  const enquiryRoute=pathname.match(/^\/api\/owner\/enquiries\/([a-zA-Z0-9_-]{1,120})$/);
+  if(enquiryRoute&&request.method==='PATCH'){if(request.headers.get('origin')&&request.headers.get('origin')!==url.origin||request.headers.get('sec-fetch-site')==='cross-site')throw new HttpError(403,'Cross-origin request denied.');return enquiries(env).update(await requireAdmin(request,env),request,enquiryRoute[1]);}
   if(pathname.startsWith("/api/owner/")&&request.method==="GET"){
     const user=await requireAdmin(request,env);requirePlatform(user);
     const service=ownerConsole(env,{HttpError,json,invitationSummary:id=>teamInvite(env).summary(id),invitationListing:(id,url)=>teamInvite(env).listing(id,url),saas:saas(env),readFirst:(sql,...values)=>dbFirst(env,sql,...values),readAll:(sql,...values)=>dbAll(env,sql,...values)});
@@ -3973,7 +3979,7 @@ async function router(request, env, ctx) {
 
 export default {
   async scheduled(event, env, ctx) {
-    ctx.waitUntil((async()=>{try{await subscriptionMail(env).queueDue();}catch{console.warn('Subscription reminder scheduling failed');}try{await accountMail(env).drain();}catch{console.warn('Account email retry failed');}if(event.cron==='*/5 * * * *')return;try{await accountMail(env).cleanup();await mfa(env).cleanup();}catch{console.warn('Account email cleanup failed');}await cleanupExpiredRecordings(env);await cleanupExpiredTransfers(env);await dbRun(env,"DELETE FROM password_tokens WHERE expires_at < ?",Date.now()-86400000);await dbRun(env,"DELETE FROM security_events WHERE event_type='password.attempt' AND created_at < ?",Date.now()-86400000);const expired=await dbAll(env,"SELECT workspace_id FROM workspace_subscriptions WHERE expires_at<=? OR status NOT IN ('active','trialing')",Date.now());for(const row of expired)await reconcileWorkspaceAccess(env,row.workspace_id);})());
+    ctx.waitUntil((async()=>{try{await subscriptionMail(env).queueDue();}catch{console.warn('Subscription reminder scheduling failed');}try{await accountMail(env).drain();}catch{console.warn('Account email retry failed');}if(event.cron==='*/5 * * * *')return;try{await accountMail(env).cleanup();await mfa(env).cleanup();await enquiries(env).cleanup();}catch{console.warn('Account email cleanup failed');}await cleanupExpiredRecordings(env);await cleanupExpiredTransfers(env);await dbRun(env,"DELETE FROM password_tokens WHERE expires_at < ?",Date.now()-86400000);await dbRun(env,"DELETE FROM security_events WHERE event_type='password.attempt' AND created_at < ?",Date.now()-86400000);const expired=await dbAll(env,"SELECT workspace_id FROM workspace_subscriptions WHERE expires_at<=? OR status NOT IN ('active','trialing')",Date.now());for(const row of expired)await reconcileWorkspaceAccess(env,row.workspace_id);})());
   },
   async fetch(request, env, ctx) {
     const timed = /\/(realtime\/(start|state|subscribe|answer|ice|keepalive)|viewer-bootstrap)$/.test(new URL(request.url).pathname);

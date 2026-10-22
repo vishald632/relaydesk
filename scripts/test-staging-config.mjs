@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {assertStagingConfig,stagingConfig} from './deploy-staging.mjs';
-const valid=stagingConfig({name:'relaydesk-staging-2531-a1b2c3d4',databaseId:'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',url:'https://relaydesk-staging-2531-a1b2c3d4.example.workers.dev'});
+const valid=stagingConfig({name:'relaydesk-staging-2532-a1b2c3d4',databaseId:'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',url:'https://relaydesk-staging-2532-a1b2c3d4.example.workers.dev'});
 for(const alter of [
  c=>c.name='relaydesk-production',
  c=>c.d1_databases[0].database_id='218502ec-d2cd-4fc5-90f0-1de61e8397bd',

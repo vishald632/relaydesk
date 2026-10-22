@@ -66,3 +66,5 @@ Migration 0018 is required before deploying dashboard 2.5.0. Existing plan
 features default to enabled; online payments remain unconfigured.
 
 Trial and subscription management review (2.5.31): [behavior, reminders and local testing](docs/trial-subscription-management-2.5.31.md). Manual billing; Agent remains 2.6.14.
+
+Website enquiry review (2.5.32): [direct submission, company-domain email, owner inbox and local testing](docs/website-enquiries-2.5.32.md).

@@ -16,6 +16,7 @@ import {ThemePicker} from "./ThemePicker";
 import { BillingWorkspace } from "./BillingWorkspace";
 import { ConnectionTimeline } from "./ConnectionTimeline";
 
+const EnquiriesWorkspace=lazy(()=>import("./owner/EnquiriesWorkspace").then(module=>({default:module.EnquiriesWorkspace})));
 const OwnerOverview=lazy(()=>import("./owner/OwnerOverview").then(module=>({default:module.OwnerOverview})));
 const CustomersWorkspace=lazy(()=>import("./owner/CustomersWorkspace").then(module=>({default:module.CustomersWorkspace})));
 const TeamInvitations=lazy(()=>import("./team/TeamInvitations").then(module=>({default:module.TeamInvitations})));
@@ -27,10 +28,10 @@ const navigation: Array<{ id: View; label: string; group: string }> = [
   { id: "recordings", label: "Recordings", group: "Workspace" }, { id: "diagnostics", label: "Diagnostics", group: "Workspace" },
   { id: "automation", label: "Automation", group: "Manage" }, { id: "security", label: "Security", group: "Manage" }, { id: "audit", label: "Audit history", group: "Manage" }, { id: "billing", label: "Company & billing", group: "Manage" },
 ];
-const descriptions: Record<View, string> = {"owner-overview":"Company access, trials and manual subscriptions.",customers:"Customer accounts, usage and subscription details.",plans:"Published plans, features and trial limits.",subscriptions:"Review and manage manual subscription access.",email:"Account email configuration and provider acceptance.",operations:"Installer qualification and service configuration.","company-overview":"Your company access and workspace at a glance.", billing: "Your company, plan, usage and feature access.", devices: "Your computers, ready when you need them.", recordings: "Saved sessions and recording policies.", diagnostics: "Connection events, agent reports, and recovery.", automation: "Approved background jobs across your fleet.", security: "Technicians, permissions, and active logins.", audit: "Search and export administrative activity." };
+const descriptions: Record<View, string> = {enquiries:"Website enquiries and notification delivery.","owner-overview":"Company access, trials and manual subscriptions.",customers:"Customer accounts, usage and subscription details.",plans:"Published plans, features and trial limits.",subscriptions:"Review and manage manual subscription access.",email:"Account email configuration and provider acceptance.",operations:"Installer qualification and service configuration.","company-overview":"Your company access and workspace at a glance.", billing: "Your company, plan, usage and feature access.", devices: "Your computers, ready when you need them.", recordings: "Saved sessions and recording policies.", diagnostics: "Connection events, agent reports, and recovery.", automation: "Approved background jobs across your fleet.", security: "Technicians, permissions, and active logins.", audit: "Search and export administrative activity." };
 
 const ownerNavigation: Array<{id:View;label:string;group:string}>=[
- {id:"owner-overview",label:"Overview",group:"Platform"},{id:"customers",label:"Customers",group:"Platform"},{id:"plans",label:"Plans & trials",group:"Platform"},{id:"subscriptions",label:"Subscriptions",group:"Platform"},{id:"email",label:"Account emails",group:"Operations"},{id:"operations",label:"Release readiness",group:"Operations"},
+ {id:"owner-overview",label:"Overview",group:"Platform"},{id:"customers",label:"Customers",group:"Platform"},{id:"plans",label:"Plans & trials",group:"Platform"},{id:"subscriptions",label:"Subscriptions",group:"Platform"},{id:"enquiries",label:"Enquiries",group:"Operations"},{id:"email",label:"Account emails",group:"Operations"},{id:"operations",label:"Release readiness",group:"Operations"},
 ];
 const allNavigation=[...ownerNavigation,{id:"company-overview" as View,label:"Overview",group:"Workspace"},...navigation];
 
@@ -82,6 +83,7 @@ export function App({ popup = false, initialSnapshot = initial }: { popup?: bool
           {featureTree.sections.map((node) => <FeatureSurface node={node} key={String(node.attrs.id)}/>)}
           <section id="billingView" hidden={snapshot.currentView!=="billing"}>{snapshot.currentView==="billing"&&<BillingWorkspace key={snapshot.consoleMode} mode={companyMode?"company":"legacy"} controller={controller} active={snapshot.ready}/>}</section>
           {isOwner&&<>
+            <section id="enquiriesView" hidden={snapshot.currentView!=="enquiries"}>{snapshot.currentView==="enquiries"&&<ConsoleBoundary><Suspense fallback={<p role="status">Loading enquiries…</p>}><EnquiriesWorkspace controller={controller}/></Suspense></ConsoleBoundary>}</section>
             <section id="owner-overviewView" hidden={snapshot.currentView!=="owner-overview"}>{snapshot.currentView==="owner-overview"&&<ConsoleBoundary><Suspense fallback={<p role="status">Loading platform overview…</p>}><OwnerOverview controller={controller} active={snapshot.ready}/></Suspense></ConsoleBoundary>}</section>
             <section id="customersView" hidden={snapshot.currentView!=="customers"}>{snapshot.currentView==="customers"&&<ConsoleBoundary><Suspense fallback={<p role="status">Loading customers…</p>}><CustomersWorkspace controller={controller} active={snapshot.ready}/></Suspense></ConsoleBoundary>}</section>
             {(["plans","subscriptions","email","operations"] as const).map(mode=><section key={mode} id={mode+"View"} hidden={snapshot.currentView!==mode}>{snapshot.currentView===mode&&<BillingWorkspace mode={mode} controller={controller} active={snapshot.ready}/>}</section>)}

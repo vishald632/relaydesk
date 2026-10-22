@@ -13,6 +13,7 @@ globalThis.fetch=async(url,options)=>{
 };
 const server=createServer(async(req,res)=>{
  try{
+  if(req.url==='/__test/enquiries/start'){Object.assign(env,{PUBLIC_APP_URL:'https://support.example.test',RESEND_WEBHOOK_SECRET:'whsec_'+fixtureWebhookKey.toString('base64'),RESEND_API_KEY:'re_local_onboarding_fixture',RESEND_FROM:'RelayDesk <accounts@printnexas.com>',ENQUIRY_NOTIFICATION_TO:'enquiries@printnexas.com'});res.writeHead(302,{location:'/contact'});res.end();return;}
   if(req.url==='/__test/subscriptions/start'){
    Object.assign(env,{PUBLIC_APP_URL:'https://support.example.test',RESEND_WEBHOOK_SECRET:'whsec_'+fixtureWebhookKey.toString('base64'),RESEND_API_KEY:'re_local_onboarding_fixture',RESEND_FROM:'RelayDesk <accounts@example.test>'});
    await fixtureRequest('/api/admin/security/reauth',{cookie:owner,method:'POST',body:{password:'Beta-test-password-2026!'}});
@@ -59,7 +60,7 @@ const server=createServer(async(req,res)=>{
    res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify({emails:trialEmails}));return;
   }
   if(req.url==='/__test/trial/stop'){
-   env.PUBLIC_SIGNUP_ENABLED='false';delete env.RESEND_WEBHOOK_SECRET;delete env.RESEND_API_KEY;delete env.RESEND_FROM;delete env.PUBLIC_APP_URL;trialEmails.length=0;
+   env.PUBLIC_SIGNUP_ENABLED='false';delete env.RESEND_WEBHOOK_SECRET;delete env.RESEND_API_KEY;delete env.RESEND_FROM;delete env.PUBLIC_APP_URL;delete env.ENQUIRY_NOTIFICATION_TO;trialEmails.length=0;
    res.writeHead(302,{'set-cookie':['rd_test_auth=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict','rd_test_workspace=owner; Path=/; HttpOnly; SameSite=Strict'],location:'/owner/overview'});res.end();return;
   }
   if(req.url.startsWith('/__test/login')){const workspace=new URL(req.url,'http://127.0.0.1:4178').searchParams.get('workspace');res.writeHead(302,{'set-cookie':'rd_test_workspace='+ (workspace==='bravo'?'bravo':'owner')+'; Path=/; HttpOnly; SameSite=Strict',location:'/admin?view=billing'});res.end();return;}

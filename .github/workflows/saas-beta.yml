@@ -37,6 +37,7 @@ jobs:
           node scripts/test-team-invitations-runtime.mjs
           node scripts/test-company-setup-runtime.mjs
           node scripts/test-subscription-management-runtime.mjs
+          node scripts/test-enquiries-runtime.mjs
           node scripts/test-turn-runtime.mjs
       - name: Install browser test runtime
         run: |

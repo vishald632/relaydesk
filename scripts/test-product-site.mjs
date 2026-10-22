@@ -10,6 +10,7 @@ for(const path of productPaths){
  const page=await response.text();assert.match(page,/<main id="main">/);assert.match(page,/aria-label="Theme"/);
  assert.ok(page.includes('https://relaydesk.example'+(path==='/'?'/':path)));
  assert.ok(!page.includes('owner@example.test')&&!page.includes('Company Bravo'),'Customer data leaked to public pages');
+ assert.ok(!page.includes('vishaldubey.in'),'External contact domain remains');
  const ids=[...page.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);assert.equal(ids.length,new Set(ids).size,path+' duplicate element IDs');
  for(const script of [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)])new Function(script[1]);
  const head=await request(path,'HEAD');assert.equal(head.status,200);assert.equal(await head.text(),'');
