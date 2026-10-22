@@ -1,11 +1,11 @@
 import { useEffect, type RefObject } from "react";
 
 // Make siblings along the overlay's ancestor path inert, then restore their original state.
-export function useModalFocus(ref: RefObject<HTMLElement | null>, enabled: boolean, onEscape: () => void) {
+export function useModalFocus(ref: RefObject<HTMLElement | null>, enabled: boolean, onEscape: () => void, returnFocus?: RefObject<HTMLElement | null>) {
   useEffect(() => {
     const root = ref.current;
     if (!enabled || !root) return;
-    const previous = document.activeElement as HTMLElement | null;
+    const previous = returnFocus?.current ?? document.activeElement as HTMLElement | null;
     const changed: Array<[HTMLElement, boolean]> = [];
     for (let node: HTMLElement | null = root; node && node !== document.body; node = node.parentElement) {
       for (const sibling of Array.from(node.parentElement?.children ?? [])) {
@@ -28,5 +28,5 @@ export function useModalFocus(ref: RefObject<HTMLElement | null>, enabled: boole
     };
     document.addEventListener("keydown", key);
     return () => {document.removeEventListener("keydown", key); for (const [el, inert] of changed) el.inert = inert; if (previous?.isConnected) previous.focus();};
-  }, [ref, enabled, onEscape]);
+  }, [ref, enabled, onEscape, returnFocus]);
 }

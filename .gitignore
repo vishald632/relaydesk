@@ -29,3 +29,7 @@ viewer/windows-native/**/vcpkg_installed/
 
 backups/
 test-results/
+
+# Generated staging config, resource identity and local bootstrap/security keys
+wrangler.staging.json
+.relaydesk-staging/

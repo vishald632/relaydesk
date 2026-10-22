@@ -1,3 +1,4 @@
+import {subscriptionReminders} from './subscription-reminders.js';
 import {companySetup} from './company-setup.js';
 import {emailDelivery} from './email-delivery.js';
 import {teamInvitations} from './team-invitations.js';
@@ -408,6 +409,7 @@ async function authenticateAdministrator(request, env) {
 function mfa(env,ctx){return mfaService(env,{HttpError,json,parseBody,cleanText,randomToken,hashToken,requestIp,cookieValue,verifyPassword,passwordAttempt,securitySettings,ipAllowed,securityEvent,passwordPrincipal,base32Encode,totpStep,requireReauth,dummyHash:DUMMY_PASSWORD_HASH,encrypt:value=>encryptSecuritySecret(env,value),decrypt:value=>decryptSecuritySecret(env,value),notify:(kind,email)=>accountMail(env).notify(kind,email,ctx)});}
 function accountMail(env){return accountEmailService(env,{HttpError,json,parseBody,cleanText,randomToken,hashToken,requestIp,validPassword,hashPassword,passwordAttempt,encrypt:value=>encryptSecuritySecret(env,value),decrypt:value=>decryptSecuritySecret(env,value)});}
 function teamInvite(env){return teamInvitations(env,{HttpError,json,parseBody,cleanText,randomToken,hashToken,hashPassword,validPassword,passwordAttempt,requireReauth,mail:accountMail(env),saas:saas(env),audit:(user,request,action,detail)=>securityEvent(env,user,request,action,detail)});}
+function subscriptionMail(env){return subscriptionReminders(env,{HttpError,json,parseBody,cleanText,randomToken,mail:accountMail(env),audit:(user,request,action,detail)=>securityEvent(env,user,request,action,detail)});}
 function customerSetup(env){return companySetup(env,{HttpError,json,parseBody,cleanText,randomToken,hashToken,hashPassword,validPassword,passwordAttempt,requireReauth,mail:accountMail(env),requireAccess:id=>saas(env).requireAccess(id),cleanup:(id,ctx)=>cleanupPasswordViewers(env,id,ctx),audit:(user,request,action,detail)=>securityEvent(env,user,request,action,detail)});}
 function saas(env, request = null, user = null) {
   return saasService(env, { HttpError, json, parseBody, cleanText, randomToken, hashToken,mail:accountMail(env),prepareSetup:values=>customerSetup(env).prepare(values),
@@ -3815,6 +3817,8 @@ async function router(request, env, ctx) {
   }
   const subscriptionRoute = pathname.match(/^\/api\/admin\/saas\/subscriptions\/([^/]+)$/);
   if (subscriptionRoute && request.method === "PATCH") { const user=await requireAdmin(request,env); requirePlatform(user);requireReauth(user);return saas(env,request,user).updateSubscription(request,user,decodeURIComponent(subscriptionRoute[1])); }
+  const reminderRoute=pathname.match(/^\/api\/admin\/saas\/workspaces\/([^/]+)\/subscription-reminders$/);
+  if(reminderRoute&&['GET','PUT'].includes(request.method)){const user=await requireAdmin(request,env);requirePlatform(user);const id=decodeURIComponent(reminderRoute[1]);if(request.method==='PUT'){requireReauth(user);return subscriptionMail(env).save(request,user,id);}return subscriptionMail(env).listing(user,id);}
   const planRoute = pathname.match(/^\/api\/admin\/saas\/plans\/([^/]+)$/);
   if (planRoute && request.method === "PUT") { const user=await requireAdmin(request,env); requirePlatform(user);requireReauth(user);return saas(env,request,user).savePlan(request,user,decodeURIComponent(planRoute[1])); }
   const companySetupRoute = pathname.match(/^\/api\/admin\/saas\/workspaces\/([^/]+)\/setup-link$/);
@@ -3969,7 +3973,7 @@ async function router(request, env, ctx) {
 
 export default {
   async scheduled(event, env, ctx) {
-    ctx.waitUntil((async()=>{try{await accountMail(env).drain();}catch{console.warn('Account email retry failed');}if(event.cron==='*/5 * * * *')return;try{await accountMail(env).cleanup();await mfa(env).cleanup();}catch{console.warn('Account email cleanup failed');}await cleanupExpiredRecordings(env);await cleanupExpiredTransfers(env);await dbRun(env,"DELETE FROM password_tokens WHERE expires_at < ?",Date.now()-86400000);await dbRun(env,"DELETE FROM security_events WHERE event_type='password.attempt' AND created_at < ?",Date.now()-86400000);const expired=await dbAll(env,"SELECT workspace_id FROM workspace_subscriptions WHERE expires_at<=? OR status NOT IN ('active','trialing')",Date.now());for(const row of expired)await reconcileWorkspaceAccess(env,row.workspace_id);})());
+    ctx.waitUntil((async()=>{try{await subscriptionMail(env).queueDue();}catch{console.warn('Subscription reminder scheduling failed');}try{await accountMail(env).drain();}catch{console.warn('Account email retry failed');}if(event.cron==='*/5 * * * *')return;try{await accountMail(env).cleanup();await mfa(env).cleanup();}catch{console.warn('Account email cleanup failed');}await cleanupExpiredRecordings(env);await cleanupExpiredTransfers(env);await dbRun(env,"DELETE FROM password_tokens WHERE expires_at < ?",Date.now()-86400000);await dbRun(env,"DELETE FROM security_events WHERE event_type='password.attempt' AND created_at < ?",Date.now()-86400000);const expired=await dbAll(env,"SELECT workspace_id FROM workspace_subscriptions WHERE expires_at<=? OR status NOT IN ('active','trialing')",Date.now());for(const row of expired)await reconcileWorkspaceAccess(env,row.workspace_id);})());
   },
   async fetch(request, env, ctx) {
     const timed = /\/(realtime\/(start|state|subscribe|answer|ice|keepalive)|viewer-bootstrap)$/.test(new URL(request.url).pathname);

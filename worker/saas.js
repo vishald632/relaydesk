@@ -100,13 +100,23 @@ export function saasService(env, dependencies) {
     if(!plan||!['trialing','active','past_due','cancelled'].includes(body.status)||!['active','suspended'].includes(body.workspaceStatus))throw new HttpError(400,'Choose a valid plan, subscription status and company status.');
     const expiry=Number(body.expiresAt),now=Date.now();
     if(!Number.isSafeInteger(expiry)||expiry<0||expiry>now+3660*86400000||(body.workspaceStatus==='active'&&['trialing','active'].includes(body.status)&&expiry<=now))throw new HttpError(400,'Choose a future subscription end date within ten years.');
+    const action=body.operation;
+    if(action!==undefined){
+      if(!['activate','renew','extend','suspend','resume'].includes(action))throw new HttpError(400,'Choose a valid subscription action.');
+      const unchanged=body.planId===before.plan_id&&body.status===before.status;
+      if(action==='extend'&&(!unchanged||body.workspaceStatus!==before.workspace_status||expiry<=Number(before.expires_at)))throw new HttpError(400,'An extension must keep the current plan and status and move expiry forward.');
+      if(action==='renew'&&(body.status!=='active'||body.workspaceStatus!=='active'||expiry<=Math.max(now,Number(before.expires_at))))throw new HttpError(400,'Renewal must activate access and extend beyond the current expiry or today.');
+      if(action==='activate'&&(body.status!=='active'||body.workspaceStatus!=='active'))throw new HttpError(400,'Activation must enable the company and subscription.');
+      if(['suspend','resume'].includes(action)&&(!unchanged||expiry!==Number(before.expires_at)||body.workspaceStatus!==(action==='suspend'?'suspended':'active')))throw new HttpError(400,'Suspension and resume must preserve the plan and expiry.');
+    }
     const counts=await usage(id);
     if(counts.devices>plan.device_limit||counts.technicians>plan.technician_limit)throw new HttpError(409,'This plan is below current usage. Disable extra devices or accounts before downgrading.');
-    const operation=randomToken('subchange',12),detail={planId:plan.id,status:body.status,workspaceStatus:body.workspaceStatus,expiresAt:expiry,reason};
+    const operation=randomToken('subchange',12),detail={operation:body.operation||'manual',before:{planId:before.plan_id,status:before.status,workspaceStatus:before.workspace_status,expiresAt:Number(before.expires_at),revision:Number(before.revision)},planId:plan.id,status:body.status,workspaceStatus:body.workspaceStatus,expiresAt:expiry,reason};
     const result=await db.batch([
       statement('UPDATE workspace_subscriptions SET plan_id=?,status=?,expires_at=?,revision=revision+1,updated_at=?,updated_by=?,change_id=? WHERE workspace_id=? AND revision=?',plan.id,body.status,expiry,now,user.id,operation,id,Number(body.revision)),
       statement('UPDATE workspaces SET status=?,updated_at=? WHERE id=? AND EXISTS(SELECT 1 FROM workspace_subscriptions WHERE workspace_id=? AND change_id=?)',body.workspaceStatus,now,id,id,operation),
       statement("UPDATE install_invites SET status='cancelled' WHERE workspace_id=? AND status='open' AND EXISTS(SELECT 1 FROM workspace_subscriptions WHERE workspace_id=? AND change_id=? AND (status NOT IN ('active','trialing') OR ?='suspended'))",id,id,operation,body.workspaceStatus),
+      statement("UPDATE account_email_outbox SET status='cancelled',payload_encrypted=NULL,error_code='SUBSCRIPTION_CHANGED' WHERE status IN ('pending','sending') AND id IN(SELECT outbox_id FROM subscription_reminders WHERE workspace_id=?) AND EXISTS(SELECT 1 FROM workspace_subscriptions WHERE workspace_id=? AND change_id=?)",id,id,operation),
       statement('INSERT INTO subscription_events(id,workspace_id,actor_user_id,action,detail_json,created_at) SELECT ?,?,?,\'subscription.updated\',?,? WHERE EXISTS(SELECT 1 FROM workspace_subscriptions WHERE workspace_id=? AND change_id=?)',randomToken('subevt',12),id,user.id,JSON.stringify(detail),now,id,operation),
     ]);
     if(!result[0].meta?.changes)throw new HttpError(409,'This subscription changed. Refresh Billing before saving.');

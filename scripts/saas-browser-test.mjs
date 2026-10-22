@@ -1,3 +1,5 @@
+import {checkPlanEditorFocus,checkNavigationFocus} from './plan-focus-browser-check.mjs';
+import {checkSubscriptionManagement} from './subscription-management-browser-check.mjs';
 import {checkCompanySetup} from './company-setup-browser-check.mjs';
 import {checkEmailDelivery} from './email-delivery-browser-check.mjs';
 import {checkTeamInvitations} from './team-invitations-browser-check.mjs';
@@ -28,7 +30,7 @@ function renderedContrast(selectors){
 const browserName=process.env.RELAYDESK_TEST_BROWSER||'chromium';
 const browserType={chromium,firefox,webkit}[browserName];
 assert.ok(browserType,'Choose chromium, firefox or webkit');
-const browser=await browserType.launch({headless:true,...(browserName==='chromium'?{args:['--no-sandbox','--disable-dev-shm-usage'],...(process.env.RELAYDESK_BROWSER_EXECUTABLE?{executablePath:process.env.RELAYDESK_BROWSER_EXECUTABLE}:{})}: {})});
+const browser=await browserType.launch({headless:true,...(browserName==='chromium'?{args:['--no-sandbox','--disable-dev-shm-usage',...(process.env.RELAYDESK_BROWSER_EXECUTABLE?['--no-zygote','--use-angle=swiftshader','--enable-unsafe-swiftshader']:[])],...(process.env.RELAYDESK_BROWSER_EXECUTABLE?{executablePath:process.env.RELAYDESK_BROWSER_EXECUTABLE}:{})}: {})});
 console.log('Audit browser:',browserName,await browser.version());
 const page=await browser.newPage({viewport:{width:1440,height:1000}});
 await page.addInitScript(()=>window.addEventListener('relaydesk:dashboard',event=>{window.__drawerSnapshot=structuredClone(event.detail)}));
@@ -79,6 +81,8 @@ await editor.getByRole('button',{name:'Close plan editor',exact:true}).click();
 await editor.getByRole('button',{name:'Discard changes',exact:true}).click();await editor.waitFor({state:'hidden'});
 await page.waitForFunction(()=>document.activeElement?.textContent==='Edit plan');
 assert.equal(await planCard.getByRole('button',{name:'Edit plan',exact:true}).evaluate(el=>el===document.activeElement),true,'Plan editor did not restore focus');
+await checkPlanEditorFocus(browser,browserName);
+await checkNavigationFocus(browser,browserName);
 // Distinct access operations preserve the exact expiry for Suspend and Resume.
 for(const action of ['Suspend','Resume']){
  await row.getByRole('button',{name:'Manage access',exact:true}).click();await dialog.waitFor();
@@ -287,4 +291,5 @@ await checkTrialOnboarding(browser,browserName);
 await checkTeamInvitations(browser,browserName);
 await checkEmailDelivery(browser,browserName);
 await checkCompanySetup(browser,browserName);
+await checkSubscriptionManagement(browser,browserName);
 await browser.close();
