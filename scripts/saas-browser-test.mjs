@@ -1,3 +1,4 @@
+import {checkPlanEditorFocus} from './plan-focus-browser-check.mjs';
 import {checkSubscriptionManagement} from './subscription-management-browser-check.mjs';
 import {checkCompanySetup} from './company-setup-browser-check.mjs';
 import {checkEmailDelivery} from './email-delivery-browser-check.mjs';
@@ -80,6 +81,7 @@ await editor.getByRole('button',{name:'Close plan editor',exact:true}).click();
 await editor.getByRole('button',{name:'Discard changes',exact:true}).click();await editor.waitFor({state:'hidden'});
 await page.waitForFunction(()=>document.activeElement?.textContent==='Edit plan');
 assert.equal(await planCard.getByRole('button',{name:'Edit plan',exact:true}).evaluate(el=>el===document.activeElement),true,'Plan editor did not restore focus');
+await checkPlanEditorFocus(browser,browserName);
 // Distinct access operations preserve the exact expiry for Suspend and Resume.
 for(const action of ['Suspend','Resume']){
  await row.getByRole('button',{name:'Manage access',exact:true}).click();await dialog.waitFor();

@@ -85,3 +85,28 @@ Review release only. No remote migrations, production publication, live emails, 
 A future authorized deployment must back up the current D1 database, verify migrations through 0025 and apply additive `0026_subscription_reminders.sql` before publishing 2.5.31. It creates reminder tables and an expiry index; it does not rewrite users, devices, existing plans, expiry dates or memberships. Existing account-email credentials and signed webhook configuration are reused. Keep public signup and administrator MFA rollout flags at their currently reviewed values. Earlier release deployment scripts must not be used for this version.
 
 After deployment, start with one reviewed customer policy and confirm real provider delivery, cron execution, renewal and cancellation. Physical mobile/device and real provider qualification remain separate from local/browser fixtures. For a code rollback, disable enabled reminder policies before reverting the Worker and leave additive tables in place; do not restore an older database over newer customer data.
+
+## Plan editor focus correction (review revision)
+
+A Windows WebKit run timed out at the plan editor's focus-return assertion. The
+editor previously remembered `document.activeElement`; a pointer click need not
+focus its button in WebKit. The catalog now passes the actual triggering button.
+Focus returns after the modal closes and the trigger is enabled, including save.
+The original browser assertion remains. A separate regression also exercises
+Escape, dirty discard, create cancellation and save with an unfocused trigger.
+
+Use a fresh extracted folder and a fresh local fixture for every browser run.
+Stop the previous fixture with Ctrl+C. In the new folder run `npm ci`, then
+`npm install --no-save --package-lock=false playwright@1.62.1` and
+`npx playwright install webkit`. Start `node scripts/saas-browser-server.mjs`.
+In another PowerShell in the same folder run:
+
+```powershell
+$env:RELAYDESK_TEST_BROWSER = "webkit"
+node scripts/saas-browser-test.mjs
+```
+
+Do not browse or manually change the fixture during the automated run. The
+fixture is disposable, intercepts email and does not change production data.
+WebKit success must be observed on a working local browser environment; a build
+or a Chromium result does not establish WebKit compatibility.

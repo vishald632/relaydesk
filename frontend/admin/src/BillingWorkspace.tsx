@@ -65,7 +65,13 @@ export function BillingWorkspace({active, controller,mode="legacy"}: {active: bo
     if (selected) dialog.current?.showModal(); else dialog.current?.close();
   }, [selected]);
   useEffect(() => {if (!active) setSelected(null);}, [active]);
-  useEffect(() => {if(planOpen)planDialog.current?.showModal();else planDialog.current?.close();},[planOpen]);
+  useEffect(() => {
+    const modal=planDialog.current;
+    if(planOpen){if(modal&&!modal.open)modal.showModal();return;}
+    modal?.close();
+    // Restore only after closing the modal and re-enabling its opening button.
+    if(!busy&&opener.current){const trigger=opener.current;opener.current=null;if(trigger.isConnected)trigger.focus();}
+  },[planOpen,busy]);
   useEffect(() => {
     if(!planDirty) return;
     const unload=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue="";};
@@ -73,8 +79,8 @@ export function BillingWorkspace({active, controller,mode="legacy"}: {active: bo
     window.addEventListener("beforeunload",unload);document.addEventListener("click",navigation,true);
     return()=>{window.removeEventListener("beforeunload",unload);document.removeEventListener("click",navigation,true);};
   },[planDirty]);
-  function openPlan(plan?:Plan) {opener.current=document.activeElement as HTMLElement;setPlanDraft(plan?{...plan,features:{...plan.features}}:{...emptyPlan,features:{}});setPlanOriginal(plan??null);setPlanOpen(true);setPlanPreview(false);setDiscard(false);setError("");}
-  function closePlan(force=false) {if(busy)return;if(planDirty&&!force){setDiscard(true);return;}setPlanOpen(false);setDiscard(false);setPlanPreview(false);requestAnimationFrame(()=>opener.current?.focus());if(pendingView){controller?.navigate(pendingView);setPendingView(null);}}
+  function openPlan(plan?:Plan,trigger?:HTMLButtonElement) {opener.current=trigger??document.activeElement as HTMLElement;setPlanDraft(plan?{...plan,features:{...plan.features}}:{...emptyPlan,features:{}});setPlanOriginal(plan??null);setPlanOpen(true);setPlanPreview(false);setDiscard(false);setError("");}
+  function closePlan(force=false) {if(busy)return;if(planDirty&&!force){setDiscard(true);return;}setPlanOpen(false);setDiscard(false);setPlanPreview(false);if(pendingView){controller?.navigate(pendingView);setPendingView(null);}}
   function configureAction(action:AccessAction,company=selected) {
     if(!company)return;setAccessAction(action);setAccessPreview(false);setError("");
     setLicenseDraft({planId:company.subscription.planId,status:(action==="activate"||action==="renew")?"active":company.subscription.storedStatus,workspaceStatus:action==="suspend"?"suspended":action==="activate"||action==="renew"||action==="resume"?"active":company.status,endDate:localDateInput(action==="activate"||action==="renew"||action==="extend"?Math.max(company.subscription.expiresAt,Date.now())+30*86400000:company.subscription.expiresAt),reason:""});
@@ -123,7 +129,7 @@ export function BillingWorkspace({active, controller,mode="legacy"}: {active: bo
       const {id, updatedAt: _updatedAt, ...values} = planDraft;
       const body={...values,...(planOriginal?{expectedUpdatedAt:planOriginal.updatedAt}:{createOnly:true})};
       await controller!.request(`/api/admin/saas/plans/${encodeURIComponent(id)}`, {method: "PUT", headers: {"content-type": "application/json"}, body: JSON.stringify(body)});
-      setPlanOpen(false);setPlanPreview(false);requestAnimationFrame(()=>opener.current?.focus());controller!.notify("Plan saved.");
+      setPlanOpen(false);setPlanPreview(false);controller!.notify("Plan saved.");
     });
   }
   async function copySetup() {
@@ -142,7 +148,7 @@ export function BillingWorkspace({active, controller,mode="legacy"}: {active: bo
         {!summary.subscription.active && <p className="inline-error">Remote connections and new enrollments are paused. Contact the platform administrator to renew this company’s access.</p>}
       </section>}
       {companyMode&&summary.subscription.planId!=="internal"&&<section className="card"><SubscriptionHealth subscription={summary.subscription} workspaceStatus={summary.workspace.status}/></section>}{companyMode&&<section className="card"><h3>Included features</h3><div className="plan-grid">{Object.entries(summary?.featureDefinitions??{}).filter(([key])=>summary.subscription.features[key]).map(([key,label])=><div key={key}>{label}</div>)}</div><p>Features are subject to your user role, device permissions and company policy.</p></section>}
-      {summary.platformAdmin && plansMode && <PlanCatalog plans={summary.plans} busy={busy} edit={openPlan} create={()=>openPlan()}/>}
+      {summary.platformAdmin && plansMode && <PlanCatalog plans={summary.plans} busy={busy} edit={openPlan} create={trigger=>openPlan(undefined,trigger)}/>}
       {companyMode && summary.events.length > 0 && <details className="card"><summary>Subscription history</summary><div className="table-wrap"><table className="fleet-table"><thead><tr><th>Time</th><th>Action</th><th>Reference</th></tr></thead><tbody>{summary.events.map((event,index) => <tr key={`${event.createdAt}-${index}`}><td>{formatTime(event.createdAt)}</td><td>{event.action}</td><td>{typeof event.detail.reason === "string" ? event.detail.reason : typeof event.detail.planId === "string" ? event.detail.planId : "—"}</td></tr>)}</tbody></table></div></details>}
       {summary.platformAdmin && <>
         {readiness && <ReleaseReadinessCard readiness={readiness}/>}
