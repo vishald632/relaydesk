@@ -10,7 +10,7 @@ const account='978d2a48cd9ed3c273dcec6ec04fc908';
 const productionDatabase='218502ec-d2cd-4fc5-90f0-1de61e8397bd';
 const stateDirectory=resolve(root,'.relaydesk-staging');
 const configPath=resolve(root,'wrangler.staging.json');
-const placeholderDatabase='00000000-0000-4000-8000-000000000031';
+const placeholderDatabase='00000000-0000-4000-8000-000000000033';
 
 export function stagingConfig(state){
   const config={name:state.name,main:'dist/server/index.js',compatibility_date:'2026-10-05',account_id:account,workers_dev:true,preview_urls:false,routes:[],
@@ -25,7 +25,7 @@ export function stagingConfig(state){
 
 export function assertStagingConfig(c){
   const fail=()=>{throw Error('Staging isolation check failed. No deployment is allowed.');};
-  if(!/^relaydesk-staging-2531-[a-f0-9]{8}$/.test(c.name)||c.account_id!==account||c.routes?.length!==0||!c.workers_dev||c.preview_urls!==false||c.env)fail();
+  if(!/^relaydesk-staging-2533-[a-f0-9]{8}$/.test(c.name)||c.account_id!==account||c.routes?.length!==0||!c.workers_dev||c.preview_urls!==false||c.env)fail();
   const db=c.d1_databases?.[0],bucket=c.r2_buckets?.[0];
   if(c.d1_databases?.length!==1||db.binding!=='DB'||db.database_name!==c.name||db.database_id===productionDatabase||!/^[a-f0-9-]{36}$/.test(db.database_id)||db.migrations_dir!=='drizzle')fail();
   if(c.r2_buckets?.length!==1||bucket.binding!=='BUCKET'||bucket.bucket_name!==c.name)fail();
@@ -38,13 +38,13 @@ async function save(path,value){await writeFile(path+'.tmp',JSON.stringify(value
 async function verifyRelease(){
   const manifest=await readJson(resolve(root,'release-sha256.json'),null);
   if(!manifest||manifest.files)throw Error('Use the complete staging ZIP with its release manifest.');
-  const required=['scripts/deploy-staging.mjs','scripts/deploy-staging.ps1','package.json','wrangler.toml','dist/server/index.js','dist/server/admin-ui-assets.js','drizzle/0026_subscription_reminders.sql'];
+  const required=['scripts/deploy-staging.mjs','scripts/deploy-staging.ps1','package.json','wrangler.toml','dist/server/index.js','dist/server/admin-ui-assets.js','drizzle/0027_product_enquiries.sql'];
   for(const path of required)if(!manifest[path])throw Error('Staging release manifest is incomplete.');
   for(const [path,hash] of Object.entries(manifest)){
     if(path.startsWith('/')||path.split(/[\\/]/).includes('..'))throw Error('Invalid manifest path.');
     const bytes=await readFile(resolve(root,path));if(createHash('sha256').update(bytes).digest('hex')!==hash)throw Error('Release file changed: '+path+'. Extract a fresh staging ZIP.');
   }
-  if((await readJson(resolve(root,'package.json'))).version!=='2.5.31')throw Error('Unexpected release version.');
+  if((await readJson(resolve(root,'package.json'))).version!=='2.5.33')throw Error('Unexpected release version.');
 }
 
 export async function deployStaging(){
@@ -63,7 +63,7 @@ export async function deployStaging(){
   }
   await mkdir(stateDirectory,{recursive:true,mode:0o700});
   const statePath=resolve(stateDirectory,'state.json');
-  const state=await readJson(statePath,{name:'relaydesk-staging-2531-'+randomBytes(4).toString('hex')});
+  const state=await readJson(statePath,{name:'relaydesk-staging-2533-'+randomBytes(4).toString('hex')});
   const config=()=>stagingConfig(state);
   async function writeConfig(){await save(configPath,config());await save(statePath,state);}
   await writeConfig();
@@ -79,7 +79,7 @@ export async function deployStaging(){
   run(['r2','bucket','info',state.name,'--json'],{capture:true});
   run(['d1','migrations','apply','DB','--remote']);
   const applied=JSON.parse(run(['d1','execute','DB','--remote','--command','SELECT name FROM d1_migrations ORDER BY name','--json'],{capture:true}));
-  if(!applied.some(row=>row.results?.some(m=>m.name==='0026_subscription_reminders.sql')))throw Error('Staging migration 0026 was not confirmed.');
+  if(!applied.some(row=>row.results?.some(m=>m.name==='0027_product_enquiries.sql')))throw Error('Staging migration 0027 was not confirmed.');
   const secretPath=resolve(stateDirectory,'deploy-secrets.json');
   let secrets=await readJson(secretPath,null);
   if(!secrets){if(state.deployed||state.keysCreated)throw Error('Local staging keys are missing. Refusing to rotate existing keys.');secrets={RELAYDESK_SECURITY_KEY:randomBytes(32).toString('base64url'),BOOTSTRAP_TOKEN:randomBytes(32).toString('hex')};await save(secretPath,secrets);await writeFile(resolve(stateDirectory,'bootstrap-token.txt'),secrets.BOOTSTRAP_TOKEN+'\n',{mode:0o600});state.keysCreated=true;await save(statePath,state);}

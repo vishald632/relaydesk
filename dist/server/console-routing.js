@@ -1,6 +1,6 @@
 // Shared routing description; authorization remains enforced by Worker endpoints.
 export const consolePaths = Object.freeze({
-  'owner-overview':'/owner/overview',customers:'/owner/customers',plans:'/owner/plans',subscriptions:'/owner/subscriptions',email:'/owner/email',operations:'/owner/operations',
+  'owner-overview':'/owner/overview',enquiries:'/owner/enquiries',customers:'/owner/customers',plans:'/owner/plans',subscriptions:'/owner/subscriptions',email:'/owner/email',operations:'/owner/operations',
   'company-overview':'/app/overview',devices:'/app/devices',recordings:'/app/recordings',diagnostics:'/app/diagnostics',automation:'/app/automation',security:'/app/security',audit:'/app/activity',billing:'/app/billing',
 });
 export function consoleLanding(user){return user.platformAdmin&&user.role==='administrator'?'/owner/overview':user.role==='administrator'?'/app/overview':'/app/devices';}

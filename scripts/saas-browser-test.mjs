@@ -1,3 +1,4 @@
+import {checkEnquiries} from './enquiries-browser-check.mjs';
 import {checkPlanEditorFocus,checkNavigationFocus} from './plan-focus-browser-check.mjs';
 import {checkSubscriptionManagement} from './subscription-management-browser-check.mjs';
 import {checkCompanySetup} from './company-setup-browser-check.mjs';
@@ -292,4 +293,5 @@ await checkTeamInvitations(browser,browserName);
 await checkEmailDelivery(browser,browserName);
 await checkCompanySetup(browser,browserName);
 await checkSubscriptionManagement(browser,browserName);
+await checkEnquiries(browser,browserName);
 await browser.close();
