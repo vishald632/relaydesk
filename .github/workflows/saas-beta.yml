@@ -25,6 +25,8 @@ jobs:
       - run: npm ci
       - name: Check application and SaaS isolation
         run: npm run check
+      - name: Check staging isolation guards
+        run: node scripts/test-staging-config.mjs
       - name: Validate migration in local Cloudflare D1
         run: npx --yes wrangler@4.150.0 d1 migrations apply DB --local
       - name: Check account email and MFA in the Workers runtime
