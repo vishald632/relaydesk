@@ -70,3 +70,5 @@ Trial and subscription management review (2.5.31): [behavior, reminders and loca
 Website enquiry review (2.5.32): [direct submission, company-domain email, owner inbox and local testing](docs/website-enquiries-2.5.32.md).
 
 Private enquiry recipient correction (2.5.33): [Gmail routing without public disclosure](docs/private-enquiry-inbox-2.5.33.md).
+
+Self-service trial review: [2.5.34 setup and local testing](docs/self-service-trial-2.5.34.md).

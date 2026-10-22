@@ -1,7 +1,7 @@
 name: Live input Windows build
 on:
   push:
-    branches: [main]
+    branches: [feature/public-enquiries, feature/self-service-trial-onboarding, main]
     paths: ['agent/windows-native/**', 'viewer/windows-native/**', 'worker/installer-package.js', 'worker/release-*.js', 'worker/live-input*.js', 'worker/input-hub.js', 'worker/signal-hub.js', 'worker/index.js', 'scripts/prepare-release-metadata.mjs', 'scripts/check-native-release-gates.mjs', '.github/workflows/live-input-windows.yml']
   pull_request:
     paths: ['agent/windows-native/**', 'viewer/windows-native/**', 'worker/installer-package.js', 'worker/release-*.js', 'worker/live-input*.js', 'worker/input-hub.js', 'worker/signal-hub.js', 'worker/index.js', 'scripts/prepare-release-metadata.mjs', 'scripts/check-native-release-gates.mjs', '.github/workflows/live-input-windows.yml']
