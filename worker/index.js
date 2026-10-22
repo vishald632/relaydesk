@@ -1,4 +1,4 @@
-import {productEnquiries,enquiryInbox} from './product-enquiries.js';
+import {productEnquiries,enquiryPublicAddress} from './product-enquiries.js';
 import {subscriptionReminders} from './subscription-reminders.js';
 import {companySetup} from './company-setup.js';
 import {emailDelivery} from './email-delivery.js';
@@ -3693,7 +3693,7 @@ async function router(request, env, ctx) {
   if (pathname === "/relaydesk-sw.js") return new Response(relayDeskServiceWorker, { headers: securityHeaders({ "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache", "service-worker-allowed": "/" }) });
   if (productPaths.includes(pathname) && ["GET", "HEAD"].includes(request.method)) {
     const plans = pathname === "/" || pathname === "/pricing" ? await publicProductPlans(env) : [];
-    const response = html(productPage(pathname, plans, url.origin, await publicTrialOffer(env),enquiryInbox(env)));
+    const response = html(productPage(pathname, plans, url.origin, await publicTrialOffer(env),enquiryPublicAddress(env)));
     return request.method === "HEAD" ? new Response(null, { status: response.status, headers: response.headers }) : response;
   }
   if (pathname === "/sitemap.xml" && request.method === "GET") return new Response(productSitemap(url.origin), { headers: securityHeaders({ "content-type": "application/xml; charset=utf-8" }) });

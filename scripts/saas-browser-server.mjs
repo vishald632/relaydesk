@@ -13,7 +13,7 @@ globalThis.fetch=async(url,options)=>{
 };
 const server=createServer(async(req,res)=>{
  try{
-  if(req.url==='/__test/enquiries/start'){Object.assign(env,{PUBLIC_APP_URL:'https://support.example.test',RESEND_WEBHOOK_SECRET:'whsec_'+fixtureWebhookKey.toString('base64'),RESEND_API_KEY:'re_local_onboarding_fixture',RESEND_FROM:'RelayDesk <accounts@printnexas.com>',ENQUIRY_NOTIFICATION_TO:'enquiries@printnexas.com'});res.writeHead(302,{location:'/contact'});res.end();return;}
+  if(req.url==='/__test/enquiries/start'){Object.assign(env,{PUBLIC_APP_URL:'https://support.example.test',RESEND_WEBHOOK_SECRET:'whsec_'+fixtureWebhookKey.toString('base64'),RESEND_API_KEY:'re_local_onboarding_fixture',RESEND_FROM:'RelayDesk <accounts@printnexas.com>',ENQUIRY_NOTIFICATION_TO:'private-owner@gmail.com'});res.writeHead(302,{location:'/contact'});res.end();return;}
   if(req.url==='/__test/subscriptions/start'){
    Object.assign(env,{PUBLIC_APP_URL:'https://support.example.test',RESEND_WEBHOOK_SECRET:'whsec_'+fixtureWebhookKey.toString('base64'),RESEND_API_KEY:'re_local_onboarding_fixture',RESEND_FROM:'RelayDesk <accounts@example.test>'});
    await fixtureRequest('/api/admin/security/reauth',{cookie:owner,method:'POST',body:{password:'Beta-test-password-2026!'}});

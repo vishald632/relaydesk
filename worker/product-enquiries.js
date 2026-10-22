@@ -1,10 +1,13 @@
 import {accountEmailConfig} from './account-email.js';
 import {deliveryProjection} from './email-delivery.js';
-export function enquiryInbox(env){const address=String(env.ENQUIRY_NOTIFICATION_TO||'').trim().toLowerCase();return /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@(?:support\.)?printnexas\.com$/.test(address)?address:null;}
+export function enquiryInbox(env){const address=String(env.ENQUIRY_NOTIFICATION_TO||'').trim().toLowerCase();return address.length<=200&&/^[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(address)?address:null;}
+// Notification routing is private. Only a company-domain contact address may be
+// rendered on public product pages; personal notification inboxes stay owner-only.
+export function enquiryPublicAddress(env){const address=enquiryInbox(env);return address&&/@(?:support\.)?printnexas\.com$/.test(address)?address:null;}
 const topics={demo:'Product demo',pricing:'Plans & pricing',support:'Product support',rollout:'Device rollout'};
 export function productEnquiries(env,{HttpError,json,parseBody,randomToken,hashToken,requestIp,encrypt,decrypt,mail,audit}){
  const inbox=enquiryInbox(env);
- function configuration(){const cfg=accountEmailConfig(env),sender=cfg?.from.match(/<([^<>]+)>$/)?.[1]||cfg?.from;return cfg&&inbox&&/@(?:support\.)?printnexas\.com$/i.test(sender)?cfg:null;}
+ function configuration(){const cfg=accountEmailConfig(env),sender=cfg?.from.match(/<([^<>]+)>$/)?.[1]||cfg?.from;return cfg&&inbox&&/@(?:[a-z0-9-]+\.)*printnexas\.com$/i.test(sender)?cfg:null;}
  const stmt=(sql,...v)=>env.DB.prepare(sql).bind(...v),first=(sql,...v)=>stmt(sql,...v).first();
  function owner(user){if(!user.platformAdmin||user.role!=='administrator'||user.nativeLaunchId)throw new HttpError(403,'Platform administrator access is required.');}
  function text(value,max,required=false){if(typeof value!=='string'||value.length>max||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value))throw new HttpError(400,'Check the enquiry fields.');value=value.trim();if(required&&!value)throw new HttpError(400,'Complete all required fields.');return value;}

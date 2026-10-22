@@ -1,5 +1,8 @@
 # Website enquiries and Resend — 2.5.32 review
 
+Update: 2.5.33 removes the receiving-domain restriction while retaining the company
+sender. See [private notification inbox](private-enquiry-inbox-2.5.33.md).
+
 The public Contact form previously opened a mailto draft. It now posts to the same
 RelayDesk website, stores an encrypted enquiry, and transactionally queues one
 Resend notification. Receipt means the enquiry was saved; it is not a promise that

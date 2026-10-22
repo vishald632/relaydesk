@@ -4,7 +4,7 @@ export async function checkEnquiries(browser,browserName){
  try{
   const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto('http://127.0.0.1:4178/__test/enquiries/start');
-  assert.ok(!(await page.content()).includes('vishaldubey.in'));
+  const html=await page.content();assert.ok(!html.includes('vishaldubey.in'));assert.ok(!html.includes('private-owner@gmail.com'));assert.equal(await page.locator('a[href*="gmail.com"]').count(),0);
   await page.getByLabel('Your name *',{exact:true}).fill('Website enquiry fixture');
   await page.getByLabel('Work email *',{exact:true}).fill('visitor-browser@example.test');
   await page.getByLabel('Company',{exact:true}).fill('Contact test company');
@@ -18,7 +18,7 @@ export async function checkEnquiries(browser,browserName){
   assert.equal(await page.getByRole('button',{name:'Enquiry received',exact:true}).isDisabled(),true);
   const duplicate=await context.request.post('http://127.0.0.1:4178/api/public/enquiries',{headers:{origin:'http://127.0.0.1:4178'},data:accepted.request().postDataJSON()});assert.equal(duplicate.status(),202);assert.equal((await duplicate.json()).id,id);
   let mail=await (await context.request.get('http://127.0.0.1:4178/__test/trial/mail')).json();
-  const notifications=mail.emails.filter(m=>m.subject.startsWith('New RelayDesk enquiry'));assert.equal(notifications.length,1);assert.deepEqual(notifications[0].to,['enquiries@printnexas.com']);assert.equal(notifications[0].reply_to,'visitor-browser@example.test');
+  const notifications=mail.emails.filter(m=>m.subject.startsWith('New RelayDesk enquiry'));assert.equal(notifications.length,1);assert.deepEqual(notifications[0].to,['private-owner@gmail.com']);assert.equal(notifications[0].reply_to,'visitor-browser@example.test');
   await page.goto('http://127.0.0.1:4178/owner/enquiries');
   await page.getByRole('heading',{name:'Website enquiry fixture',exact:true}).waitFor();
   await page.getByText(message,{exact:true}).waitFor();assert.equal(await page.evaluate(()=>window.enquiryXss),undefined);

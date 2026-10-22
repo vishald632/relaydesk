@@ -14,19 +14,24 @@ assert.equal((await post({...data,message:'x'.repeat(2001)})).status,400);
 assert.equal((await post(data)).status,503,'Missing email configuration must not pretend to accept');
 env.PUBLIC_APP_URL='https://support.example.test';env.RESEND_FROM='RelayDesk <accounts@printnexas.com>';env.RESEND_API_KEY='re_enquiry_test_only';
 assert.equal((await post(data)).status,503,'An actual notification inbox must be configured');
-env.ENQUIRY_NOTIFICATION_TO='team@other.example';assert.equal((await post(data)).status,503);
-env.ENQUIRY_NOTIFICATION_TO='team@printnexas.com';
+env.ENQUIRY_NOTIFICATION_TO='invalid-address';assert.equal((await post(data)).status,503);
+env.ENQUIRY_NOTIFICATION_TO='private-inbox@example.test\r\nBcc: x@example.test';assert.equal((await post(data)).status,503);
+env.ENQUIRY_NOTIFICATION_TO='private-owner@gmail.com';
+env.RESEND_FROM='RelayDesk <accounts@evilprintnexas.com>';assert.equal((await post(data)).status,503);
+env.RESEND_FROM='RelayDesk <accounts@send.printnexas.com>';
+for(const path of ['/','/contact','/pricing','/help']){const html=await (await request(path)).text();assert.ok(!html.includes('private-owner@gmail.com'),'Private notification inbox leaked on '+path);}
+const {enquiryPublicAddress}=await import('../worker/product-enquiries.js');assert.equal(enquiryPublicAddress(env),null);assert.equal(enquiryPublicAddress({...env,ENQUIRY_NOTIFICATION_TO:'support@printnexas.com'}),'support@printnexas.com');
 globalThis.fetch=async(url,options)=>{assert.equal(String(url),'https://api.resend.com/emails');assert.equal(options.headers.authorization,'Bearer re_enquiry_test_only');const mail=JSON.parse(options.body);sent.push(mail);return Response.json({id:'enquiry-provider-'+sent.length});};
 try{
  const [a,c]=await Promise.all([post(data),post(data)]);assert.equal(a.status,202,await a.clone().text());assert.equal(c.status,202,await c.clone().text());const accepted=await a.json();assert.equal((await c.json()).id,accepted.id);
  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM product_enquiries').get().n,1);
  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM account_email_outbox WHERE kind='product-enquiry'").get().n,1);
- assert.equal(sent.length,1);assert.deepEqual(sent[0].to,['team@printnexas.com']);assert.equal(sent[0].reply_to,'visitor@example.test');assert.match(sent[0].subject,/New RelayDesk enquiry/);assert.ok(!sent[0].html.includes('<script>alert(1)</script>'));assert.match(sent[0].html,/&lt;script&gt;/);
+ assert.equal(sent.length,1);assert.equal(sent[0].from,'RelayDesk <accounts@send.printnexas.com>');assert.deepEqual(sent[0].to,['private-owner@gmail.com']);assert.equal(sent[0].reply_to,'visitor@example.test');assert.match(sent[0].subject,/New RelayDesk enquiry/);assert.ok(!sent[0].html.includes('<script>alert(1)</script>'));assert.match(sent[0].html,/&lt;script&gt;/);
  const row=sqlite.prepare('SELECT * FROM product_enquiries').get();assert.ok(!row.payload_encrypted.includes('visitor@example.test'));assert.ok(!row.payload_encrypted.includes('arrange a demo'));assert.notEqual(row.email_hash,data.email);
  assert.equal((await post(data)).status,202);assert.equal(sent.length,1);
  assert.equal((await post({...data,message:'Changed request'})).status,409);
  assert.equal((await request('/api/owner/enquiries')).status,401);assert.equal((await request('/api/owner/enquiries',{cookie:b.cookie})).status,403);assert.equal((await request('/owner/enquiries',{cookie:b.cookie})).status,403);
- let listing=await (await request('/api/owner/enquiries',{cookie:owner})).json();assert.equal(listing.items[0].message,data.message);assert.equal(listing.items[0].queueStatus,'sent');assert.equal(listing.notificationInbox,'team@printnexas.com');
+ let listing=await (await request('/api/owner/enquiries',{cookie:owner})).json();assert.equal(listing.items[0].message,data.message);assert.equal(listing.items[0].queueStatus,'sent');assert.equal(listing.notificationInbox,'private-owner@gmail.com');
  const update={method:'PATCH',cookie:owner,body:{status:'reviewed',revision:1}};
  assert.equal((await request('/api/owner/enquiries/'+accepted.id,{...update,headers:{origin:'https://evil.example'}})).status,403);
  assert.equal((await request('/api/owner/enquiries/'+accepted.id,update)).status,200);assert.equal((await request('/api/owner/enquiries/'+accepted.id,update)).status,409);
