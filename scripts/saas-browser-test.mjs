@@ -294,4 +294,8 @@ await checkEmailDelivery(browser,browserName);
 await checkCompanySetup(browser,browserName);
 await checkSubscriptionManagement(browser,browserName);
 await checkEnquiries(browser,browserName);
+
+
+import {checkViewerPopup} from './viewer-popup-browser-check.mjs';
+await checkViewerPopup(browser,browserName);
 await browser.close();
