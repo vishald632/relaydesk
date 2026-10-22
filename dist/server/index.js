@@ -1771,6 +1771,8 @@ function controlLeaseJson(row, user) {
 }
 
 async function acquireControlLease(env, user, deviceId, force = false) {
+  await saas(env).requireFeature(user.workspaceId,"remoteView");
+  await saas(env).requireFeature(user.workspaceId,"remoteControl");
   await saas(env).requireAccess(user.workspaceId || (await dbFirst(env,"SELECT workspace_id FROM technicians WHERE id=?",user.technicianId))?.workspace_id);
   await ownedDevice(env, user, deviceId, false, "control");
   const existing = await currentControlLease(env, deviceId);
@@ -1800,7 +1802,8 @@ async function controlLease(request, env, user, deviceId, action) {
     return json(controlLeaseJson(await currentControlLease(env, deviceId), user));
   }
   if (action === "release") {
-    await dbRun(env, "DELETE FROM device_control_leases WHERE device_id = ? AND session_id = ?", deviceId, user.securitySessionId);
+    const released = await dbRun(env, "DELETE FROM device_control_leases WHERE device_id = ? AND session_id = ?", deviceId, user.securitySessionId);
+    if (released.meta?.changes) await queueSafetyRelease(env, { deviceId, deviceName: "Remote device", actorId: user.id, actorType: "admin", reason: "control_released" });
     await writeAudit(env, { actorType: "admin", actorId: user.id, action: "control.released", targetType: "device", targetId: deviceId });
     return json({ mode: "available", controller: null, isController: false });
   }
@@ -1829,13 +1832,16 @@ async function pruneRealtimeViewers(env, deviceId) {
   }
 }
 
+function realtimeViewerLimit(accounts) { return Math.min(100, Math.max(4, Number(accounts) * 2)); }
+
 async function registerRealtimeViewer(env, user, deviceId, row, requestedId) {
   const viewerId = cleanText(requestedId, 100) || randomToken("view", 16);
   const existing = await dbFirst(env, "SELECT * FROM realtime_viewer_leases WHERE id = ?", viewerId);
   if (existing && (existing.device_id !== deviceId || existing.owner_user_id !== user.id || existing.security_session_id !== user.securitySessionId)) throw new HttpError(403, "This viewer belongs to another browser session.");
-  const count = await dbFirst(env, "SELECT COUNT(*) AS n FROM realtime_viewer_leases WHERE device_id = ? AND expires_at > ?", deviceId, Date.now());
-  if (!existing && Number(count.n) >= 4) throw new HttpError(409, "Close another viewer before opening more connections.");
-  const registered = await dbRun(env, "INSERT INTO realtime_viewer_leases (id, device_id, owner_user_id, security_session_id, generation, expires_at, updated_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM realtime_viewer_leases WHERE device_id = ? AND expires_at > ?) < 4 OR EXISTS (SELECT 1 FROM realtime_viewer_leases WHERE id = ?) ON CONFLICT(id) DO UPDATE SET generation = excluded.generation, expires_at = excluded.expires_at, updated_at = excluded.updated_at WHERE realtime_viewer_leases.device_id = excluded.device_id AND realtime_viewer_leases.owner_user_id = excluded.owner_user_id AND realtime_viewer_leases.security_session_id = excluded.security_session_id", viewerId, deviceId, user.id, user.securitySessionId, row.generation, Date.now() + REALTIME_LEASE_MS, Date.now(), deviceId, Date.now(), viewerId);
+  const count = await dbFirst(env, "SELECT COUNT(*) AS n, (SELECT COUNT(*) FROM technicians WHERE workspace_id = ? AND status = 'active') AS accounts FROM realtime_viewer_leases WHERE device_id = ? AND expires_at > ?", user.workspaceId, deviceId, Date.now());
+  const viewerLimit = realtimeViewerLimit(count.accounts);
+  if (!existing && Number(count.n) >= viewerLimit) throw new HttpError(409, "Close another viewer before opening more connections.");
+  const registered = await dbRun(env, "INSERT INTO realtime_viewer_leases (id, device_id, owner_user_id, security_session_id, generation, expires_at, updated_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM realtime_viewer_leases WHERE device_id = ? AND expires_at > ?) < ? OR EXISTS (SELECT 1 FROM realtime_viewer_leases WHERE id = ?) ON CONFLICT(id) DO UPDATE SET generation = excluded.generation, expires_at = excluded.expires_at, updated_at = excluded.updated_at WHERE realtime_viewer_leases.device_id = excluded.device_id AND realtime_viewer_leases.owner_user_id = excluded.owner_user_id AND realtime_viewer_leases.security_session_id = excluded.security_session_id", viewerId, deviceId, user.id, user.securitySessionId, row.generation, Date.now() + REALTIME_LEASE_MS, Date.now(), deviceId, Date.now(), viewerLimit, viewerId);
   if (!registered.meta?.changes) throw new HttpError(409, "The viewer limit was reached or this viewer belongs to another session.");
   return viewerId;
 }
@@ -1858,7 +1864,7 @@ async function startRealtime(request, env, user, deviceId, ctx) {
   let control = controlLeaseJson(await currentControlLease(env, deviceId), user);
   if (!viewOnly) {
     try { control = await acquireControlLease(env, user, deviceId, Boolean(body.forceControl)); }
-    catch (error) { if (error.status !== 403) throw error; }
+    catch (error) { if (error.status !== 403) throw error; control = { ...control, isController: false, mode: "view-only" }; }
   }
   if (viewOnly) control = { ...control, isController: false, mode: "view-only" };
   const targetFps = [15, 30, 60].includes(Number(body.fps)) ? Number(body.fps) : 60;
@@ -2027,22 +2033,23 @@ async function viewerConnectionSnapshot(env,user,deviceId,viewerId,subscriberId=
   const row=await dbFirst(env, `SELECT v.*,
     CASE WHEN r.device_id IS NOT NULL THEN json_object('generation',r.generation,'desired_active',r.desired_active,'local_paused',r.local_paused,'lease_until',r.lease_until,'publisher_session_id',r.publisher_session_id,'publisher_connected_at',r.publisher_connected_at,'quality_profile',r.quality_profile) END AS stream_json,
     CASE WHEN t.session_id IS NOT NULL THEN json_object('session_id',t.session_id,'device_id',t.device_id,'owner_user_id',t.owner_user_id,'generation',t.generation,'role',t.role,'mid',t.mid,'close_pending',t.close_pending,'transport_channel_id',t.transport_channel_id,'transport_state',t.transport_state) END AS track_json,
-    (SELECT COUNT(*) FROM realtime_tracks n WHERE n.device_id=v.device_id AND n.role='viewer' AND n.close_pending=0) AS viewer_count
+    (SELECT COUNT(*) FROM realtime_tracks n WHERE n.device_id=v.device_id AND n.role='viewer' AND n.close_pending=0) AS viewer_count,
+    (SELECT COUNT(*) FROM technicians WHERE workspace_id=? AND status='active') AS active_accounts
     FROM realtime_viewer_leases v LEFT JOIN realtime_streams r ON r.device_id=v.device_id
     LEFT JOIN realtime_tracks t ON t.session_id=?
-    WHERE v.id=? AND v.device_id=? AND v.owner_user_id=? AND v.security_session_id=? AND v.expires_at>?`,subscriberId,cleanText(viewerId,100),deviceId,user.id,user.securitySessionId,Date.now());
+    WHERE v.id=? AND v.device_id=? AND v.owner_user_id=? AND v.security_session_id=? AND v.expires_at>?`,user.workspaceId,subscriberId,cleanText(viewerId,100),deviceId,user.id,user.securitySessionId,Date.now());
   if(!row)throw new HttpError(409,"This viewer expired or was disconnected. Reopen the remote screen.");
-  const {stream_json,track_json,viewer_count,...viewer}=row;
+  const {stream_json,track_json,viewer_count,active_accounts,...viewer}=row;
   const stream=safeParse(stream_json,null);
   if(!stream)throw new HttpError(409,"This screen stream was replaced. Reopen the remote screen.");
-  return {viewer,stream,track:safeParse(track_json,null),viewerCount:Number(viewer_count)};
+  return {viewer,stream,track:safeParse(track_json,null),viewerCount:Number(viewer_count),viewerLimit:realtimeViewerLimit(active_accounts)};
 }
 
-async function prepareViewerTransport(env, user, deviceId, viewer, row, ctx, viewerCount) {
-  if (viewerCount >= 4) throw new HttpError(409, "Close another viewer before opening more connections.");
+async function prepareViewerTransport(env, user, deviceId, viewer, row, ctx, viewerCount, viewerLimit) {
+  if (viewerCount >= viewerLimit) throw new HttpError(409, "Close another viewer before opening more connections.");
   const session = await sfuRequest(env, "/sessions/new");
   if (!session.sessionId) throw new HttpError(502, "Cloudflare did not create a receiving session.");
-  const reserved = await dbRun(env, "INSERT INTO realtime_tracks (session_id, device_id, owner_user_id, generation, role, mid, transport_state, updated_at) SELECT ?, ?, ?, ?, 'viewer', '', 1, ? WHERE (SELECT COUNT(*) FROM realtime_tracks WHERE device_id = ? AND role = 'viewer' AND close_pending = 0) < 4", session.sessionId, deviceId, user.id, row.generation, Date.now(), deviceId);
+  const reserved = await dbRun(env, "INSERT INTO realtime_tracks (session_id, device_id, owner_user_id, generation, role, mid, transport_state, updated_at) SELECT ?, ?, ?, ?, 'viewer', '', 1, ? WHERE (SELECT COUNT(*) FROM realtime_tracks WHERE device_id = ? AND role = 'viewer' AND close_pending = 0) < ?", session.sessionId, deviceId, user.id, row.generation, Date.now(), deviceId, viewerLimit);
   if (!reserved.meta?.changes) throw new HttpError(409, "Close another viewer before opening more connections.");
   try {
     const transport = await sfuRequest(env, `/sessions/${encodeURIComponent(session.sessionId)}/datachannels/establish`, { body: { dataChannel: { location: "remote", dataChannelName: "server-events" } } });
@@ -2075,7 +2082,7 @@ async function subscribeRealtime(request, env, user, deviceId, ctx) {
   const {viewer,stream:row}=snapshot;
   if (body.prepareOnly === true) {
     if (!realtimeActive(row)) throw new HttpError(409, "Start the viewer before preparing its connection.");
-    if (body.transport === true) return prepareViewerTransport(env, user, deviceId, viewer, row, ctx, snapshot.viewerCount);
+    if (body.transport === true) return prepareViewerTransport(env, user, deviceId, viewer, row, ctx, snapshot.viewerCount, snapshot.viewerLimit);
     const session = await sfuRequest(env, "/sessions/new");
     if (!session.sessionId) throw new HttpError(502, "Cloudflare did not create a receiving session.");
     const assigned = await dbRun(env, "UPDATE realtime_viewer_leases SET subscriber_session_id = ?, updated_at = ? WHERE id = ? AND expires_at > ?", session.sessionId, Date.now(), viewer.id, Date.now());
@@ -2086,7 +2093,7 @@ async function subscribeRealtime(request, env, user, deviceId, ctx) {
   if (prepared && prepared !== viewer.subscriber_session_id) throw new HttpError(403, "This receiving session belongs to another viewer.");
   const transport = snapshot.track;
   if (transport && (transport.role !== "viewer" || transport.mid || transport.transport_channel_id == null || transport.transport_state !== 2 || transport.close_pending || transport.owner_user_id !== user.id || transport.device_id !== deviceId || transport.generation !== row.generation)) throw new HttpError(409, "This receiving session was already subscribed or replaced. Reconnect the viewer.");
-  if (!transport && snapshot.viewerCount >= 4) throw new HttpError(409, "Close another viewer before opening more connections.");
+  if (!transport && snapshot.viewerCount >= snapshot.viewerLimit) throw new HttpError(409, "Close another viewer before opening more connections.");
   if (transport) {
     const claim = await dbRun(env, "UPDATE realtime_tracks SET transport_state = 3, updated_at = ? WHERE session_id = ? AND transport_state = 2 AND close_pending = 0", Date.now(), prepared);
     if (!claim.meta?.changes) throw new HttpError(409, "This connection is already negotiating. Reconnect the viewer.");

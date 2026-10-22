@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {viewerControlScript} from '../worker/viewer-control.js';
 import {viewerLifecycleScript} from '../worker/viewer-lifecycle.js';
 
 // Real browser WebRTC, with a second local peer standing in for the SFU.
@@ -11,7 +12,7 @@ export async function checkParallelTransport(browser,browserName){
     const page=await context.newPage();
     await page.route('**/__transport-fixture',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><body></body>'}));
     await page.goto('http://127.0.0.1:4178/__transport-fixture');
-    await page.addScriptTag({content:viewerLifecycleScript});
+    await page.addScriptTag({content:viewerLifecycleScript+viewerControlScript});
     await page.evaluate(({streamless,mobile,blocked})=>{window.runParallelFixture=async()=>{
       const elements=new Map(),operations=[],playbackErrors=[];
       let resumeAllowed=!blocked,blockedPlayAttempts=0;const originalPlay=HTMLMediaElement.prototype.play;
@@ -28,10 +29,10 @@ export async function checkParallelTransport(browser,browserName){
         return elements.get(id);
       };
       const ctx={deviceId:'fixture',viewerId:'viewer-fixture',generation:1,startedAt:Date.now(),closed:false};
+      window.liveInput={deviceId:'',start(){},stop(){}};window.syncCapabilities=()=>{};
       window.state={selected:{id:'fixture'},realtimeContext:ctx,controlMode:mobile?'view-only':'controller',viewerReadOnly:mobile,acquireAfterVideo:mobile};
       window.rtcConfig={iceServers:[]};window.loadIceConfiguration=async()=>{};
-      for(const name of ['updateControlState','applyViewerScale','toast','requestViewerWakeLock'])window[name]=()=>{};
-      window.updateControlState=control=>{window.state.controlMode=control.mode};
+      for(const name of ['applyViewerScale','toast','requestViewerWakeLock'])window[name]=()=>{};
       window.WebSocket=undefined;window.fetch=async()=>({ok:true});
       const sfu=new RTCPeerConnection({iceServers:[]});
       const gather=pc=>pc.iceGatheringState==='complete'?Promise.resolve():new Promise((resolve,reject)=>{
@@ -72,7 +73,7 @@ export async function checkParallelTransport(browser,browserName){
         throw Error('Unexpected fixture API: '+path);
       };
       try{
-        await Promise.race([connectRealtime(ctx),new Promise((_,reject)=>setTimeout(()=>reject(Error('Parallel connection timed out')),20000))]);
+        await Promise.race([connectRealtime(ctx),new Promise((_,reject)=>setTimeout(()=>reject(Error('Parallel connection timed out '+JSON.stringify({operations,times:ctx.startupTimes,stage:ctx.startupStage,peer:ctx.pc?.connectionState}))),20000))]);
         const deadline=Date.now()+10000;
         while(ctx.startupTimes?.first_frame===undefined&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,50));
         const stats=await ctx.pc.getStats(),sent=await sfu.getStats();
