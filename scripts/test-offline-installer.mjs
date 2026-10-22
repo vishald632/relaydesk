@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {env,request,owner} from './test-saas.mjs';
+const created=await request('/api/admin/install-invites',{cookie:owner,method:'POST',body:{deviceName:'Offline installer test'}});assert.equal(created.status,201,await created.clone().text());const {code}=await created.json();
+const full={kind:'full',sha256:'a'.repeat(64),version:'2.6.15',size:100,signingProfile:'user-supplied'};
+await env.BUCKET.put('native-installers/active.json',JSON.stringify(full));await env.BUCKET.put('native-installers/bootstrap.json',JSON.stringify({kind:'bootstrap',sha256:'b'.repeat(64),fullSha256:full.sha256,size:1}));
+const info=async()=>{const r=await request('/api/install/native/download',{method:'POST',body:{code}});assert.equal(r.status,200,await r.clone().text());return r.json()};
+let data=await info();assert.equal(data.bootstrap,false);assert.equal(data.format,'exe');assert.equal(data.size,100,'Default must not select the tiny downloader');
+await env.BUCKET.put('native-installers/msi.json',JSON.stringify({kind:'msi',sha256:'c'.repeat(64),fullSha256:full.sha256,size:80}));
+data=await info();assert.equal(data.format,'msi');assert.equal(data.size,80);
+await env.BUCKET.put('native-installers/msi.json',JSON.stringify({kind:'msi',fullSha256:'d'.repeat(64),size:80}));
+assert.equal((await info()).format,'exe','Stale MSI must not replace matching full setup');
+console.log('Offline distribution passed: valid install codes, no downloader by default, matching MSI selection and stale-MSI fallback.');

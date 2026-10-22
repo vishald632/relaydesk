@@ -199,7 +199,7 @@ function dashboardFunction(name) {
 {
   const h=harness();let launched='',prepared=null;
   h.state.devices=[{id:'device-1',online:true,selectedMonitorId:'display-0'}];
-  Object.assign(h.context,{ screen:{availWidth:1440,availHeight:900},localStorage:{getItem:()=>null},networkProfile:()=>({fps:30,maxWidth:960}),isMobileViewer:()=>false,location:{},
+  Object.assign(h.context,{ navigator:{userAgent:"Windows NT 10.0",platform:"Win32",maxTouchPoints:0},screen:{availWidth:1440,availHeight:900},localStorage:{getItem:()=>null},networkProfile:()=>({fps:30,maxWidth:960}),isMobileViewer:()=>false,location:{},
     window:{open(url){launched=url;return {focus(){}}}},api:async(path,options)=>{prepared={path,body:JSON.parse(options.body)};return {ok:true}},toast(){},encodeURIComponent });
   const start=pageSource.indexOf('  function openViewerWindow('),end=pageSource.indexOf('\n${viewerLifecycleScript}',start);
   vm.runInContext(pageSource.slice(start,end),h.context);h.context.openViewerWindow('device-1');
@@ -207,7 +207,7 @@ function dashboardFunction(name) {
   check(prepared.body.viewerId===launch.searchParams.get('launchViewer'),'Launch request and popup share the same viewer identifier');
   check(!!h.context.window.relaydeskLaunches[launch.searchParams.get('launchViewer')],'Popup can reuse the pending launch result');
   check(prepared.body.fps===30&&prepared.body.maxWidth===960,'Early preparation respects the network quality profile');
-  prepared=null;h.context.isMobileViewer=()=>true;h.context.location.assign=url=>{check(prepared!==null,'Mobile starts preparation before navigating');launched=url};
+  prepared=null;h.context.navigator.userAgent="Android";h.context.isMobileViewer=()=>true;h.context.location.assign=url=>{check(prepared!==null,'Mobile starts preparation before navigating');launched=url};
   h.context.openViewerWindow('device-1',true);
   check(prepared.body.viewerId===new URL(launched,'https://example.test').searchParams.get('launchViewer')&&prepared.body.viewOnly===true,'Mobile retry uses the same viewer lease and view-only intent');
   check(!new URL(launched,'https://example.test').searchParams.has('acquireAfterVideo'),'Explicit View only never requests automatic control');
@@ -216,7 +216,7 @@ function dashboardFunction(name) {
   check(prepared.body.viewOnly===true&&directMobile.searchParams.get('access')==='view'&&directMobile.searchParams.get('acquireAfterVideo')==='1','Mobile direct Connect starts video read-only with separate post-video control intent');
   h.state.security={current:{role:'viewer'}};h.context.openViewerWindow('device-1',false);
   check(!new URL(launched,'https://example.test').searchParams.has('acquireAfterVideo'),'Viewer role cannot create post-video control intent');
-  h.state.security=null;h.context.isMobileViewer=()=>false;
+  h.state.security=null;h.context.navigator.userAgent="Windows NT 10.0";h.context.isMobileViewer=()=>false;
   prepared=null;h.state.devices[0].online=false;h.context.openViewerWindow('device-1');
   check(prepared===null,'Opening an offline device cannot create a background publisher');
 }
