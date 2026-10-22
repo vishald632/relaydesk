@@ -15,6 +15,7 @@ export default {async fetch(request){
 const runtime=new Miniflare({cf:false,workers:[{
  config:{name:'email-runtime',compatibilityDate:'2026-10-05',manifest:{mainModule:'email-runtime-fixture.mjs',modulesRoot:resolve('worker'),modules:{
   'email-runtime-fixture.mjs':{type:'esm',contents:script},
+  'subscription-reminder-state.js':{type:'esm',contents:await readFile('worker/subscription-reminder-state.js','utf8')},
   'account-email.js':{type:'esm',contents:await readFile('worker/account-email.js','utf8')}
  }}},
  dev:{outboundService:{type:'fetcher',handler:async request=>{

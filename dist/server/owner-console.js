@@ -21,16 +21,20 @@ export function ownerConsole(env,{HttpError,json,saas,readFirst,readAll,invitati
       SUM(CASE WHEN w.status='active' AND s.status='active' AND s.expires_at>? THEN 1 ELSE 0 END) AS active,
       SUM(CASE WHEN w.status='suspended' THEN 1 ELSE 0 END) AS suspended,
       SUM(CASE WHEN s.expires_at<=? AND s.status IN ('active','trialing') THEN 1 ELSE 0 END) AS expired,
-      SUM(CASE WHEN w.status='active' AND s.status IN ('active','trialing') AND s.expires_at>? AND s.expires_at<=? THEN 1 ELSE 0 END) AS expiring
-      FROM workspaces w JOIN workspace_subscriptions s ON s.workspace_id=w.id WHERE w.id!='global'`,now,now,now,now,now+7*86400000);
+      SUM(CASE WHEN w.status='active' AND s.status IN ('active','trialing') AND s.expires_at>? AND s.expires_at<=? THEN 1 ELSE 0 END) AS expiring,
+      SUM(CASE WHEN w.status='active' AND s.status='trialing' AND s.expires_at>? AND s.expires_at<=? THEN 1 ELSE 0 END) AS trialExpiring,
+      SUM(CASE WHEN w.status='active' AND s.status='active' AND s.expires_at>? AND s.expires_at<=? THEN 1 ELSE 0 END) AS renewalDue
+      FROM workspaces w JOIN workspace_subscriptions s ON s.workspace_id=w.id WHERE w.id!='global'`,now,now,now,now,now+7*86400000,now,now+7*86400000,now,now+7*86400000);
     return json({billingMode:'manual',counts:Object.fromEntries(Object.entries(counts).map(([key,value])=>[key,Number(value||0)])),asOf:now});
   }
   async function companies(user,url){
     owner(user);const query=(url.searchParams.get('query')||'').trim();if(query.length>120)throw new HttpError(400,'Search is too long.');
-    const status=url.searchParams.get('status')||'all';if(!['all','trialing','active','expired','suspended','past_due','cancelled'].includes(status))throw new HttpError(400,'Invalid company filter.');
+    const status=url.searchParams.get('status')||'all';if(!['all','trialing','active','expired','suspended','past_due','cancelled','trial_expiring','renewal_due','needs_setup'].includes(status))throw new HttpError(400,'Invalid company filter.');
     const values=[],where=["w.id!='global'"];
     if(query){where.push("(instr(lower(w.name),lower(?))>0 OR instr(lower(w.id),lower(?))>0 OR EXISTS(SELECT 1 FROM technicians t WHERE t.workspace_id=w.id AND instr(lower(t.email),lower(?))>0))");values.push(query,query,query);}
-    if(status==='suspended')where.push("w.status='suspended'");
+    if(status==='trial_expiring'||status==='renewal_due'){where.push("w.status='active' AND s.status=? AND s.expires_at>? AND s.expires_at<=?");values.push(status==='trial_expiring'?'trialing':'active',Date.now(),Date.now()+7*86400000);}
+    else if(status==='needs_setup')where.push("(NOT EXISTS(SELECT 1 FROM technicians t WHERE t.workspace_id=w.id AND t.role='administrator' AND t.status='active' AND t.password_hash IS NOT NULL AND length(trim(t.name))>0 AND length(trim(w.name))>0) OR NOT EXISTS(SELECT 1 FROM devices d WHERE d.workspace_id=w.id AND d.revoked_at IS NULL) OR NOT EXISTS(SELECT 1 FROM devices d WHERE d.workspace_id=w.id AND d.revoked_at IS NULL AND d.last_seen_at>0) OR NOT EXISTS(SELECT 1 FROM workspace_onboarding o WHERE o.workspace_id=w.id AND o.first_video_at IS NOT NULL))");
+    else if(status==='suspended')where.push("w.status='suspended'");
     else if(status==='expired'){where.push("s.status IN ('active','trialing') AND s.expires_at<=?");values.push(Date.now());}
     else if(status!=='all'){where.push('s.status=?');values.push(status);if(['active','trialing'].includes(status)){where.push("w.status='active' AND s.expires_at>?");values.push(Date.now());}}
     const cursor=paging(url);if(cursor){where.push('(w.created_at<? OR (w.created_at=? AND w.id<?))');values.push(cursor.time,cursor.time,cursor.id);}

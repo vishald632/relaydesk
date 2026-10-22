@@ -13,6 +13,20 @@ globalThis.fetch=async(url,options)=>{
 };
 const server=createServer(async(req,res)=>{
  try{
+  if(req.url==='/__test/subscriptions/start'){
+   Object.assign(env,{PUBLIC_APP_URL:'https://support.example.test',RESEND_WEBHOOK_SECRET:'whsec_'+fixtureWebhookKey.toString('base64'),RESEND_API_KEY:'re_local_onboarding_fixture',RESEND_FROM:'RelayDesk <accounts@example.test>'});
+   await fixtureRequest('/api/admin/security/reauth',{cookie:owner,method:'POST',body:{password:'Beta-test-password-2026!'}});
+   const createdResponse=await fixtureRequest('/api/admin/saas/workspaces',{cookie:owner,method:'POST',body:{name:'Subscription lifecycle fixture',adminEmail:'lifecycle-'+Date.now()+'@example.test',planId:'starter'}});if(createdResponse.status!==201)throw Error('Subscription fixture creation failed: '+await createdResponse.text());const created=await createdResponse.json();
+   const reset=await fixtureRequest('/api/auth/reset',{method:'POST',body:{token:new URL(created.setupUrl).hash.slice(7),password:'Lifecycle fixture passphrase 2026!'}});if(!reset.ok)throw Error('Subscription fixture password failed');
+   sqlite.prepare('UPDATE technicians SET email_verified_at=? WHERE id=?').run(Date.now(),created.administratorId);sqlite.prepare('UPDATE workspace_subscriptions SET expires_at=? WHERE workspace_id=?').run(Date.now()+5*86400000,created.workspaceId);
+   res.writeHead(302,{'set-cookie':['rd_test_auth=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict','rd_test_workspace=owner; Path=/; HttpOnly; SameSite=Strict'],location:'/owner/subscriptions?company='+created.workspaceId});res.end();return;
+  }
+  if(req.url==='/__test/subscriptions/due'&&req.method==='POST'){
+   const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=JSON.parse(Buffer.concat(chunks).toString());
+   // Only the synthetic company created by this fixture can be aged.
+   sqlite.prepare("UPDATE workspace_subscriptions SET expires_at=?,revision=revision+1 WHERE workspace_id=? AND EXISTS(SELECT 1 FROM workspaces w WHERE w.id=workspace_id AND w.name='Subscription lifecycle fixture')").run(Date.now()+2*86400000,String(body.id||''));res.writeHead(200,{'content-type':'application/json'});res.end('{}');return;
+  }
+  if(req.url==='/__test/subscriptions/tick'&&req.method==='POST'){const pending=[];await worker.scheduled({cron:'*/5 * * * *'},env,{waitUntil:p=>pending.push(p)});await Promise.all(pending);res.writeHead(200,{'content-type':'application/json'});res.end('{}');return;}
   if((req.url==='/__test/invitations/start'||req.url==='/__test/company-setup/start')){
    Object.assign(env,{PUBLIC_APP_URL:'https://support.example.test',RESEND_WEBHOOK_SECRET:'whsec_'+fixtureWebhookKey.toString('base64'),RESEND_API_KEY:'re_local_onboarding_fixture',RESEND_FROM:'RelayDesk <accounts@example.test>'});
    res.writeHead(302,{'set-cookie':['rd_test_auth=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict','rd_test_workspace=owner; Path=/; HttpOnly; SameSite=Strict'],location:req.url==='/__test/company-setup/start'?'/owner/customers':'/app/security'});res.end();return;

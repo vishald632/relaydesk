@@ -64,3 +64,5 @@ The browser viewer stays the default; this preview is not production validated.
 See [subscription upgrade and deployment](docs/subscription-release.md).
 Migration 0018 is required before deploying dashboard 2.5.0. Existing plan
 features default to enabled; online payments remain unconfigured.
+
+Trial and subscription management review (2.5.31): [behavior, reminders and local testing](docs/trial-subscription-management-2.5.31.md). Manual billing; Agent remains 2.6.14.
