@@ -110,3 +110,13 @@ Do not browse or manually change the fixture during the automated run. The
 fixture is disposable, intercepts email and does not change production data.
 WebKit success must be observed on a working local browser environment; a build
 or a Chromium result does not establish WebKit compatibility.
+
+### Mobile navigation focus correction
+
+The user's Windows WebKit run passed all plan focus regressions, then failed the
+existing navigation-close focus assertion. Navigation now supplies its explicit
+opening button to the modal focus hook. The hook's default behavior for other
+drawers is preserved. A regression opens navigation with a different focused
+control, checks forward/reverse Tab containment, then checks restoration after
+Escape, its close button and the backdrop. Existing browser assertions remain.
+Re-run WebKit on a fresh fixture using the commands above before deployment.

@@ -1,5 +1,32 @@
 import assert from 'node:assert/strict';
 
+export async function checkNavigationFocus(browser,browserName){
+  const context=await browser.newContext({viewport:{width:390,height:844}});
+  try{
+    const page=await context.newPage();
+    await page.goto('http://127.0.0.1:4178/admin?view=billing');
+    await page.getByRole('heading',{name:'Customer companies',exact:true}).waitFor();
+    const toggle=page.getByRole('button',{name:'Toggle navigation',exact:true});
+    const navigation=page.getByRole('dialog',{name:'Workspace navigation',exact:true});
+    for(const method of ['escape','close','scrim']){
+      await page.getByLabel('Theme',{exact:true}).focus();
+      assert.equal(await toggle.evaluate(el=>el===document.activeElement),false);
+      await toggle.dispatchEvent('click');await navigation.waitFor();
+      await page.keyboard.press('Shift+Tab');
+      assert.equal(await navigation.evaluate(el=>el.contains(document.activeElement)),true,'Reverse Tab escaped navigation');
+      await page.keyboard.press('Tab');
+      assert.equal(await navigation.evaluate(el=>el.contains(document.activeElement)),true,'Tab escaped navigation');
+      if(method==='escape')await page.keyboard.press('Escape');
+      else if(method==='close')await navigation.getByRole('button',{name:'Close navigation',exact:true}).click();
+      else await page.locator('.menu-scrim').click({position:{x:385,y:5}});
+      await navigation.waitFor({state:'hidden'});
+      await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Toggle navigation');
+      assert.equal(await toggle.evaluate(el=>el===document.activeElement&&!el.closest('[inert]')),true,'Navigation must restore its actual trigger after releasing inert');
+    }
+    console.log(`${browserName}: mobile navigation focus trap and Escape, close and scrim restoration passed with an unfocused opening button.`);
+  }finally{await context.close();}
+}
+
 export async function checkPlanEditorFocus(browser,browserName){
   const context=await browser.newContext();
   try{
