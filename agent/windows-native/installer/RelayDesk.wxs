@@ -12,7 +12,7 @@
         <Control Id="Cancel" Type="PushButton" X="280" Y="180" Width="70" Height="20" Cancel="yes" Text="Cancel"><Publish Event="EndDialog" Value="Exit" /></Control>
       </Dialog>
       <Dialog Id="RelayDeskProgress" Width="370" Height="150" Title="Installing RelayDesk" Modeless="yes">
-        <Control Id="Description" Type="Text" X="20" Y="30" Width="330" Height="40" Text="Installing the agent and its included components. Please wait." />
+        <Control Id="Description" Type="Text" TabSkip="no" X="20" Y="30" Width="330" Height="40" Text="Installing the agent and its included components. Please wait." />
         <Control Id="Progress" Type="ProgressBar" X="20" Y="90" Width="330" Height="15" ProgressBlocks="yes"><Subscribe Event="SetProgress" Attribute="Progress" /></Control>
       </Dialog>
       <Dialog Id="RelayDeskComplete" Width="370" Height="220" Title="RelayDesk installed">
