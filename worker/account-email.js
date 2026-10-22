@@ -11,14 +11,19 @@ export function accountEmailConfig(env){
     return {origin:origin.origin,from,...(replyTo?{reply_to:replyTo}:{})};
   }catch{return null}
 }
-// Read only the configured public signup plan; URL parameters never select a plan.
+// One predicate is shared by offers, requests and atomic account creation.
+const TRIAL_PLAN = "public=1 AND id<>'internal' AND typeof(trial_days)='integer' AND trial_days BETWEEN 1 AND 90 AND typeof(device_limit)='integer' AND device_limit BETWEEN 1 AND 1000000 AND typeof(technician_limit)='integer' AND technician_limit BETWEEN 1 AND 1000000";
+export async function trialSignupReadiness(env) {
+  const requested=env.PUBLIC_SIGNUP_ENABLED==='true',emailConfigured=Boolean(accountEmailConfig(env));
+  let plan=null;
+  try{plan=await env.DB.prepare('SELECT id,name,trial_days,device_limit,technician_limit FROM subscription_plans WHERE id=? AND '+TRIAL_PLAN).bind(env.PUBLIC_SIGNUP_PLAN_ID||'starter').first();}catch{}
+  const offer=plan?{planId:plan.id,planName:plan.name,trialDays:plan.trial_days,devices:plan.device_limit,technicians:plan.technician_limit}:null;
+  return {requested,emailConfigured,plan:offer,ready:emailConfigured&&Boolean(offer),enabled:requested&&emailConfigured&&Boolean(offer)};
+}
+// URL parameters never select a plan. Incomplete configuration fails closed.
 export async function publicTrialOffer(env) {
-  if(env.PUBLIC_SIGNUP_ENABLED!=='true'||!accountEmailConfig(env))return null;
-  try {
-    const row=await env.DB.prepare('SELECT id,name,trial_days,device_limit,technician_limit FROM subscription_plans WHERE id=? AND public=1').bind(env.PUBLIC_SIGNUP_PLAN_ID||'starter').first();
-    if(!row||!Number.isInteger(Number(row.trial_days))||Number(row.trial_days)<1||Number(row.trial_days)>90)return null;
-    return {planId:row.id,planName:row.name,trialDays:Number(row.trial_days),devices:Number(row.device_limit),technicians:Number(row.technician_limit)};
-  }catch{return null;}
+  const readiness=await trialSignupReadiness(env);
+  return readiness.enabled?readiness.plan:null;
 }
 // Workers supports manual redirects. Never forward the API key to a redirect target.
 export function requestAccountEmail(env,payload,id){
@@ -81,10 +86,13 @@ export function accountEmailService(env,dep){
   async function kick(ctx){const work=drain().catch(()=>console.warn('Account email queue processing failed'));if(ctx?.waitUntil)ctx.waitUntil(work);else await work;}
   async function signup(request,ctx){
     if(!signupEnabled)throw new HttpError(503,'Self-service signup is not enabled. Contact RelayDesk to request a workspace.');
-    const body=await parseBody(request,4096),email=address(body),name=cleanText(body.name,100).trim(),company=cleanText(body.company,120).trim();
+    const body=await parseBody(request,4096);
+    if(!body||typeof body!=='object'||Array.isArray(body))throw new HttpError(400,'Enter your company details.');
+    if(body.website)return response();
+    const email=address(body),name=cleanText(body.name,100).trim(),company=cleanText(body.company,120).trim();
     if(!name||!company)throw new HttpError(400,'Enter your name and company name.');await reserve(request,email);
     if(await first('SELECT id FROM technicians WHERE lower(email)=?',email))return response();
-    const plan=await first('SELECT * FROM subscription_plans WHERE id=? AND public=1',env.PUBLIC_SIGNUP_PLAN_ID||'starter');if(!plan)throw new HttpError(503,'Trial signup is temporarily unavailable.');
+    const plan=await first('SELECT * FROM subscription_plans WHERE id=? AND '+TRIAL_PLAN,env.PUBLIC_SIGNUP_PLAN_ID||'starter');if(!plan)throw new HttpError(503,'Trial signup is temporarily unavailable.');
     if(await first('SELECT token_hash FROM account_signup_requests WHERE email=? AND created_at>? AND used_by IS NULL',email,Date.now()-60000))return response();
     const token=randomToken('verify',32),tokenHash=await hashToken(token),now=Date.now(),expiry=now+1800000;
     const mail=await prepare({kind:'verify',to:email,link:cfg.origin+'/signup/verify#token='+encodeURIComponent(token),expiresAt:expiry,tokenHash,tokenKind:'signup',company});
@@ -97,10 +105,10 @@ export function accountEmailService(env,dep){
     if(!validPassword(body.password))throw new HttpError(400,'Use at least 15 characters and no more than 72 UTF-8 bytes.');
     const tokenHash=await hashToken(String(body.token||'').slice(0,200)),row=await first('SELECT * FROM account_signup_requests WHERE token_hash=? AND used_by IS NULL AND expires_at>?',tokenHash,Date.now());
     const invalid=()=>new HttpError(400,'This verification link is invalid, expired or already used. Request a new signup email.');
-    if(!row)throw invalid();const id=randomToken('company',12),techId=randomToken('tech',16),userId=randomToken('local',16),operation=randomToken('verified',12),hash=await hashPassword(body.password),now=Date.now();
+    if(!row||row.plan_id!==(env.PUBLIC_SIGNUP_PLAN_ID||'starter'))throw invalid();const id=randomToken('company',12),techId=randomToken('tech',16),userId=randomToken('local',16),operation=randomToken('verified',12),hash=await hashPassword(body.password),now=Date.now();
     const guard='EXISTS(SELECT 1 FROM account_signup_requests WHERE token_hash=? AND used_by=?)';
     const statements=[
-      stmt("UPDATE account_signup_requests SET used_by=? WHERE token_hash=? AND used_by IS NULL AND expires_at>? AND NOT EXISTS(SELECT 1 FROM technicians WHERE lower(email)=account_signup_requests.email) AND EXISTS(SELECT 1 FROM subscription_plans WHERE id=account_signup_requests.plan_id AND public=1)",operation,tokenHash,now),
+      stmt(`UPDATE account_signup_requests SET used_by=? WHERE token_hash=? AND used_by IS NULL AND expires_at>? AND NOT EXISTS(SELECT 1 FROM technicians WHERE lower(email)=account_signup_requests.email) AND EXISTS(SELECT 1 FROM subscription_plans WHERE id=account_signup_requests.plan_id AND ${TRIAL_PLAN})`,operation,tokenHash,now),
       stmt(`INSERT INTO workspaces(id,name,status,created_at,updated_at) SELECT ?,?,'active',?,? WHERE ${guard}`,id,row.company_name,now,now,tokenHash,operation),
       stmt(`INSERT INTO workspace_subscriptions(workspace_id,plan_id,status,expires_at,updated_at,updated_by) SELECT ?,id,'trialing',?+trial_days*86400000,?,? FROM subscription_plans WHERE id=? AND ${guard}`,id,now,now,userId,row.plan_id,tokenHash,operation),
       stmt(`INSERT INTO technicians(id,user_id,email,name,role,status,created_at,workspace_id,platform_admin,password_hash,password_updated_at,email_verified_at) SELECT ?,?,?,?,'administrator','active',?,?,0,?,?,? WHERE ${guard}`,techId,userId,row.email,row.name,now,id,hash,now,now,tokenHash,operation),
@@ -125,7 +133,7 @@ export function accountEmailService(env,dep){
   async function notify(kind,email,ctx){
     if(!cfg)return;try{const mail=await prepare({kind,to:email,link:kind==='welcome'?cfg.origin+'/login':null,expiresAt:Date.now()+3600000});await mail.statement.run();await kick(ctx)}catch{console.warn('Account notification could not be queued');}
   }
-  async function status(){const rows=(await stmt('SELECT status,COUNT(*) AS count FROM account_email_outbox GROUP BY status').all()).results||[];return {provider:'resend',configured:Boolean(cfg),signupEnabled,signupPlanId:env.PUBLIC_SIGNUP_PLAN_ID||'starter',queue:Object.fromEntries(rows.map(row=>[row.status,Number(row.count)])),sentMeaning:'Accepted by email provider; inbox delivery is not confirmed.'};}
+  async function status(){const trialSignup=await trialSignupReadiness(env);const rows=(await stmt('SELECT status,COUNT(*) AS count FROM account_email_outbox GROUP BY status').all()).results||[];return {provider:'resend',configured:Boolean(cfg),signupEnabled:trialSignup.enabled,trialSignup,signupPlanId:env.PUBLIC_SIGNUP_PLAN_ID||'starter',queue:Object.fromEntries(rows.map(row=>[row.status,Number(row.count)])),sentMeaning:'Accepted by email provider; inbox delivery is not confirmed.'};}
   async function cleanup(){
     if(!db)return;const now=Date.now();await stmt("UPDATE account_email_outbox SET status='cancelled',payload_encrypted=NULL,error_code='EXPIRED' WHERE status IN ('pending','sending') AND expires_at<=?",now).run();await stmt('DELETE FROM account_email_attempts WHERE created_at<?',now-86400000).run();await stmt('DELETE FROM account_signup_requests WHERE expires_at<?',now-86400000).run();await stmt('DELETE FROM account_email_outbox WHERE expires_at<?',now-30*86400000).run();await stmt('DELETE FROM account_email_delivery_events WHERE received_at<?',now-37*86400000).run();
   }

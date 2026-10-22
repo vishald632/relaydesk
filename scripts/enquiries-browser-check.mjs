@@ -32,7 +32,10 @@ export async function checkEnquiries(browser,browserName){
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,`Enquiries overflow at ${width} ${theme}`);
    await page.screenshot({path:`test-results/enquiries-${browserName}-${width}-${theme}.png`,fullPage:true});
   }
-  await page.goto('http://127.0.0.1:4178/__test/login?workspace=bravo');await page.goto('http://127.0.0.1:4178/owner/enquiries');assert.equal((await page.content()).includes(message),false);
+  await page.goto('http://127.0.0.1:4178/__test/login?workspace=bravo');
+  // Finish company sign-in before navigating away; WebKit rejects in-flight auth fetches on unload.
+  await page.getByRole('heading',{name:'Company & subscription',exact:true}).waitFor();
+  const denied=await page.goto('http://127.0.0.1:4178/owner/enquiries');assert.equal(denied.status(),403);assert.equal((await page.content()).includes(message),false);
   assert.deepEqual(errors,[]);
   await page.goto('http://127.0.0.1:4178/__test/trial/stop');
   console.log(`${browserName}: direct enquiry submission, idempotent retries, fixed domain notification, signed delivery, owner status, customer denial and 320–1440 light/dark passed. No real mail sent.`);

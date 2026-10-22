@@ -26,6 +26,8 @@ export async function checkTrialOnboarding(browser,browserName){
   await page.locator('#password').fill(password);await page.getByLabel('Confirm new password',{exact:true}).fill(password);await page.getByRole('button',{name:'Verify email and create account',exact:true}).click();await page.waitForURL('**/login');
   await page.getByLabel('Email address',{exact:true}).fill(email);await page.locator('#password').fill(password);await page.getByRole('button',{name:'Sign in',exact:true}).click();await page.waitForURL('**/app/overview');await page.getByRole('heading',{name:'Trial '+browserName,exact:true}).waitFor();
   const progress=page.getByRole('region',{name:'Company setup progress'});await progress.waitFor();
+  await page.getByRole('button',{name:'Add your first device',exact:true}).click();await page.getByRole('heading',{name:'Enroll a Windows device',exact:true}).waitFor();await page.locator('#enrollDialog').getByRole('button',{name:'Done',exact:true}).click();
+  assert.match(await progress.innerText(),/no domain or email setup is needed/);
   assert.match(await progress.innerText(),/1 of 4 complete/);assert.match(await progress.innerText(),/email verification: recorded/);assert.match(await page.locator('.trial-summary').innerText(),/14 days left/);
   assert.equal((await context.request.get(base+'/api/owner/companies')).status(),403);
   for(const width of [320,390,768,1440])for(const theme of ['light','dark']){
@@ -43,6 +45,7 @@ export async function checkTrialOnboarding(browser,browserName){
   // Clear fixture auth before returning to its synthetic owner, then confirm metadata progress.
   await page.goto(base+'/__test/trial/stop');await page.getByRole('heading',{name:'Your customer operations',exact:true}).waitFor();await page.goto(base+'/owner/customers');await page.getByLabel('Search companies',{exact:true}).fill(email);await page.getByRole('button',{name:'Open Trial '+browserName,exact:true}).click();await page.getByRole('region',{name:'Company setup progress'}).waitFor();
   assert.match(await page.getByRole('region',{name:'Company setup progress'}).innerText(),/1 of 4 complete/);
+  await page.goto(base+'/owner/email');await page.getByRole('region',{name:'Trial signup readiness'}).waitFor();await page.setViewportSize({width:320,height:1000});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Owner trial readiness overflows');
   assert.deepEqual(errors,[],'Trial onboarding runtime errors');console.log(`${browserName}: real local trial request → trapped email → one-use verification → password login → isolated onboarding and owner progress passed. No real email sent.`);
  }finally{await context.request.get(base+'/__test/trial/stop');await context.close()}
 }
