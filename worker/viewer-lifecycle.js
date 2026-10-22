@@ -25,7 +25,7 @@ export const viewerLifecycleScript = String.raw`
   function realtimeCurrent(ctx){return state.realtimeContext===ctx&&!ctx.closed&&state.selected&&state.selected.id===ctx.deviceId}
   function startupProgress(ctx,label){ctx.startupStage=label;if(!realtimeCurrent(ctx)||ctx.startupTimes&&ctx.startupTimes.first_frame!==undefined)return;var elapsed=((Date.now()-(ctx.startedAt||Date.now()))/1000).toFixed(1);$("viewerMode").textContent="Connecting · "+elapsed+" s · "+label;if($("streamStartup"))$("streamStartup").textContent=elapsed+" s · "+label;}
   function startupTiming(ctx,stage){
-    if(stage==="first_frame"&&ctx.startupTimes&&ctx.startupTimes.first_frame!==undefined)return;
+    if((stage==="first_frame"||stage==="input_ready")&&ctx.startupTimes&&ctx.startupTimes[stage]!==undefined)return;
     ctx.startupTimes=ctx.startupTimes||{};ctx.startupTimes[stage]=Date.now()-(ctx.startedAt||Date.now());
     if(stage==="first_frame"){clearInterval(ctx.startupTimer);if($("streamStartup"))$("streamStartup").textContent=(ctx.startupTimes[stage]/1000).toFixed(2)+" s";toast("First screen received in "+(ctx.startupTimes[stage]/1000).toFixed(2)+" seconds.")}
     if(typeof window!=="undefined")window.relaydeskStartupTiming={deviceId:ctx.deviceId,generation:ctx.generation,times:Object.assign({},ctx.startupTimes),warmResume:!!ctx.warmResume};
@@ -86,20 +86,11 @@ export const viewerLifecycleScript = String.raw`
     }).finally(function(){if(ctx.pc===pc)ctx.playPending=false});
   }
   async function acquireControlAfterVideo(ctx){
-    if(!realtimeCurrent(ctx)||!state.acquireAfterVideo||ctx.controlAfterVideoAttempted)return;
-    // Mobile Connect intentionally follows View -> Acquire. Explicit View only
-    // never sets this intent. Server permissions still govern this request.
-    ctx.controlAfterVideoAttempted=true;state.acquireAfterVideo=false;
-    var generation=ctx.generation;
-    if(typeof history!=="undefined"){var clean=new URL(location.href);clean.searchParams.delete("acquireAfterVideo");history.replaceState(null,"",clean)}
-    if(state.security&&state.security.current&&state.security.current.role==="viewer")return;
-    try{
-      var control=await api("/api/admin/devices/"+encodeURIComponent(ctx.deviceId)+"/control/acquire",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({force:false}),signal:AbortSignal.timeout(10000)});
-      if(!realtimeCurrent(ctx)||ctx.generation!==generation)return;
-      if(control.isController){state.viewerReadOnly=false;ctx.hadControl=true;if(typeof history!=="undefined"){var url=new URL(location.href);url.searchParams.delete("access");history.replaceState(null,"",url)}}
-      updateControlState(control);
-      if(!control.isController)toast("Screen connected. Another technician has control; use Acquire control when available.");
-    }catch(error){if(realtimeCurrent(ctx))toast("Screen connected. Use Acquire control to request control.",true)}
+    if(!realtimeCurrent(ctx)||state.wantsControl===false||ctx.controlAfterVideoPending)return;
+    if(state.wantsControl!==true&&!state.acquireAfterVideo&&!ctx.hadControl)return;
+    if(ctx.lastControlAttemptAt&&Date.now()-ctx.lastControlAttemptAt<3000)return;
+    ctx.controlAfterVideoPending=true;ctx.lastControlAttemptAt=Date.now();state.acquireAfterVideo=false;
+    try{await takeControl(false,true)}finally{ctx.controlAfterVideoPending=false}
   }
   function releaseRealtimePeer(ctx){
     clearTimeout(ctx.disconnectTimer);ctx.disconnectTimer=null;
@@ -133,13 +124,7 @@ export const viewerLifecycleScript = String.raw`
     try{
       var status=await realtimePost(ctx,"keepalive",{generation:ctx.generation,summaryOnly:true});
       checkRealtime(ctx);ctx.leaseFailures=0;updateControlState(status.control);
-      if(status.control&&status.control.mode==="available"&&ctx.hadControl){
-        // Reacquire only if nobody else owns control; never force-take it.
-        try{
-          var control=await api("/api/admin/devices/"+encodeURIComponent(ctx.deviceId)+"/control/acquire",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({force:false}),signal:AbortSignal.timeout(10000)});
-          if(realtimeCurrent(ctx))updateControlState(control);
-        }catch(controlError){if(controlError.status===403)ctx.hadControl=false}
-      }
+      if(status.control&&status.control.mode==="available"&&state.wantsControl!==false&&(state.wantsControl===true||ctx.hadControl))await acquireControlAfterVideo(ctx);
       if(status.publisherSessionId&&ctx.publisherSessionId&&status.publisherSessionId!==ctx.publisherSessionId)reconnectRealtime(ctx);
     }catch(error){
       if(!realtimeCurrent(ctx))return;
@@ -296,10 +281,18 @@ export const viewerLifecycleScript = String.raw`
       startupTiming(ctx,"browser_transport_ready");
       return {preparedSessionId:prepared.preparedSessionId,pc:pc,connected:true,receivedAt:Date.now()};
     }catch(error){
-      if(ctx.pc===pc)releaseRealtimePeer(ctx);
-      if(realtimeCurrent(ctx))ctx.transportDisabled=true;
+      if(ctx.pc===pc){releaseRealtimePeer(ctx);if(realtimeCurrent(ctx))ctx.transportDisabled=true;}
       return {error:error};
     }
+  }
+  async function finishTransportPreparation(ctx,preparation){
+    var timer,expired={pending:true};
+    var prepared=await Promise.race([preparation,new Promise(function(resolve){timer=setTimeout(function(){resolve(expired)},750)})]);
+    clearTimeout(timer);checkRealtime(ctx);
+    if(prepared===expired){
+      ctx.transportDisabled=true;releaseRealtimePeer(ctx);startupTiming(ctx,"transport_fallback");return null;
+    }
+    return prepared;
   }
   async function connectRealtime(ctx){
     ctx.reconnecting=true;
@@ -308,7 +301,8 @@ export const viewerLifecycleScript = String.raw`
       var iceReady=ctx.iceReady||(ctx.iceReady=loadIceConfiguration());
       // Cold starts negotiate both endpoints concurrently. Warm resumes keep the
       // shorter existing media-only path instead of adding a transport round trip.
-      var preparation=ctx.warmResume||ctx.transportDisabled?realtimePost(ctx,"subscribe",{prepareOnly:true}).then(function(value){value.receivedAt=Date.now();return value}).catch(function(){return null}):prepareRealtimeTransport(ctx,iceReady).catch(function(error){return {error:error}});
+      var parallelTransport=!ctx.warmResume&&!ctx.transportDisabled;
+      var preparation=!parallelTransport?realtimePost(ctx,"subscribe",{prepareOnly:true}).then(function(value){value.receivedAt=Date.now();return value}).catch(function(){return null}):prepareRealtimeTransport(ctx,iceReady).catch(function(error){return {error:error}});
       startupProgress(ctx,"Preparing secure connections");
       for(var attempt=0,deadline=Date.now()+30000;attempt<120&&Date.now()<deadline;attempt++){
         checkRealtime(ctx);
@@ -322,7 +316,7 @@ export const viewerLifecycleScript = String.raw`
       }
       if(!ready||!ready.publisherReady)throw new Error(ready&&ready.lastError||"The desktop agent is still preparing video. Retrying automatically.");
       startupTiming(ctx,"publisher_ready");checkRealtime(ctx);await iceReady;checkRealtime(ctx);
-      var prepared=await preparation;checkRealtime(ctx);
+      var prepared=parallelTransport?await finishTransportPreparation(ctx,preparation):await preparation;checkRealtime(ctx);
       if(prepared&&prepared.error){
         if([401,403,404].includes(prepared.error.status))throw prepared.error;
         prepared=null;startupTiming(ctx,"transport_fallback");

@@ -44,7 +44,7 @@ async function verifyRelease(){
     if(path.startsWith('/')||path.split(/[\\/]/).includes('..'))throw Error('Invalid manifest path.');
     const bytes=await readFile(resolve(root,path));if(createHash('sha256').update(bytes).digest('hex')!==hash)throw Error('Release file changed: '+path+'. Extract a fresh staging ZIP.');
   }
-  if((await readJson(resolve(root,'package.json'))).version!=='2.5.35')throw Error('Unexpected release version.');
+  if((await readJson(resolve(root,'package.json'))).version!=='2.5.36')throw Error('Unexpected release version.');
 }
 
 export async function deployStaging(){

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import { webcrypto } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { viewerControlScript } from "../worker/viewer-control.js";
 import { viewerLifecycleScript } from "../worker/viewer-lifecycle.js";
 
 let assertions = 0;
@@ -16,7 +17,7 @@ function harness() {
   const h = { ctx, state, requests, peers, ended: 0, samples: new Map(),
     api: async (path,options) => path.endsWith("/subscribe") && JSON.parse(options?.body||"{}").prepareOnly ? {preparedSessionId:"subscriber-2",dataChannelId:0,sessionDescription:{type:"offer",sdp:"transport-offer"}} : path.endsWith("/subscribe") ? { subscriberSessionId: "subscriber-2", publisherSessionId: "publisher-1", sessionDescription: { type: "offer", sdp: "offer" } } : path.endsWith("/start") ? { generation: 1, viewerId: ctx.viewerId, control: { mode: "controller", isController: true } } : { generation: 1, desiredActive: true, publisherReady: true, publisherSessionId: "publisher-1", control: { mode: "controller", isController: true } },
     advance(ms) { now += ms; for (const [id, timer] of [...timers]) if (timer.at <= now) { timers.delete(id); timer.callback(); } },
-    element(id) { if (!elements.has(id)) elements.set(id, { hidden: false, textContent: "unchanged", innerHTML: "", className: "", videoWidth: 1920, videoHeight: 1080, readyState: 4, play: async () => {} }); return elements.get(id); },
+    element(id) { if (!elements.has(id)) elements.set(id, { setAttribute(){}, hidden: false, textContent: "unchanged", innerHTML: "", className: "", videoWidth: 1920, videoHeight: 1080, readyState: 4, play: async () => {} }); return elements.get(id); },
     get timerCount() { return timers.size; },
   };
   class FakePeer {
@@ -33,13 +34,14 @@ function harness() {
   }
   ctx.pc = new FakePeer();ctx.pc.relaydeskFrameReported=true;
   h.context = vm.createContext({
-    state, liveInput:{deviceId:"",started:false,start(){},stop(){}}, $: h.element, crypto: webcrypto, AbortSignal, RTCPeerConnection: FakePeer, MediaStream: class {}, rtcConfig: {}, Date: class extends Date { static now() { return now; } },
+    state, URL, location:{href:"https://example.test/admin?viewer=device-1"},history:{replaceState(){}},document:{querySelectorAll(){return []}},syncCapabilities(){},confirm(){return false}, liveInput:{deviceId:"",started:false,start(){},stop(){}}, $: h.element, crypto: webcrypto, AbortSignal, RTCPeerConnection: FakePeer, MediaStream: class {}, rtcConfig: {}, Date: class extends Date { static now() { return now; } },
     setTimeout(callback, ms) { const id = ++timerId; timers.set(id, { callback, at: now + ms }); return id; }, clearTimeout(id) { timers.delete(id); }, setInterval() { return ++timerId; }, clearInterval() {},
     api: async (path, options) => { requests.push({ path, body: options?.body ? JSON.parse(options.body) : null }); return h.api(path, options); }, fetch: async () => ({ ok: true }), loadIceConfiguration: async () => {},
     updateControlState(value) { if (value) state.controlMode = value.mode; }, closeRealtimeViewer() { h.ended++; ctx.closed = true; ctx.pc?.close(); },
     releaseViewerWakeLock() {}, requestViewerWakeLock() {}, showViewerFailure() {}, syncViewerActionButtons() {}, updateMonitorPreview() {}, applyViewerScale() {}, toast() {}, stopFrameLoop() {},
   });
   vm.runInContext(viewerLifecycleScript, h.context);
+  vm.runInContext(viewerControlScript, h.context);
   return h;
 }
 
@@ -314,7 +316,7 @@ for(const mode of ['connect','view','denied','viewer','closed']){
 {
   const h=harness(),pc=h.context.createRealtimePeer(h.ctx);h.state.acquireAfterVideo=true;h.state.viewerReadOnly=true;let resolve;
   h.api=()=>new Promise(done=>{resolve=done});pc.ontrack({track:{muted:false},streams:[{}]});h.element('realtimeScreen').onplaying();
-  h.ctx.closed=true;resolve({isController:true,mode:'controller'});await flush();
+  h.ctx.closed=true;h.api=async()=>({});resolve({isController:true,mode:'controller'});await flush();
   check(h.state.viewerReadOnly,'Late acquisition response cannot activate a closed viewer');
 }
 {
@@ -364,4 +366,32 @@ for(const status of [502,403]){
   h.context.installBrowserViewerControls();
   check(h.element('viewerToolbar').dataset.controlsInstalled==='1','Repeated viewer control initialization stops before creating duplicate nodes');
 }
-console.log(`Viewer/dashboard lifecycle: ${assertions} behavioral regression assertions passed`);
+
+{
+  const h=harness();h.ctx.startedAt=100000;
+  const pending=h.context.finishTransportPreparation(h.ctx,new Promise(()=>{}));
+  h.advance(750);assert.equal(await pending,null);
+  check(h.ctx.pc===null&&h.ctx.transportDisabled,'A stalled optional transport releases its peer after 750ms, allowing media-only negotiation');
+  check(h.ctx.startupTimes.transport_fallback===750,'Fallback records its actual elapsed time');
+}
+{
+  const h=harness(),pc=h.ctx.pc,prepared={connected:true,pc};
+  const result=await h.context.finishTransportPreparation(h.ctx,Promise.resolve(prepared));
+  check(result===prepared&&h.ctx.pc===pc&&!pc.closed&&h.timerCount===0,'An already prepared transport is reused without a timer leak');
+}
+
+{
+  const h=harness();h.state.wantsControl=true;h.state.viewerReadOnly=true;
+  let attempts=0;h.api=async path=>path.endsWith('/acquire')?(++attempts===1?Promise.reject(problem(503)):{mode:'controller',isController:true}):{publisherSessionId:'publisher-1',control:{mode:'available'}};
+  await h.context.acquireControlAfterVideo(h.ctx);h.advance(5000);await h.context.renewRealtimeLease(h.ctx);
+  check(attempts===2&&!h.state.viewerReadOnly,'A transient post-video control error retries without reconnecting video');
+}
+{
+  const h=harness();let reply;h.api=()=>new Promise(resolve=>{reply=resolve});
+  const pending=h.context.prepareRealtimeTransport(h.ctx,Promise.resolve());await flush();const old=h.ctx.pc;
+  const bounded=h.context.finishTransportPreparation(h.ctx,pending);h.advance(750);await bounded;
+  const current=h.context.createRealtimePeer(h.ctx);reply({preparedSessionId:'late-session',dataChannelId:7,sessionDescription:{type:'offer',sdp:'late'}});await pending;
+  check(old.closed===1&&h.ctx.pc===current&&!current.closed,'Late preparation cannot close or replace the media fallback peer');
+}
+
+console.log("Viewer/dashboard lifecycle: " + assertions + " behavioral regression assertions passed");
