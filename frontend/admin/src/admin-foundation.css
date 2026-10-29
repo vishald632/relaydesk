@@ -1,0 +1,64 @@
+/* Shared administration tokens. Viewer styles deliberately keep their own scope. */
+html body.react-dashboard:not(.viewer-window){
+ --bg:#0e1420;--panel:#151e2d;--panel2:#1b2637;--panel3:#253449;--text:#edf2fc;--muted:#a6b4cb;--line:#2b394e;--border:var(--line);
+ --accent:#aebaff;--accent2:#aebaff;--accent-ink:#17224c;--nav-active:#263253;--nav-ink:#d5ddff;--input:#101a29;--hover:#202c40;
+ --good:#a0dfc0;--good-bg:#203c35;--warning:#f4d292;--warn:#f4d292;--warning-bg:#423523;--error:#ffb5bc;--danger:#ffb5bc;--error-bg:#492c37;--info:#b4cfff;--info-bg:#233955;
+ --shadow:0 8px 30px #00000018;font-family:Inter,ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+}
+html[data-theme=light] body.react-dashboard:not(.viewer-window){
+ --bg:#f4f6fa;--panel:#fff;--panel2:#f7f8fc;--panel3:#e9edf5;--text:#172339;--muted:#58667e;--line:#dce2ed;
+ --accent:#4356c6;--accent2:#4356c6;--accent-ink:#fff;--nav-active:#edf0ff;--nav-ink:#3548b0;--input:#fff;--hover:#f0f3f9;
+ --good:#236249;--good-bg:#e8f5ed;--warning:#79510a;--warn:#79510a;--warning-bg:#fff4df;--error:#a73547;--danger:#a73547;--error-bg:#fff0f2;--info:#315c96;--info-bg:#ecf3ff;--shadow:0 8px 30px #17233906;
+}
+html body.react-dashboard:not(.viewer-window) .admin{grid-template-columns:240px minmax(0,1fr)}
+html body.react-dashboard:not(.viewer-window) .sidebar{padding:24px 14px 16px;gap:22px}
+html body.react-dashboard:not(.viewer-window) .sidebar-brand .brand-mark{border-radius:11px;background:var(--accent);color:var(--accent-ink)}
+html body.react-dashboard:not(.viewer-window) .nav-button{border-radius:8px;min-height:42px}
+html body.react-dashboard:not(.viewer-window) .nav-button.active{font-weight:650;box-shadow:inset 3px 0 var(--accent)}
+html body.react-dashboard:not(.viewer-window) .topbar{padding:28px 32px 23px;border-bottom:1px solid var(--line);background:var(--panel)}
+html body.react-dashboard:not(.viewer-window) .page-heading h1{font-size:26px;letter-spacing:-.035em}
+html body.react-dashboard:not(.viewer-window) .view{padding:28px 32px;max-width:1600px;margin:0 auto;width:100%;box-sizing:border-box}
+html body.react-dashboard:not(.viewer-window) .button{min-height:38px;padding:9px 14px;border-radius:7px;font-size:13px;line-height:1.35;box-shadow:none;white-space:normal}
+html body.react-dashboard:not(.viewer-window) :is(.button.primary,button.primary){background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+html body.react-dashboard:not(.viewer-window) .card{border-radius:12px;border:1px solid var(--line);box-shadow:none;background:var(--panel)}
+html body.react-dashboard:not(.viewer-window) :is(input,select,textarea){border-radius:7px;background:var(--input);color:var(--text);border-color:var(--line)}
+html body.react-dashboard:not(.viewer-window) :is(button,a,input,select,textarea):focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+html body.react-dashboard:not(.viewer-window) .workspace-tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);overflow-x:auto;max-width:100%;padding:0 0 1px;scrollbar-width:thin}
+html body.react-dashboard:not(.viewer-window) .workspace-tabs button{flex:none;min-height:44px;border:0;border-radius:6px 6px 0 0;padding:10px 14px;background:transparent;color:var(--muted);font:inherit;font-size:13px;border-bottom:2px solid transparent;cursor:pointer}
+html body.react-dashboard:not(.viewer-window) .workspace-tabs button:hover{background:var(--hover);color:var(--text)}
+html body.react-dashboard:not(.viewer-window) .workspace-tabs [aria-current=page]{border-bottom-color:var(--accent);color:var(--nav-ink);font-weight:650;background:var(--nav-active)}
+.owner-welcome{padding:28px!important;display:flex;justify-content:space-between;align-items:center;gap:24px;position:relative;overflow:hidden}
+.owner-welcome h2{font-size:clamp(25px,3vw,34px);line-height:1.2;letter-spacing:-.045em;margin:12px 0}
+.owner-welcome p{color:var(--muted);margin:0;max-width:540px;line-height:1.7}
+.owner-welcome>.button{flex-shrink:0;gap:9px}.owner-welcome svg{width:17px;height:17px}
+.workspace-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.workspace-metric{display:flex;flex-direction:column;align-items:flex-start;gap:12px;padding:22px!important;min-width:0}
+.workspace-metric .metric-label{font-size:12px;font-weight:600;color:var(--muted)}
+.workspace-metric>strong{font-size:34px;line-height:1.1;letter-spacing:-.045em;font-variant-numeric:tabular-nums}
+.metric-detail{font-size:11px;color:var(--muted);line-height:1.5}.tone-info>strong{color:var(--info)}.tone-good>strong{color:var(--good)}.tone-warning>strong{color:var(--warning)}
+.owner-columns{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:20px}.owner-columns>.card{padding:24px}
+.workspace-section-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;margin-bottom:20px}.workspace-section-heading h2{font-size:18px;letter-spacing:-.025em;margin:7px 0}.workspace-section-heading p{font-size:12px;margin:0;line-height:1.6}
+.attention-list{display:grid}.attention-row{display:flex;align-items:center;gap:14px;width:100%;padding:17px 0;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--text);font:inherit;text-align:left;cursor:pointer}.attention-row:hover{background:var(--hover)}
+.attention-count{display:grid;place-items:center;min-width:40px;height:40px;padding:4px;border-radius:9px;background:var(--warning-bg);color:var(--warning);font-size:17px;font-weight:650;font-variant-numeric:tabular-nums}.attention-row>span:nth-child(2){flex:1;min-width:0}.attention-row strong,.workspace-shortcuts strong{display:block;font-size:13px;font-weight:600}.attention-row small,.workspace-shortcuts small{display:block;font-size:12px;color:var(--muted);margin-top:5px;line-height:1.6}.attention-card>.muted{font-size:11px;line-height:1.7}
+html body.react-dashboard:not(.viewer-window) .text-action{margin:16px 0 2px;padding-left:0;padding-right:0;border:0;background:transparent;color:var(--nav-ink);gap:12px}
+.workspace-shortcuts{display:grid;gap:8px}.workspace-shortcuts button{display:flex;align-items:center;gap:13px;border:1px solid transparent;border-radius:9px;padding:13px 9px;background:transparent;color:var(--text);font:inherit;text-align:left;cursor:pointer}.workspace-shortcuts button:hover{background:var(--hover);border-color:var(--line)}.workspace-shortcuts button>span:nth-child(2){flex:1;min-width:0}.shortcut-icon{width:36px;height:36px;display:grid;place-items:center;background:var(--panel2);border:1px solid var(--line);border-radius:9px;color:var(--nav-ink);flex-shrink:0}.shortcut-icon svg{width:18px;height:18px}
+.workspace-footnote{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:11px;color:var(--muted)}.owner-workspace>p.muted{font-size:11px;margin:0;line-height:1.6}
+.workspace-context{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--text);margin-bottom:16px}.workspace-context>span:last-child{color:var(--muted);margin-left:auto}.context-dot{height:7px;width:7px;border-radius:50%;background:var(--accent)}
+.team-access-workspace .workspace-tabs{margin-bottom:24px}.team-access-workspace [id^=team-]{scroll-margin-top:24px}.team-access-workspace .security-grid{gap:20px}.team-access-workspace .data-card{padding:22px}.team-access-workspace .data-head{gap:16px;flex-wrap:wrap}.team-access-workspace .summary-grid{margin-bottom:20px}
+.customer-list-heading{display:flex;justify-content:space-between;gap:15px;align-items:center;margin-bottom:16px}.customer-list-heading strong{font-size:14px}.customer-list-heading span{font-size:12px}.customer-name{color:var(--text)}.customer-id{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10px!important;opacity:.85}.customer-identity{display:flex;align-items:center;gap:15px;min-width:0}.customer-identity>div{min-width:0}.customer-identity h3{font-size:24px;margin:6px 0;letter-spacing:-.03em}.customer-avatar{width:48px;height:48px;flex-shrink:0;display:grid;place-items:center;border:1px solid var(--line);border-radius:12px;background:var(--nav-active);color:var(--nav-ink);font-size:16px;font-weight:700}.customer-identity .customer-id{margin:0}.customer-workspace .fleet-table thead th{font-size:11px;text-transform:uppercase;letter-spacing:.055em;color:var(--muted);background:var(--panel2)}.customer-workspace .fleet-table td{vertical-align:middle}.customer-workspace .fleet-table td small{display:block;margin-top:5px}.customer-workspace .usage-grid>div{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:18px}
+@media(max-width:1100px){.workspace-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.owner-columns{grid-template-columns:1fr}}
+@media(max-width:850px){html body.react-dashboard:not(.viewer-window) .admin{grid-template-columns:1fr}html body.react-dashboard:not(.viewer-window) .view{padding:20px}html body.react-dashboard:not(.viewer-window) .topbar{padding:20px}.owner-welcome{align-items:flex-start;flex-direction:column}.owner-welcome>.button{min-height:44px}.workspace-context>span:last-child{margin-left:0;width:100%;padding-left:15px}}
+@media(max-width:480px){html body.react-dashboard:not(.viewer-window) .view{padding:16px}html body.react-dashboard:not(.viewer-window) .topbar{padding:16px}.owner-welcome{padding:20px!important}.workspace-metrics{gap:10px}.workspace-metric{padding:16px!important}.workspace-metric>strong{font-size:28px}.owner-columns>.card{padding:18px}.workspace-section-heading{gap:12px}.workspace-footnote{font-size:10px}.customer-avatar{width:38px;height:38px}.customer-identity h3{font-size:21px}.customer-list-heading{align-items:flex-start;flex-direction:column;gap:6px}}
+@media(prefers-reduced-motion:reduce){.team-access-workspace{scroll-behavior:auto}}
+
+/* Panels stay mounted to preserve form values and controller event bindings. */
+.team-access-workspace #securityAdmin{grid-template-columns:minmax(0,1fr)}
+.team-access-workspace[data-section=team-users] #securityAdmin>:not(#team-users),
+.team-access-workspace[data-section=team-groups] #securityAdmin>:not(#team-groups),
+.team-access-workspace[data-section=team-access] #securityAdmin>:not(#team-access),
+.team-access-workspace[data-section=team-policy] #securityAdmin>:not(#team-policy),
+.team-access-workspace[data-section=team-sessions] #securityAdmin>:not(#team-sessions),
+.team-access-workspace[data-section=team-events] #securityAdmin>:not(#team-events),
+.team-access-workspace[data-section=team-invitations] #securityAdmin{display:none}
+.team-access-workspace:not([data-section=team-policy]) #securityView>.data-card{display:none}
+.team-access-workspace .security-span{grid-column:auto}

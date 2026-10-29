@@ -15,3 +15,4 @@ import "./generated/theme.css";
 import "./premium-dashboard.css";
 
 import "./console.css";
+import "./admin-foundation.css";

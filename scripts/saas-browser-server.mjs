@@ -77,8 +77,11 @@ const server=createServer(async(req,res)=>{
   const buffers=[];for await(const chunk of req)buffers.push(chunk);
   const headers=new Headers();for(const [key,value] of Object.entries(req.headers))if(value)headers.set(key,Array.isArray(value)?value.join(','):value);
   if(!/rd_test_auth=real/.test(req.headers.cookie||''))headers.set('cookie', /rd_test_workspace=bravo/.test(req.headers.cookie||'') ? b.cookie : owner);
-  const response=await worker.fetch(new Request('http://127.0.0.1:4178'+req.url,{method:req.method,headers,...(['GET','HEAD'].includes(req.method)?{}:{body:Buffer.concat(buffers)})}),env);
+  const response=await worker.fetch(new Request('http://'+req.headers.host+req.url,{method:req.method,headers,...(['GET','HEAD'].includes(req.method)?{}:{body:Buffer.concat(buffers)})}),env);
   // HTTP-only local fixture adapter; production Secure cookie flags are checked in workerd tests.
   const responseHeaders=Object.fromEntries(response.headers),setCookies=response.headers.getSetCookie().map(cookie=>cookie.replace(/; Secure(?=;|$)/g,''));if(['/invite','/company/setup'].includes(req.url)&&req.method==='GET')setCookies.push('rd_test_auth=real; Path=/; HttpOnly; SameSite=Strict');if(setCookies.length)responseHeaders['set-cookie']=setCookies;res.writeHead(response.status,responseHeaders);res.end(Buffer.from(await response.arrayBuffer()));
  }catch(error){res.writeHead(500);res.end(error.message);}
-});server.listen(4178,'127.0.0.1',()=>console.log('Subscription browser test server on http://127.0.0.1:4178 — keep this terminal open. Synthetic trial: /__test/trial/start; fake inbox: /__test/trial/inbox'));
+});const portIndex=process.argv.indexOf('--port'),hostIndex=process.argv.indexOf('--host');
+const fixturePort=Number(process.env.PORT||(portIndex>=0?process.argv[portIndex+1]:4178));
+const fixtureHost=hostIndex>=0?process.argv[hostIndex+1]:process.env.PORT?'0.0.0.0':'127.0.0.1';
+server.listen(fixturePort,fixtureHost,()=>console.log(`Subscription browser test server on http://${fixtureHost}:${fixturePort} — synthetic data only; email delivery is stubbed.`));

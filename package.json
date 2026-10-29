@@ -1,6 +1,6 @@
 {
   "name": "relaydesk-remote-support",
-  "version": "2.5.36",
+  "version": "2.5.37",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,7 +11,8 @@
     "audit:release": "node scripts/release-audit.mjs",
     "preview:setup": "node scripts/preview-environment.mjs setup",
     "preview:deploy": "node scripts/preview-environment.mjs deploy",
-    "preview:validate": "node scripts/preview-environment.mjs validate"
+    "preview:validate": "node scripts/preview-environment.mjs validate",
+    "dev": "node scripts/saas-browser-server.mjs"
   },
   "dependencies": {
     "@vitejs/plugin-react": "6.1.1",
