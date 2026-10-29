@@ -92,6 +92,8 @@ if (!admin.ok || !compiledHtml.includes('id="root"') || !compiledHtml.includes("
 // Validate the retained session engine separately from the React page shell.
 // The React DOM compatibility harness below verifies its mounted control IDs.
 const adminHtml = adminPage();
+// The manual account form is React-owned; test-dashboard verifies its actual
+// rendered IDs and browser checks exercise review, save and status changes.
 if (
   !adminHtml.includes('id="deviceViewerCard"') ||
   !adminHtml.includes('id="viewerToolbar"') ||
@@ -147,7 +149,6 @@ if (
   !adminHtml.includes('headers["if-none-match"]') ||
   !adminHtml.includes("requestFullscreen") ||
   !adminHtml.includes('id="securityView"') ||
-  !adminHtml.includes('id="technicianForm"') ||
   !adminHtml.includes('id="securitySessionRows"') ||
   !adminHtml.includes('id="ipAllowlist"') ||
   !adminHtml.includes('id="exportAudit"') ||
