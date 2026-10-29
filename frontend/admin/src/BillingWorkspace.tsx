@@ -3,8 +3,11 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import type { DashboardController } from "./types";
 import { Button, Empty, Icon, Status, formatTime } from "./ui";
 
-import type {Plan, Company, Summary, EmailStatus, ReleaseReadiness} from "./billing/types";
-import {EmailStatusCard,ReleaseReadinessCard,PlanCatalog} from "./owner/OwnerStatusCards";
+import type {Plan, Company, Summary} from "./billing/types";
+import type {EmailStatus,ReleaseReadiness} from "./settings/types";
+import {EmailStatusCard,ReleaseReadinessCard} from "./settings/StatusCards";
+import {PlanCatalog} from "./billing/PlanCatalog";
+import {loadEmailStatus,loadReleaseReadiness} from "./settings/api";
 type Setup = {setupUrl?: string;setupDelivery?:string;workspaceId?:string; setupExpiresAt: number; trialExpiresAt?: number};
 type AccessAction = "activate" | "renew" | "extend" | "suspend" | "resume";
 const actionLabels: Record<AccessAction,string> = {activate:"Activate",renew:"Renew",extend:"Extend",suspend:"Suspend",resume:"Resume"};
@@ -13,7 +16,7 @@ function localDateInput(value: number) {const d=new Date(value);return new Date(
 const emptyPlan: Plan = {id:"",name:"",deviceLimit:10,technicianLimit:2,trialDays:14,features:{},priceMinor:null,currency:"INR",billingInterval:"month"};
 const message = (error: unknown) => error instanceof Error ? error.message : "Billing could not complete this request.";
 
-export function BillingWorkspace({active, controller,mode="legacy"}: {active: boolean; controller: DashboardController | null;mode?:"legacy"|"company"|"plans"|"subscriptions"|"email"|"operations"|"create"}) {
+export function BillingWorkspace({active, controller,mode="legacy"}: {active: boolean; controller: DashboardController | null;mode?:"legacy"|"company"|"plans"|"subscriptions"|"create"}) {
   const companyMode=mode==="legacy"||mode==="company",plansMode=mode==="legacy"||mode==="plans",customersMode=mode==="legacy"||mode==="subscriptions",createMode=mode==="legacy"||mode==="create";
   const [summary, setSummary] = useState<Summary | null>(null);
   const [companies, setCompanies] = useState<Company[]>([]);
@@ -50,8 +53,8 @@ export function BillingWorkspace({active, controller,mode="legacy"}: {active: bo
       const next = await controller.request("/api/admin/subscription", {signal}) as Summary;
       const [fleet,release,email] = await Promise.all([
         next.platformAdmin && mode==="subscriptions" ? controller.request('/api/owner/companies?'+new URLSearchParams({query:search,status:lifecycle,...(pages.at(-1)?{cursor:pages.at(-1)!}:{})}),{signal}).then(value=>{const data=value as {companies:Company[];nextCursor:string|null};return {workspaces:data.companies,nextCursor:data.nextCursor}}) : next.platformAdmin && mode==="legacy" ? controller.request("/api/admin/saas/workspaces", {signal}) as Promise<{workspaces: Company[];nextCursor?:string|null}> : Promise.resolve({workspaces: [] as Company[],nextCursor:null}),
-        next.platformAdmin && (mode==="legacy"||mode==="operations") ? controller.request("/api/admin/release-readiness",{signal}) as Promise<NonNullable<typeof readiness>> : Promise.resolve(null),
-        next.platformAdmin && (mode==="legacy"||mode==="email"||mode==="create") ? controller.request("/api/admin/saas/email-status",{signal}) as Promise<NonNullable<typeof emailStatus>> : Promise.resolve(null),
+        next.platformAdmin && mode==="legacy" ? loadReleaseReadiness(controller,signal) : Promise.resolve(null),
+        next.platformAdmin && (mode==="legacy"||mode==="create") ? loadEmailStatus(controller,signal) : Promise.resolve(null),
       ]);
       if (!signal?.aborted) {setEmailStatus(email);setReadiness(release);setSummary(next); setCompanies(fleet.workspaces);setNextPage(fleet.nextCursor||null); setError("");}
     } catch (problem) {if (!signal?.aborted) setError(message(problem));}
@@ -139,7 +142,7 @@ export function BillingWorkspace({active, controller,mode="legacy"}: {active: bo
   }
   const visible = mode==="subscriptions"?companies:companies.filter(company => `${company.name} ${company.subscription.planName} ${company.subscription.status}`.toLowerCase().includes(search.toLowerCase()));
   return <div className="billing-workspace">
-    <div className="section-intro"><h2>{({legacy:"Company & subscription",company:"Company & subscription",plans:"Plans & trials",subscriptions:"Manual subscriptions",email:"Account email operations",operations:"Platform operations",create:"Create a customer company"})[mode]}</h2><Button disabled={busy} onClick={() => void refresh()}><Icon name="refresh"/>Refresh</Button></div>
+    <div className="section-intro"><h2>{({legacy:"Company & subscription",company:"Company & subscription",plans:"Plans & trials",subscriptions:"Manual subscriptions",create:"Create a customer company"})[mode]}</h2><Button disabled={busy} onClick={() => void refresh()}><Icon name="refresh"/>Refresh</Button></div>
     <div className="billing-mode card"><Status tone="neutral">Subscription management</Status><p>{summary?.platformAdmin ? "Activations and renewals are managed here. Online checkout and automatic renewal are not configured." : "Your provider manages your subscription. Contact them for renewal or changes."}</p></div>
     {error && <div className="inline-error" role="alert">{error}<Button className="small" disabled={busy} onClick={() => void refresh()}>Retry</Button></div>}
     {!summary ? <Empty title={error ? "Subscription unavailable" : "Loading subscription…"}/> : <>

@@ -46,7 +46,7 @@ export type Overview = {
   };
 };
 
-export type View = "enquiries" | "owner-overview" | "customers" | "plans" | "subscriptions" | "email" | "operations" | "company-overview" | "devices" | "recordings" | "diagnostics" | "automation" | "security" | "audit" | "billing";
+export type View = "settings" | "enquiries" | "owner-overview" | "customers" | "plans" | "subscriptions" | "email" | "operations" | "company-overview" | "devices" | "recordings" | "diagnostics" | "automation" | "security" | "audit" | "billing";
 export type FeatureNode = { tag: string; attrs: Record<string, string | boolean>; children: Array<FeatureNode | string> };
 export type DashboardSnapshot = {
   devices: Device[]; disabledDevices: Device[]; selectedId: string; currentView: View;

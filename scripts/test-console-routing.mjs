@@ -7,7 +7,7 @@ function fixture(role='administrator',platformAdmin=false,path='/app/devices'){
  context.history={pushState(_s,_t,url){context.location=new URL(url);history.push('push')},replaceState(_s,_t,url){context.location=new URL(url);history.push('replace')}};
  vm.runInContext(consoleRoutingScript,context);context.setView=(view,fromHistory)=>context.routeConsoleView(view,fromHistory);return {state,context,history};
 }
-for(const role of ['technician','viewer'])for(const view of ['enquiries','owner-overview','customers','plans','subscriptions','email','operations','company-overview','security','billing','automation','audit']){
+for(const role of ['technician','viewer'])for(const view of ['settings','enquiries','owner-overview','customers','plans','subscriptions','email','operations','company-overview','security','billing','automation','audit']){
  const h=fixture(role);h.context.routeConsoleView(view,false);assert.equal(h.state.currentView,'devices');assert.equal(h.context.location.pathname,'/app/devices');assert.equal(h.state.consoleMode,'company');
 }
 {
