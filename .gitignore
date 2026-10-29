@@ -36,3 +36,5 @@ wrangler.staging.json
 
 # Preview resource identities and private setup keys/configurations
 .relaydesk-preview/
+
+/dist/settings-tests/

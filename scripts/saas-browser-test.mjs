@@ -1,3 +1,4 @@
+import {checkPlatformSettings} from './platform-settings-browser-check.mjs';
 import {checkAdminFoundation} from './admin-foundation-browser-check.mjs';
 import {checkEnquiries} from './enquiries-browser-check.mjs';
 import {checkPlanEditorFocus,checkNavigationFocus} from './plan-focus-browser-check.mjs';
@@ -288,6 +289,7 @@ await checkAccountEmailPages(browser,browserName);
 await checkMfaPages(browser,browserName);
 assert.deepEqual(errors,[],`Browser page errors: ${errors.join('; ')}`);
 console.log('Browser checks passed: billing navigation, actual API company creation, setup link, activation, mobile dialog and no horizontal page overflow.');
+await checkPlatformSettings(browser,browserName);
 await checkAdminFoundation(browser,browserName);
 await checkOwnerConsole(browser,browserName);
 await checkTrialOnboarding(browser,browserName);

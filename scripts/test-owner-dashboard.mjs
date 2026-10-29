@@ -6,7 +6,7 @@ const principal=await get('/api/auth/me');assert.equal(principal.workspace.id,'g
 assert.equal((await get('/api/auth/me',a.cookie)).nextRoute,'/app/overview');await get('/api/auth/me','',401);
 assert.match(await get('/owner/overview','',401),/id="authForm"/,'A logged-out console bookmark must show sign-in');
 assert.match(await get('/app/devices','',401),/id="authForm"/);
-for(const path of ['/owner/overview','/owner/customers','/owner/plans','/owner/subscriptions','/owner/email','/owner/operations','/owner/customers/'+a.workspaceId]){
+for(const path of ['/owner/settings','/owner/overview','/owner/customers','/owner/plans','/owner/subscriptions','/owner/email','/owner/operations','/owner/customers/'+a.workspaceId]){
  assert.match(await get(path),/console-assets/);await get(path,a.cookie,403);await get(path,'',401);
 }
 for(const path of ['/app/overview','/app/devices','/app/billing','/app/security','/app/activity'])assert.match(await get(path,b.cookie),/console-assets/);
