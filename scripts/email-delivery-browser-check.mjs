@@ -3,7 +3,7 @@ export async function checkEmailDelivery(browser,browserName){
  const base='http://127.0.0.1:4178',context=await browser.newContext({serviceWorkers:'block',extraHTTPHeaders:{'cf-connecting-ip':'198.51.100.219'}}),page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
  const initial='delivery-browser-'+browserName+'@example.test',corrected='corrected-browser-'+browserName+'@example.test';
  try{
-  await page.goto(base+'/__test/invitations/start');const panel=page.locator('.team-workspace');await page.waitForFunction(()=>!document.querySelector('.team-workspace fieldset')?.disabled);
+  await page.goto(base+'/__test/invitations/start');await page.getByRole('navigation',{name:'Team and access sections'}).getByRole('button',{name:'Invitations',exact:true}).click();const panel=page.locator('.team-workspace');await page.waitForFunction(()=>!document.querySelector('.team-workspace fieldset')?.disabled);
   await panel.getByLabel('Invitee name',{exact:true}).fill('Delivery reviewer');await panel.getByLabel('Invitee email',{exact:true}).fill(initial);await panel.getByLabel('Invitation role',{exact:true}).selectOption('viewer');await panel.getByRole('button',{name:'Review invitation',exact:true}).click();await panel.getByRole('button',{name:'Confirm and send invitation',exact:true}).click();
   const confirm=page.getByRole('button',{name:'Confirm identity',exact:true});
   await Promise.race([panel.getByRole('row').filter({hasText:initial}).waitFor(),confirm.waitFor()]);
