@@ -74,3 +74,7 @@ Private enquiry recipient correction (2.5.33): [Gmail routing without public dis
 Self-service trial review: [2.5.34 setup and local testing](docs/self-service-trial-2.5.34.md).
 
 [Offline MSI and desktop popup review](docs/offline-msi-viewer-2.5.35.md).
+
+## Release consolidation review
+
+Before preparing a release, read [PR 0 integration and migration audit](docs/releases/consolidation-audit-2026-10-29.md). Run `npm run build` then `npm run audit:release -- --output test-results/release-source-audit.json` for local source/build evidence. This does not deploy, read live D1 or qualify the production Windows installer. The [staged backlog](docs/IMPLEMENTATION_BACKLOG.md) separates later work from PR 0.

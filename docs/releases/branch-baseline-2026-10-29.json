@@ -1,0 +1,267 @@
+{
+  "observedDate": "2026-10-29",
+  "sourceCommit": "08060763f39d14c5c6b679195056aec06c7183c8",
+  "sourceTree": "878cfec7c61f98ee82b19a8ea00c30130bcd6bad",
+  "main": "f4efd4ce986cf8ab8359292fb5c897bb387721d2",
+  "pullRequests": [
+    {
+      "number": 37,
+      "base": "feature/direct-msi-viewer",
+      "baseSha": "3d2935671a138fa52d3cf16fb2d00e4ca9bf0694",
+      "head": "feature/automatic-viewer-control",
+      "headSha": "08060763f39d14c5c6b679195056aec06c7183c8"
+    },
+    {
+      "number": 36,
+      "base": "feature/self-service-trial-onboarding",
+      "baseSha": "6aa97caf6c055d4fd58b354397767dc23d2241b3",
+      "head": "feature/direct-msi-viewer",
+      "headSha": "3d2935671a138fa52d3cf16fb2d00e4ca9bf0694"
+    },
+    {
+      "number": 35,
+      "base": "feature/public-enquiries",
+      "baseSha": "7a1af545cc375b00351369baafd0aca9b04d564f",
+      "head": "feature/self-service-trial-onboarding",
+      "headSha": "6aa97caf6c055d4fd58b354397767dc23d2241b3"
+    },
+    {
+      "number": 34,
+      "base": "feature/trial-subscription-management",
+      "baseSha": "04aa4bb2c813d8bd6655cdd65c6cb170c6965d11",
+      "head": "feature/public-enquiries",
+      "headSha": "7a1af545cc375b00351369baafd0aca9b04d564f"
+    },
+    {
+      "number": 33,
+      "base": "feature/saas-customer-setup-email",
+      "baseSha": "70cb8fc96d9057d7b74b27a76e3a2756d1df147e",
+      "head": "feature/trial-subscription-management",
+      "headSha": "04aa4bb2c813d8bd6655cdd65c6cb170c6965d11"
+    },
+    {
+      "number": 32,
+      "base": "feature/saas-email-delivery",
+      "baseSha": "903e316728ffc846d5ac6c82bbdfb6f1b33e15ed",
+      "head": "feature/saas-customer-setup-email",
+      "headSha": "70cb8fc96d9057d7b74b27a76e3a2756d1df147e"
+    },
+    {
+      "number": 31,
+      "base": "feature/saas-team-invitations",
+      "baseSha": "8141fe0cf84d048e7a22c139e452165c0d560aa0",
+      "head": "feature/saas-email-delivery",
+      "headSha": "903e316728ffc846d5ac6c82bbdfb6f1b33e15ed"
+    },
+    {
+      "number": 30,
+      "base": "feature/saas-onboarding-stage-b",
+      "baseSha": "319414ba700b5ac6a0417978db32cbe4fb098b11",
+      "head": "feature/saas-team-invitations",
+      "headSha": "8141fe0cf84d048e7a22c139e452165c0d560aa0"
+    },
+    {
+      "number": 29,
+      "base": "feature/saas-console-stage-a",
+      "baseSha": "ad019af0ffc2d794b2501a6768648cf95aa53ca2",
+      "head": "feature/saas-onboarding-stage-b",
+      "headSha": "319414ba700b5ac6a0417978db32cbe4fb098b11"
+    },
+    {
+      "number": 28,
+      "base": "fix/mobile-direct-video",
+      "baseSha": "9f1a82f59b44f7f83ad26032bb3575578f5c337d",
+      "head": "feature/saas-console-stage-a",
+      "headSha": "ad019af0ffc2d794b2501a6768648cf95aa53ca2"
+    },
+    {
+      "number": 27,
+      "base": "feature/connection-db-latency",
+      "baseSha": "d80f4c6c1d2b25a7bf5ca91428bf5057c5f57938",
+      "head": "fix/mobile-direct-video",
+      "headSha": "9f1a82f59b44f7f83ad26032bb3575578f5c337d"
+    },
+    {
+      "number": 26,
+      "base": "feature/parallel-connect",
+      "baseSha": "8584c71a15e4632b17152bd17fc3fe71caa0b44e",
+      "head": "feature/connection-db-latency",
+      "headSha": "d80f4c6c1d2b25a7bf5ca91428bf5057c5f57938"
+    },
+    {
+      "number": 25,
+      "base": "feature/fast-connect",
+      "baseSha": "b591875de54084c9f5c3833762788d82d10a8635",
+      "head": "feature/parallel-connect",
+      "headSha": "8584c71a15e4632b17152bd17fc3fe71caa0b44e"
+    },
+    {
+      "number": 24,
+      "base": "feature/premium-dashboard",
+      "baseSha": "64ce08c66795b81ce58daa1f38a944ebad811c63",
+      "head": "feature/fast-connect",
+      "headSha": "b591875de54084c9f5c3833762788d82d10a8635"
+    },
+    {
+      "number": 23,
+      "base": "feature/stability-release",
+      "baseSha": "bb2d0ec4654ee5ed038bb939ae636169d3156516",
+      "head": "feature/premium-dashboard",
+      "headSha": "64ce08c66795b81ce58daa1f38a944ebad811c63"
+    },
+    {
+      "number": 22,
+      "base": "feature/dashboard-cleanup",
+      "baseSha": "de1d3e2ff591589278b281efaea3994e35096a31",
+      "head": "feature/stability-release",
+      "headSha": "bb2d0ec4654ee5ed038bb939ae636169d3156516"
+    },
+    {
+      "number": 21,
+      "base": "feature/mfa-account-security",
+      "baseSha": "358188025d0682b5652436d166fa31de48d38879",
+      "head": "feature/dashboard-cleanup",
+      "headSha": "de1d3e2ff591589278b281efaea3994e35096a31"
+    },
+    {
+      "number": 20,
+      "base": "fix/account-email-worker-runtime",
+      "baseSha": "0e81eec668952a2858f8bcb9fba2a9c7b318db6d",
+      "head": "feature/mfa-account-security",
+      "headSha": "358188025d0682b5652436d166fa31de48d38879"
+    },
+    {
+      "number": 19,
+      "base": "feature/saas-account-email",
+      "baseSha": "fd79a6a65aff29704aae5ab7f4d4eea9eaf25023",
+      "head": "fix/account-email-worker-runtime",
+      "headSha": "0e81eec668952a2858f8bcb9fba2a9c7b318db6d"
+    },
+    {
+      "number": 18,
+      "base": "feature/mobile-viewer-gestures",
+      "baseSha": "e4a136890336473ed094935c1fd1e6a91e7f19ac",
+      "head": "feature/saas-account-email",
+      "headSha": "fd79a6a65aff29704aae5ab7f4d4eea9eaf25023"
+    },
+    {
+      "number": 17,
+      "base": "feature/native-input-status",
+      "baseSha": "db1dd5c9d07b454e65d8b8a627a1d179599dfa3a",
+      "head": "feature/mobile-viewer-gestures",
+      "headSha": "e4a136890336473ed094935c1fd1e6a91e7f19ac"
+    },
+    {
+      "number": 16,
+      "base": "feature/live-input-recovery",
+      "baseSha": "cfd3f5481f4e394ff279b8cf386ad7342ac4f548",
+      "head": "feature/native-input-status",
+      "headSha": "db1dd5c9d07b454e65d8b8a627a1d179599dfa3a"
+    },
+    {
+      "number": 15,
+      "base": "feature/clipboard-input-stability",
+      "baseSha": "9c6dab30ab0e1bb4f1fa5173b7d09653a802c5da",
+      "head": "feature/live-input-recovery",
+      "headSha": "cfd3f5481f4e394ff279b8cf386ad7342ac4f548"
+    },
+    {
+      "number": 14,
+      "base": "feature/input-transfer-navigation",
+      "baseSha": "c2e9ef0ac1e7aee20ae68bf029f4fc1ab05f815a",
+      "head": "feature/clipboard-input-stability",
+      "headSha": "9c6dab30ab0e1bb4f1fa5173b7d09653a802c5da"
+    },
+    {
+      "number": 13,
+      "base": "feature/file-transfer-fix",
+      "baseSha": "257aaed24e1749523798e64bbe4ac31fc3029272",
+      "head": "feature/input-transfer-navigation",
+      "headSha": "c2e9ef0ac1e7aee20ae68bf029f4fc1ab05f815a"
+    },
+    {
+      "number": 12,
+      "base": "feature/compact-controls",
+      "baseSha": "771abf597768b71a245ada57ea85b5f1f35e8454",
+      "head": "feature/file-transfer-fix",
+      "headSha": "257aaed24e1749523798e64bbe4ac31fc3029272"
+    },
+    {
+      "number": 11,
+      "base": "feature/viewer-cleanup",
+      "baseSha": "ee020a8a7b67c3fe8f4d365c9f64cb4372bc5e03",
+      "head": "feature/compact-controls",
+      "headSha": "771abf597768b71a245ada57ea85b5f1f35e8454"
+    },
+    {
+      "number": 10,
+      "base": "feature/verified-repair",
+      "baseSha": "04813f9b637835c8c95aba81ae9a3548d8b081b2",
+      "head": "feature/viewer-cleanup",
+      "headSha": "ee020a8a7b67c3fe8f4d365c9f64cb4372bc5e03"
+    },
+    {
+      "number": 9,
+      "base": "feature/faster-startup",
+      "baseSha": "ff96c3a7c945880f03610019a9ea8d378ca0636d",
+      "head": "feature/verified-repair",
+      "headSha": "04813f9b637835c8c95aba81ae9a3548d8b081b2"
+    },
+    {
+      "number": 8,
+      "base": "feature/product-website",
+      "baseSha": "893f75e89025f35af6071860bb7d7e2c2a69bb21",
+      "head": "feature/faster-startup",
+      "headSha": "ff96c3a7c945880f03610019a9ea8d378ca0636d"
+    },
+    {
+      "number": 7,
+      "base": "feature/product-website",
+      "baseSha": "893f75e89025f35af6071860bb7d7e2c2a69bb21",
+      "head": "review/admin-feature-audit",
+      "headSha": "98963d57db8a92347e2c7b231ed72f8bdb98b314"
+    },
+    {
+      "number": 6,
+      "base": "feature/live-input",
+      "baseSha": "ace7e2b5c26f9d1ee8c56a62739a80672236b186",
+      "head": "feature/product-website",
+      "headSha": "893f75e89025f35af6071860bb7d7e2c2a69bb21"
+    },
+    {
+      "number": 5,
+      "base": "feature/ui-critical-fixes",
+      "baseSha": "ac7e861c327abc0267f47452b6ea6bfe2998e767",
+      "head": "feature/live-input",
+      "headSha": "ace7e2b5c26f9d1ee8c56a62739a80672236b186"
+    },
+    {
+      "number": 4,
+      "base": "feature/subscription-release",
+      "baseSha": "623847aff9501a4335c2fc40c291103695922abf",
+      "head": "feature/ui-critical-fixes",
+      "headSha": "ac7e861c327abc0267f47452b6ea6bfe2998e767"
+    },
+    {
+      "number": 3,
+      "base": "feature/saas-beta",
+      "baseSha": "4edb109d7835c2d6e5713d50d26af4bb429ccd5b",
+      "head": "feature/subscription-release",
+      "headSha": "623847aff9501a4335c2fc40c291103695922abf"
+    },
+    {
+      "number": 2,
+      "base": "feature/native-viewer",
+      "baseSha": "0afff41ea2a1dff1b3232c43ce5b011b7880de88",
+      "head": "feature/saas-beta",
+      "headSha": "4edb109d7835c2d6e5713d50d26af4bb429ccd5b"
+    },
+    {
+      "number": 1,
+      "base": "main",
+      "baseSha": "f4efd4ce986cf8ab8359292fb5c897bb387721d2",
+      "head": "feature/native-viewer",
+      "headSha": "0afff41ea2a1dff1b3232c43ce5b011b7880de88"
+    }
+  ]
+}
