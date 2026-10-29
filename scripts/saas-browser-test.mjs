@@ -1,3 +1,4 @@
+import {checkAdminFoundation} from './admin-foundation-browser-check.mjs';
 import {checkEnquiries} from './enquiries-browser-check.mjs';
 import {checkPlanEditorFocus,checkNavigationFocus} from './plan-focus-browser-check.mjs';
 import {checkSubscriptionManagement} from './subscription-management-browser-check.mjs';
@@ -218,7 +219,7 @@ await page.goto('http://127.0.0.1:4178/__test/login');
 await page.getByRole('heading',{name:'Company & subscription',exact:true}).waitFor();
 await page.waitForFunction(()=>window.__drawerSnapshot?.ready===true);
 await page.setViewportSize({width:1440,height:1000});
-for(const [view,title] of Object.entries({devices:'Devices',recordings:'Recordings',diagnostics:'Diagnostics',automation:'Automation',security:'Security',audit:'Audit history',billing:'Company & billing'})){
+for(const [view,title] of Object.entries({devices:'Devices',recordings:'Recordings',diagnostics:'Diagnostics',automation:'Automation',security:'Team & access',audit:'Audit history',billing:'Company & billing'})){
  await page.locator('.nav [data-view="'+view+'"]').click();
  await page.locator('#pageTitle').getByText(title,{exact:true}).waitFor();
  assert.ok(await page.locator('#'+view+'View').isVisible(),view+' did not open');
@@ -258,7 +259,7 @@ for(const width of [320,390,768,1440])for(const theme of ['light','dark']){
  assert.equal(await page.getByRole('button',{name:'Close navigation',exact:true}).isVisible(),false,'Closed/desktop navigation must not show a close button');
  if(width<851){
   await page.getByRole('button',{name:'Toggle navigation',exact:true}).click();
-  await page.getByRole('navigation',{name:'Primary'}).getByRole('button',{name:'Security',exact:true}).click();
+  await page.getByRole('navigation',{name:'Primary'}).getByRole('button',{name:'Team & access',exact:true}).click();
   await page.locator('#securityView').waitFor({state:'visible'});
   assert.equal(await page.getByRole('button',{name:'Toggle navigation',exact:true}).getAttribute('aria-expanded'),'false');
   await page.getByRole('button',{name:'Toggle navigation',exact:true}).click();
@@ -287,6 +288,7 @@ await checkAccountEmailPages(browser,browserName);
 await checkMfaPages(browser,browserName);
 assert.deepEqual(errors,[],`Browser page errors: ${errors.join('; ')}`);
 console.log('Browser checks passed: billing navigation, actual API company creation, setup link, activation, mobile dialog and no horizontal page overflow.');
+await checkAdminFoundation(browser,browserName);
 await checkOwnerConsole(browser,browserName);
 await checkTrialOnboarding(browser,browserName);
 await checkTeamInvitations(browser,browserName);
