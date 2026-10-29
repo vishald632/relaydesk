@@ -78,3 +78,7 @@ Self-service trial review: [2.5.34 setup and local testing](docs/self-service-tr
 ## Release consolidation review
 
 Before preparing a release, read [PR 0 integration and migration audit](docs/releases/consolidation-audit-2026-10-29.md). Run `npm run build` then `npm run audit:release -- --output test-results/release-source-audit.json` for local source/build evidence. This does not deploy, read live D1 or qualify the production Windows installer. The [staged backlog](docs/IMPLEMENTATION_BACKLOG.md) separates later work from PR 0.
+
+## Isolated Cloudflare previews
+
+Use [the preview setup guide](docs/isolated-previews.md) and `scripts/setup-preview.ps1` for a separate test Worker/D1/R2 environment. The guarded `npm run preview:deploy` command uses generated preview configuration and pinned Wrangler; it does not use the default production configuration or run a production deployment. Cloudflare authentication and preview-only build inputs are required.

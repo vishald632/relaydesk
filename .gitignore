@@ -33,3 +33,6 @@ test-results/
 # Generated staging config, resource identity and local bootstrap/security keys
 wrangler.staging.json
 .relaydesk-staging/
+
+# Preview resource identities and private setup keys/configurations
+.relaydesk-preview/
