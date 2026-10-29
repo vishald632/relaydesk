@@ -14,7 +14,10 @@ export async function checkAdminFoundation(browser,browserName){
   await page.getByText('Advanced: manual account access',{exact:true}).click();
   await page.locator('#technicianName').fill('Unsubmitted draft');
   await page.getByRole('navigation',{name:'Team and access sections'}).getByRole('button',{name:'Device groups',exact:true}).click();
-  assert.equal(await page.evaluate(()=>document.activeElement?.id),'team-groups');
+  await page.waitForFunction(()=>document.activeElement?.id==='team-groups');
+  assert.equal(await page.locator('#team-users').isVisible(),false);
+  await page.getByRole('navigation',{name:'Team and access sections'}).getByRole('button',{name:'Users',exact:true}).click();
+  await page.locator('#team-users').waitFor({state:'visible'});
   assert.equal(await page.locator('#technicianName').inputValue(),'Unsubmitted draft');
   for(const width of [320,390,768,1440])for(const theme of ['light','dark']){
    await page.setViewportSize({width,height:1000});
