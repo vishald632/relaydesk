@@ -1608,7 +1608,7 @@ async function saveDeviceGroup(request, env, user) {
   const existing=await dbFirst(env,"SELECT workspace_id FROM device_groups WHERE id=?",id);
   if(existing&&existing.workspace_id!==user.workspaceId)throw new HttpError(404,"Device group not found.");
   const ids=[...new Set(Array.isArray(body.deviceIds)?body.deviceIds:[])].slice(0,500).map(id=>cleanText(id,80));
-  for(const deviceId of ids)await ownedDevice(env,user,deviceId);
+  for(const deviceId of ids)await ownedDevice(env,user,deviceId,true);
   const db=database(env);
   await db.batch([
     db.prepare("INSERT INTO device_groups(id,name,created_by,created_at,workspace_id) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name WHERE workspace_id=excluded.workspace_id").bind(id,name,user.id,Date.now(),user.workspaceId),
@@ -1622,18 +1622,28 @@ async function savePermissions(request,env,user) {
   requireRole(requireReauth(user),["administrator"]);
   const body=await parseBody(request),technicianId=cleanText(body.technicianId,80);
   if(!await dbFirst(env,"SELECT id FROM technicians WHERE id=? AND workspace_id=?",technicianId,user.workspaceId))throw new HttpError(404,"Technician not found.");
-  const devices=[...new Set(Array.isArray(body.deviceIds)?body.deviceIds:[])].slice(0,500).map(id=>cleanText(id,80));
-  const groups=[...new Set(Array.isArray(body.groupIds)?body.groupIds:[])].slice(0,200).map(id=>cleanText(id,80));
-  for(const id of devices)await ownedDevice(env,user,id);
-  for(const id of groups)if(!await dbFirst(env,"SELECT id FROM device_groups WHERE id=? AND workspace_id=?",id,user.workspaceId))throw new HttpError(404,"Device group not found.");
-  const db=database(env),control=body.canControl?1:0;
+  // Granular clients preserve mixed permissions; older clients keep their bulk API.
+  const granular=body.deviceGrants!==undefined||body.groupGrants!==undefined;
+  function grants(value,limit){
+    if(!Array.isArray(value)||value.length>limit)throw new HttpError(400,"Invalid permission assignments.");
+    const ids=new Set();return value.map(row=>{
+      if(!row||typeof row.id!=="string"||!row.id||row.id.length>80||typeof row.canControl!=="boolean"||ids.has(row.id))throw new HttpError(400,"Invalid permission assignment.");
+      ids.add(row.id);return {id:row.id,canControl:row.canControl};
+    });
+  }
+  if(granular&&(body.deviceIds!==undefined||body.groupIds!==undefined||body.canControl!==undefined))throw new HttpError(400,"Use one permission format per request.");
+  const devices=granular?grants(body.deviceGrants,500):[...new Set(Array.isArray(body.deviceIds)?body.deviceIds:[])].slice(0,500).map(id=>({id:cleanText(id,80),canControl:Boolean(body.canControl)}));
+  const groups=granular?grants(body.groupGrants,200):[...new Set(Array.isArray(body.groupIds)?body.groupIds:[])].slice(0,200).map(id=>({id:cleanText(id,80),canControl:Boolean(body.canControl)}));
+  for(const {id} of devices)await ownedDevice(env,user,id,true);
+  for(const {id} of groups)if(!await dbFirst(env,"SELECT id FROM device_groups WHERE id=? AND workspace_id=?",id,user.workspaceId))throw new HttpError(404,"Device group not found.");
+  const db=database(env);
   await db.batch([
     db.prepare("DELETE FROM device_permissions WHERE technician_id=?").bind(technicianId),
     db.prepare("DELETE FROM group_permissions WHERE technician_id=?").bind(technicianId),
-    ...devices.map(id=>db.prepare("INSERT INTO device_permissions(technician_id,device_id,can_view,can_control) VALUES(?,?,1,?)").bind(technicianId,id,control)),
-    ...groups.map(id=>db.prepare("INSERT INTO group_permissions(technician_id,group_id,can_view,can_control) VALUES(?,?,1,?)").bind(technicianId,id,control)),
+    ...devices.map(row=>db.prepare("INSERT INTO device_permissions(technician_id,device_id,can_view,can_control) VALUES(?,?,1,?)").bind(technicianId,row.id,row.canControl?1:0)),
+    ...groups.map(row=>db.prepare("INSERT INTO group_permissions(technician_id,group_id,can_view,can_control) VALUES(?,?,1,?)").bind(technicianId,row.id,row.canControl?1:0)),
   ]);
-  await securityEvent(env,user,request,"permissions.updated",{technicianId,canControl:Boolean(control)});return json({ok:true});
+  await securityEvent(env,user,request,"permissions.updated",{technicianId,deviceAssignments:devices.length,groupAssignments:groups.length,canControl:devices.concat(groups).some(row=>row.canControl)});return json({ok:true});
 }
 
 async function ownedDevice(env, user, deviceId, includeRevoked = false, capability = "view") {
