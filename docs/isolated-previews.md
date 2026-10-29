@@ -4,7 +4,7 @@
 
 The supplied build `2dee2f4c-09ec-4157-a203-c295644fc5d4` successfully ran `npm run build`, then failed at `npx wrangler preview` because the default production config has no `previews` block. Compilation was successful; this was preview deployment configuration.
 
-This change adds a separate preview-host Worker, preview D1/R2 resources, a native Preview with its own Durable Object namespace, a guarded setup/deploy runner and an exact Wrangler 4.150.0 dependency. The original `wrangler.toml`, production routes, bindings, secrets, signup/MFA defaults, SQL migrations, app behavior and Agent 2.6.15 remain unchanged. Dashboard version remains 2.5.36. No migration number is added.
+This change adds a separate preview-host Worker, preview D1/R2 resources, a native Preview with its own Durable Object namespace, a guarded setup/deploy runner and an exact Wrangler 4.155.0 dependency. The original `wrangler.toml`, production routes, bindings, secrets, signup/MFA defaults, SQL migrations, app behavior and Agent 2.6.15 remain unchanged. Dashboard version remains 2.5.36. No migration number is added.
 
 A separate host is deliberate: the production Worker has `preview_urls=false`. Enabling preview URLs on that host could require a production settings/deployment change. This runner instead creates a randomly named `relaydesk-preview-xxxxxxxx` host with preview URLs enabled. Neither its host nor its database/bucket can use a production identity.
 
@@ -81,6 +81,8 @@ The isolation tests cover forbidden production Worker/DB/bucket/origin/account s
 
 The generated preview-host configuration was also bundled with the pinned CLI using `deploy --dry-run`. That validates compilation only; the deploy dry run does not activate Preview bindings or qualify remote behavior. The full application suite runs separately. Live creation/login/Durable Object/media tests remain unverified until authenticated setup is executed.
 
+The dependency audit after pinning Wrangler 4.155.0 reports one existing high-severity Vite 8.3.2 advisory (fix available in 8.3.5). That application build-tool update is separate from this preview-only change; do not expose a Vite development server publicly. The new Wrangler dependency chain has no remaining reported advisory.
+
 ## Rollback and troubleshooting
 
 This code change needs no production rollback: it changes no production binding or data. Revert these tooling/configuration files if needed. To pause automatic preview updates, disable only the preview branch build or restore the prior Preview command; leave the production Deploy command and runtime settings intact. Do not use `wrangler deploy` to try to fix a Preview failure.
@@ -99,4 +101,4 @@ Removing preview cloud resources is a separate deliberate cleanup action. This r
 - https://developers.cloudflare.com/workers/previews/configuration/
 - https://developers.cloudflare.com/workers/previews/resources/
 - https://developers.cloudflare.com/workers/ci-cd/builds/configuration/
-- Wrangler 4.150.0 `preview --help` and installed command implementation: `--worker-name`, `--name`, `--ignore-base-config`, `--secrets-file`, `--json`.
+- Wrangler 4.155.0 `preview --help` and installed command implementation: `--worker-name`, `--name`, `--ignore-base-config`, `--secrets-file`, `--json`.

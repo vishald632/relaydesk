@@ -26,6 +26,6 @@
     "@types/node": "26.6.4",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
-    "wrangler": "4.150.0"
+    "wrangler": "4.155.0"
   }
 }

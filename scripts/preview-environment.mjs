@@ -9,7 +9,7 @@ import {inspectRelease} from './release-audit.mjs';
 
 export const previewAccount='978d2a48cd9ed3c273dcec6ec04fc908';
 export const productionWorker='relaydesk-production';
-export const wranglerVersion='4.150.0';
+export const wranglerVersion='4.155.0';
 export const previewSourceBranch='release/isolated-previews';
 export function validatePreviewBuildBranch(env=process.env){
   if(env.WORKERS_CI)assert.equal(env.WORKERS_CI_BRANCH,previewSourceBranch,'This Cloudflare build branch is not approved for the preview resource pair');
