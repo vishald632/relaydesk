@@ -9,7 +9,7 @@ assert.match(await get('/app/devices','',401),/id="authForm"/);
 for(const path of ['/owner/settings','/owner/overview','/owner/customers','/owner/plans','/owner/subscriptions','/owner/email','/owner/operations','/owner/customers/'+a.workspaceId]){
  assert.match(await get(path),/console-assets/);await get(path,a.cookie,403);await get(path,'',401);
 }
-for(const path of ['/app/overview','/app/devices','/app/billing','/app/security','/app/activity'])assert.match(await get(path,b.cookie),/console-assets/);
+for(const path of ['/app/settings','/app/overview','/app/devices','/app/billing','/app/security','/app/activity'])assert.match(await get(path,b.cookie),/console-assets/);
 await get('/owner/not-a-page',owner,404);await get('/app/not-a-page',owner,404);
 for(const path of ['/api/owner/overview','/api/owner/companies','/api/owner/companies/'+b.workspaceId]){await get(path,a.cookie,403);await get(path,'',401);}
 const detail=await get('/api/owner/companies/'+a.workspaceId);assert.equal(detail.company.id,a.workspaceId);assert.equal(detail.remoteAccessGranted,false);

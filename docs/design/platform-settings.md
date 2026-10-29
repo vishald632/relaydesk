@@ -6,7 +6,7 @@ This stage follows administration foundation 2.5.37 and introduces `/owner/setti
 
 - `settings/PlatformSettingsWorkspace.tsx` owns overview and status-page composition. It requests email status and release readiness independently; a partial failure does not hide the other result.
 - `settings/api.ts` validates and projects response fields. It forwards AbortSignal, uses read-only endpoints, rejects malformed status flags/counts and omits unexpected credentials. It does not cache cross-account data.
-- `settings/usePlatformResource.ts` handles cancellation, loading, errors and retry. Retrying clears old data so stale healthy status is not presented after failure.
+- `workspace/useConsoleResource.ts` (shared with company/user modules since 2.5.39) handles cancellation, loading, errors and retry. Retrying clears old data so stale healthy status is not presented after failure.
 - `settings/StatusCards.tsx` owns email/signup and agent-qualification presentation; settings types no longer belong to billing.
 - `billing/PlanCatalog.tsx` owns plan presentation. Canonical email/release pages no longer mount BillingWorkspace or require a subscription summary before loading their own status. App-wide entitlement loading remains in the shell.
 - Legacy billing keeps its existing combined status cards for old bookmarks; company creation still reads email readiness to prevent queued setup invitations without a configured sender. Those are deliberate compatibility uses, not independent settings pages.

@@ -3,7 +3,7 @@ import {Button,Empty,Icon,Status} from '../ui';
 import {SectionHeading} from '../workspace/WorkspaceUI';
 import {EmailStatusCard,ReleaseReadinessCard} from './StatusCards';
 import {loadEmailStatus,loadReleaseReadiness} from './api';
-import {usePlatformResource} from './usePlatformResource';
+import {useConsoleResource} from '../workspace/useConsoleResource';
 type Mode='settings'|'email'|'operations';
 function ResourceState({loading,error,retry,label}:{loading:boolean;error:string;retry:()=>void;label:string}){
  if(error)return <div className="inline-error" role="alert"><span>{error}</span><Button onClick={retry}>Retry {label}</Button></div>;
@@ -11,8 +11,8 @@ function ResourceState({loading,error,retry,label}:{loading:boolean;error:string
 }
 export function PlatformSettingsWorkspace({controller,active,mode}:{controller:DashboardController|null;active:boolean;mode:Mode}){
  // Each page loads only its own status. Overview failures remain independent.
- const email=usePlatformResource(controller,active&&mode!=='operations',loadEmailStatus);
- const release=usePlatformResource(controller,active&&mode!=='email',loadReleaseReadiness);
+ const email=useConsoleResource(controller,active&&mode!=='operations',loadEmailStatus);
+ const release=useConsoleResource(controller,active&&mode!=='email',loadReleaseReadiness);
  function refresh(){if(mode!=='operations')email.refresh();if(mode!=='email')release.refresh()}
  return <div className="console-stack settings-workspace">
   <SectionHeading eyebrow="Platform administration" title={mode==='settings'?'Platform settings':mode==='email'?'Account email operations':'Platform operations'} description={mode==='settings'?'Review configuration and open the settings area you need.':mode==='email'?'Account notifications, delivery queues and trial signup readiness.':'Published agent packages, signing evidence and connection services.'} action={<Button onClick={refresh} disabled={(mode!=='operations'&&email.loading)||(mode!=='email'&&release.loading)}><Icon name="refresh"/>Refresh settings</Button>}/>

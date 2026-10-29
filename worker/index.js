@@ -1550,8 +1550,12 @@ async function saveTechnician(request, env, user) {
   const existing=await dbFirst(env,"SELECT * FROM technicians WHERE lower(email)=lower(?)",email);
   if(existing&&existing.workspace_id!==user.workspaceId)throw new HttpError(409,"This email is unavailable for this company.");
   if(existing?.platform_admin&&(!user.platformAdmin||existing.id===user.technicianId))throw new HttpError(409,"Platform administrator access cannot be changed here.");
+  if(existing?.id===user.technicianId&&existing.role!==role)throw new HttpError(409,"Use another administrator to change your own access.");
   const id=existing?.id||randomToken("tech",10),name=cleanText(body.name||email,100);
-  if(existing)await dbRun(env,"UPDATE technicians SET name=?,role=?,status='active' WHERE id=? AND workspace_id=?",name,role,id,user.workspaceId);
+  if(existing){
+    const changed=await dbRun(env,"UPDATE technicians SET name=?,role=?,status='active' WHERE id=? AND workspace_id=? AND (role!='administrator' OR status!='active' OR ?='administrator' OR (SELECT COUNT(*) FROM technicians WHERE workspace_id=? AND role='administrator' AND status='active')>1)",name,role,id,user.workspaceId,role,user.workspaceId);
+    if(!changed.meta?.changes)throw new HttpError(409,"Keep at least one active company administrator. Refresh account access before retrying.");
+  }
   else await dbRun(env,"INSERT INTO technicians(id,email,name,role,status,created_at,workspace_id) VALUES(?,?,?,?,'active',?,?)",id,email,name,role,Date.now(),user.workspaceId);
   await securityEvent(env,user,request,"technician.saved",{technicianId:id,email,role});
   return json({ok:true,technicianId:id});
@@ -1563,12 +1567,16 @@ async function updateTechnician(request, env, user, technicianId) {
   const target=await dbFirst(env,"SELECT * FROM technicians WHERE id=? AND workspace_id=?",technicianId,user.workspaceId);
   if(!target)throw new HttpError(404,"Technician not found.");
   if(target.platform_admin)throw new HttpError(409,"Platform administrator access cannot be changed here.");
-  const body=await parseBody(request),role=["administrator","technician","viewer"].includes(body.role)?body.role:"viewer",status=body.status==="disabled"?"disabled":"active";
+  const body=await parseBody(request),role=body.role===undefined?target.role:["administrator","technician","viewer"].includes(body.role)?body.role:"viewer",status=body.status===undefined?target.status:body.status==="disabled"?"disabled":"active";
+  const hasExpected=body.expectedRole!==undefined||body.expectedStatus!==undefined;
+  if(hasExpected&&(!["administrator","technician","viewer"].includes(body.expectedRole)||!["active","disabled"].includes(body.expectedStatus)))throw new HttpError(400,"Expected account role and status are required together.");
+  if(hasExpected&&(body.expectedRole!==target.role||body.expectedStatus!==target.status))throw new HttpError(409,"Account access changed. Refresh before retrying.");
   if(target.role==='administrator'&&(status==='disabled'||role!=='administrator')) {
     const admins=await dbFirst(env,"SELECT COUNT(*) AS n FROM technicians WHERE workspace_id=? AND role='administrator' AND status='active'",user.workspaceId);
     if(Number(admins.n)<=1)throw new HttpError(409,"Keep at least one active company administrator.");
   }
-  await dbRun(env,"UPDATE technicians SET role=?,status=? WHERE id=? AND workspace_id=?",role,status,technicianId,user.workspaceId);
+  const changed=await dbRun(env,"UPDATE technicians SET role=?,status=? WHERE id=? AND workspace_id=? AND role=? AND status=? AND (role!='administrator' OR status!='active' OR (?='administrator' AND ?='active') OR (SELECT COUNT(*) FROM technicians WHERE workspace_id=? AND role='administrator' AND status='active')>1)",role,status,technicianId,user.workspaceId,target.role,target.status,role,status,user.workspaceId);
+  if(!changed.meta?.changes)throw new HttpError(409,"Account access changed or the last administrator is protected. Refresh before retrying.");
   if(status==='disabled')await dbRun(env,"UPDATE security_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL",Date.now(),target.user_id||'');
   await securityEvent(env,user,request,"technician.updated",{technicianId,role,status});
   return json({ok:true});
@@ -3735,7 +3743,7 @@ async function router(request, env, ctx) {
     try{
       const user=await requireAdmin(request,env);if(user.nativeLaunchId)throw new HttpError(403,"Use browser sign-in.");
       if(pathname.startsWith("/owner/"))requirePlatform(user);
-      else if(['company-overview','security','billing','automation','audit'].includes(view))requireRole(user,['administrator']);
+      else if(['company-overview','company-settings','security','billing','automation','audit'].includes(view))requireRole(user,['administrator']);
       return adminUiAsset("/admin");
     }catch(error){
       if(error.status===401)return html(passwordPage("login",accountMail(env).options()),401);

@@ -38,3 +38,5 @@ wrangler.staging.json
 .relaydesk-preview/
 
 /dist/settings-tests/
+
+/dist/users-tests/

@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react';
 import type {DashboardController} from '../types';
-export function usePlatformResource<T>(controller:DashboardController|null,active:boolean,load:(controller:DashboardController,signal?:AbortSignal)=>Promise<T>){
+export function useConsoleResource<T>(controller:DashboardController|null,active:boolean,load:(controller:DashboardController,signal?:AbortSignal)=>Promise<T>){
  const [state,setState]=useState<{data:T|null;loading:boolean;error:string}>({data:null,loading:true,error:''});
  const [revision,setRevision]=useState(0);
  useEffect(()=>{
