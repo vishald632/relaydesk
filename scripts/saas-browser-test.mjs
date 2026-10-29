@@ -1,3 +1,4 @@
+import {checkDeviceAccess} from './device-access-browser-check.mjs';
 import {checkCompanyUsers} from './company-users-browser-check.mjs';
 import {checkPlatformSettings} from './platform-settings-browser-check.mjs';
 import {checkAdminFoundation} from './admin-foundation-browser-check.mjs';
@@ -291,6 +292,7 @@ await checkMfaPages(browser,browserName);
 assert.deepEqual(errors,[],`Browser page errors: ${errors.join('; ')}`);
 console.log('Browser checks passed: billing navigation, actual API company creation, setup link, activation, mobile dialog and no horizontal page overflow.');
 await checkCompanyUsers(browser,browserName);
+await checkDeviceAccess(browser,browserName);
 await checkPlatformSettings(browser,browserName);
 await checkAdminFoundation(browser,browserName);
 await checkOwnerConsole(browser,browserName);

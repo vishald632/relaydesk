@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import {build} from 'vite';
+import {sqlite,request,a,b} from './test-saas.mjs';
+await build({configFile:false,logLevel:'error',build:{ssr:'frontend/admin/src/team/device-access.ts',outDir:'dist/access-tests',emptyOutDir:true,rollupOptions:{output:{entryFileNames:'api.js'}}}});
+const {parseAccessDirectory,accessDraft,setGrant,effectiveAccess,saveAccess,saveGroup}=await import('../dist/access-tests/api.js');
+const raw=await (await request('/api/admin/security',{cookie:a.cookie})).json(),data=parseAccessDirectory(raw,a.workspaceId),employee=data.users.find(u=>u.email==='alpha-employee@example.test');
+assert.throws(()=>parseAccessDirectory(raw,b.workspaceId),/context changed/);
+assert.throws(()=>parseAccessDirectory({...raw,groups:[{id:'bad',name:'Bad',deviceIds:'oops'}]}),/membership/);
+const device=sqlite.prepare('SELECT id FROM devices WHERE workspace_id=? LIMIT 1').get(a.workspaceId),foreign=sqlite.prepare('SELECT id FROM devices WHERE workspace_id=? LIMIT 1').get(b.workspaceId);
+const created=await request('/api/admin/security/groups',{cookie:a.cookie,method:'POST',body:{name:'Mixed access group',deviceIds:[device.id]}});assert.equal(created.status,200);const groupId=(await created.json()).groupId;
+const payload={technicianId:employee.id,deviceGrants:[{id:device.id,canControl:false}],groupGrants:[{id:groupId,canControl:true}]};
+const save=body=>request('/api/admin/security/permissions',{cookie:a.cookie,method:'POST',body});
+assert.equal((await save(payload)).status,200);
+const latest=parseAccessDirectory(await (await request('/api/admin/security',{cookie:a.cookie})).json(),a.workspaceId),draft=accessDraft(latest,employee.id);
+assert.deepEqual(draft,payload);assert.equal(sqlite.prepare('SELECT can_control FROM device_permissions WHERE technician_id=? AND device_id=?').get(employee.id,device.id).can_control,0);
+let preview=effectiveAccess(draft,latest.groups,[{id:device.id,name:'PC',online:true}],'technician');assert.equal(preview[0].level,'control');assert.equal(preview[0].sources.length,2);
+assert.equal(effectiveAccess(draft,latest.groups,[{id:device.id,name:'PC'}],'viewer')[0].level,'view');
+assert.equal(effectiveAccess({...draft,groupGrants:[]},latest.groups,[{id:device.id,name:'PC'}],'technician')[0].level,'view');
+assert.deepEqual(setGrant(draft.deviceGrants,device.id,'none'),[]);assert.equal(setGrant(draft.deviceGrants,device.id,'control')[0].canControl,true);
+for(const body of [{...payload,deviceIds:[]},{...payload,deviceGrants:[{id:device.id,canControl:'true'}]},{...payload,deviceGrants:[...payload.deviceGrants,...payload.deviceGrants]},{...payload,groupGrants:null}])assert.equal((await save(body)).status,400);
+assert.equal((await save({...payload,deviceGrants:[{id:foreign.id,canControl:true}]})).status,404);
+assert.equal((await request('/api/admin/security/permissions',{cookie:b.cookie,method:'POST',body:payload})).status,404);
+assert.equal(sqlite.prepare('SELECT can_control FROM device_permissions WHERE technician_id=? AND device_id=?').get(employee.id,device.id).can_control,0,'Rejected requests changed existing grants');
+// A disabled device remains assignable without being restored, for later use.
+sqlite.prepare('UPDATE devices SET revoked_at=123 WHERE id=?').run(device.id);assert.equal((await save(payload)).status,200);
+assert.equal((await request('/api/admin/security/groups',{cookie:a.cookie,method:'POST',body:{id:groupId,name:'Renamed group',deviceIds:[device.id]}})).status,200);assert.equal(sqlite.prepare('SELECT revoked_at FROM devices WHERE id=?').get(device.id).revoked_at,123);
+// Existing integrations retain their bulk permission contract.
+assert.equal((await save({technicianId:employee.id,deviceIds:[device.id],groupIds:[],canControl:false})).status,200);
+const calls=[],writer={request:async(path,options)=>{calls.push({path,options});return {ok:true}}};await saveAccess(writer,payload);assert.deepEqual(JSON.parse(calls[0].options.body),payload);await saveGroup(writer,{id:groupId,name:' Trim ',deviceIds:[device.id,device.id]});assert.deepEqual(JSON.parse(calls[1].options.body),{id:groupId,name:'Trim',deviceIds:[device.id]});await assert.rejects(()=>saveAccess(writer,{...payload,deviceGrants:[{id:'x',canControl:'yes'}]}));
+console.log('Device access passed: mixed grants preserved, inheritance and role caps, scoped group edits, strict validation before transactional writes, disabled device preservation, legacy compatibility and typed payloads.');
