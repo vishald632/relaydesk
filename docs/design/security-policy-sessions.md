@@ -4,7 +4,7 @@ Two typed React workspaces replace the legacy policy/session form markup, DOM ha
 
 ## Policy
 
-The policy editor has review/confirm, draft preservation across tabs, explicit discard/reload, loading/error feedback and a link to personal MFA. Inactivity timeout is a whole number from 5 to 720 minutes. Activity renews session expiry; saving a shorter timeout does not immediately shorten all previously issued expiries. Active logins provides explicit revocation.
+The policy editor has review/confirm, draft preservation across tabs, explicit discard/reload, immediate removal of stale fields while reload is pending, loading/error feedback and a link to personal MFA. Inactivity timeout is a whole number from 5 to 720 minutes. Activity renews session expiry; saving a shorter timeout does not immediately shorten all previously issued expiries. Active logins provides explicit revocation.
 
 The server now rejects invalid timeouts instead of silently clamping them. It validates up to 50 exact IPv4/IPv6 addresses or IPv4 CIDRs, rejects invalid/unsupported ranges instead of truncating entries, normalizes separators/deduplicates, and keeps the current-IP self-lockout guard. IPv6 CIDRs remain unsupported. Exact IPv6 comparisons retain the existing matcher semantics; alternate textual spellings may fail the current-IP check rather than silently broadening access.
 

@@ -9,5 +9,5 @@ export function useConsoleResource<T>(controller:DashboardController|null,active
   void load(controller,abort.signal).then(data=>{if(!abort.signal.aborted)setState({data,loading:false,error:''})}).catch(error=>{if(!abort.signal.aborted)setState({data:null,loading:false,error:error instanceof Error?error.message:'Platform status is unavailable.'})});
   return()=>abort.abort();
  },[controller,active,load,revision]);
- return {...state,refresh:()=>setRevision(value=>value+1)};
+ return {...state,refresh:()=>{setState({data:null,loading:true,error:''});setRevision(value=>value+1)}};
 }
