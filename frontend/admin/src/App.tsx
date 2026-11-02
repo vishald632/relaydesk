@@ -1,3 +1,4 @@
+import {HistoryWorkspace} from './history/HistoryWorkspace';
 import {dashboardVersion} from "./generated/release-version";
 import { useModalFocus } from "./useModalFocus";
 import { permissionReason } from "./permissions";
@@ -82,6 +83,7 @@ export function App({ popup = false, initialSnapshot = initial }: { popup?: bool
         <div className="view">{snapshot.error && !popup && <div className="inline-error" role="alert"><span>{snapshot.error}</span><Button className="small" onClick={() => void controller?.refresh()}>Retry</Button></div>}
           <section id="devicesView" hidden={snapshot.currentView !== "devices"}>{!popup && <FleetWorkspace snapshot={snapshot} controller={controller} access={access}/>}<FeatureSurface node={featureTree.viewer}/></section>
           <TeamAccessWorkspace devices={[...snapshot.devices,...snapshot.disabledDevices]} controller={controller} active={snapshot.currentView==='security'&&snapshot.ready&&snapshot.role==='administrator'} workspaceId={snapshot.workspace?.id} node={featureTree.sections.find(node=>node.attrs.id==='securityView')!}/>
+          <section id="auditView" hidden={snapshot.currentView!=='audit'}>{snapshot.role==='administrator'&&<HistoryWorkspace controller={controller} active={snapshot.ready&&snapshot.currentView==='audit'} workspaceId={snapshot.workspace?.id} mode="audit"/>}</section>
           {featureTree.sections.filter(node=>node.attrs.id!=='securityView').map((node) => <FeatureSurface node={node} key={String(node.attrs.id)}/>)}
           <section id="billingView" hidden={snapshot.currentView!=="billing"}>{snapshot.currentView==="billing"&&<BillingWorkspace key={snapshot.consoleMode} mode={companyMode?"company":"legacy"} controller={controller} active={snapshot.ready}/>}</section>
           {isOwner&&<>

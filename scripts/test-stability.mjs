@@ -33,7 +33,7 @@ function parseCsvCell(value){assert.ok(value.startsWith('"')&&value.endsWith('"'
 for(const text of ['=1+1','+SUM(1,1)','-1+1','@SUM(1,1)','  =1+1','\t=1+1','\r=1+1','\n=1+1','\uFEFF=1+1','\u200B=1+1','＝1+1','＋1+1','－1+1','＠SUM(1,1)'])assert.equal(parseCsvCell(csvCell(text)),"'"+text);
 for(const text of ['normal','a,b','quoted "name"','line\nline','https://example.test','already-safe','=x,"y"'])assert.ok(csvCell(text).startsWith('"'));
 assert.equal(csvCell(null),'""');assert.equal(csvCell(123),'"123"');assert.equal(parseCsvCell(csvCell('a,"b"\nc')),'a,"b"\nc');
-const index=await readFile(new URL('../worker/index.js',import.meta.url),'utf8');assert.match(index,/const cell = csvCell/,'Audit API must use the shared safe formatter');
+const history=await readFile(new URL('../worker/event-history.js',import.meta.url),'utf8');assert.match(history,/row\.map\(csvCell\)/,'Audit CSV must apply the shared safe formatter to every field');
 const gates=Object.fromEntries(qualificationGateNames.map(k=>[k,true]));
 const signed={signingProfile:'user-supplied',signed:true,msi:{signed:true},publisherThumbprint:'a'.repeat(40),qualificationGates:gates,productionEligible:true};
 assert.equal(releaseQualification(signed).productionEligible,true);

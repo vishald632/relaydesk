@@ -20,7 +20,7 @@ export const consoleRoutingScript=String.raw`
     if(view==="customers"&&fromHistory&&/^\/owner\/customers\/[^/]+$/.test(location.pathname))url.pathname=location.pathname;
     if(!fromHistory||!valid){if(url.href!==location.href)history[valid?"pushState":"replaceState"]({view:view},"",url)}
     Object.keys(consolePaths).forEach(function(name){var element=$(name+"View");if(element)element.hidden=name!==view});
-    if(view==="security")loadSecurity();if(view==="audit")loadAudit();if(view==="automation")loadAutomations();publishDashboard();window.dispatchEvent(new CustomEvent("relaydesk:console-route"));return true;
+    if(view==="security")loadSecurity();if(view==="automation")loadAutomations();publishDashboard();window.dispatchEvent(new CustomEvent("relaydesk:console-route"));return true;
   }
   async function loadConsoleIdentity(){
     var initialized=!!state.consoleRoutingResolved;state.consolePrincipal=await api("/api/auth/me");state.consoleRoutingResolved=true;if(state.security&&state.security.current){state.security.current.role=state.consolePrincipal.role;state.security.current.platformAdmin=state.consolePrincipal.platformAdmin;}
