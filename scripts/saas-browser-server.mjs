@@ -13,6 +13,13 @@ globalThis.fetch=async(url,options)=>{
 };
 const server=createServer(async(req,res)=>{
  try{
+  // Synthetic display records live only in this in-memory test server.
+  if(req.url?.startsWith('/__test/history/start?')){
+   const marker=new URL(req.url,'http://fixture.test').searchParams.get('marker')||'preview';if(!/^[a-z0-9-]{1,30}$/.test(marker)){res.writeHead(400);res.end();return;}
+   const now=Date.now(),audit=sqlite.prepare('INSERT OR IGNORE INTO audit_events(id,actor_type,actor_id,action,target_type,target_id,detail_json,created_at,workspace_id) VALUES(?,?,?,?,?,?,?,?,?)'),security=sqlite.prepare('INSERT OR IGNORE INTO security_events(id,user_id,email,event_type,ip_hash,detail_json,created_at,workspace_id) VALUES(?,?,?,?,?,?,?,?)');
+   for(let n=0;n<55;n++){audit.run('browser-history-'+marker+'-'+n,'system',null,'review.'+marker,'workspace',marker,JSON.stringify({message:'=Review export '+marker}),now,'global');security.run('browser-security-'+marker+'-'+n,null,marker+'@example.test',n%2?'password.login_failed':'settings.updated','private-fixture-hash',JSON.stringify({reason:'Synthetic review record',password:'PRIVATE_HISTORY_MARKER'}),now,'global');}
+   res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({marker}));return;
+  }
   if(req.url==='/__test/enquiries/start'){Object.assign(env,{PUBLIC_APP_URL:'https://support.example.test',RESEND_WEBHOOK_SECRET:'whsec_'+fixtureWebhookKey.toString('base64'),RESEND_API_KEY:'re_local_onboarding_fixture',RESEND_FROM:'RelayDesk <accounts@printnexas.com>',ENQUIRY_NOTIFICATION_TO:'private-owner@gmail.com'});res.writeHead(302,{location:'/contact'});res.end();return;}
   if(req.url==='/__test/subscriptions/start'){
    Object.assign(env,{PUBLIC_APP_URL:'https://support.example.test',RESEND_WEBHOOK_SECRET:'whsec_'+fixtureWebhookKey.toString('base64'),RESEND_API_KEY:'re_local_onboarding_fixture',RESEND_FROM:'RelayDesk <accounts@example.test>'});

@@ -1,3 +1,4 @@
+import {checkEventHistory} from './event-history-browser-check.mjs';
 import {checkSecurityWorkspaces} from './security-workspaces-browser-check.mjs';
 import {checkDeviceAccess} from './device-access-browser-check.mjs';
 import {checkCompanyUsers} from './company-users-browser-check.mjs';
@@ -295,6 +296,7 @@ console.log('Browser checks passed: billing navigation, actual API company creat
 await checkCompanyUsers(browser,browserName);
 await checkDeviceAccess(browser,browserName);
 await checkSecurityWorkspaces(browser,browserName);
+await checkEventHistory(browser,browserName);
 await checkPlatformSettings(browser,browserName);
 await checkAdminFoundation(browser,browserName);
 await checkOwnerConsole(browser,browserName);

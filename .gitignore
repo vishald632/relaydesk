@@ -44,3 +44,5 @@ wrangler.staging.json
 /dist/access-tests/
 
 /dist/security-tests/
+
+/dist/history-tests/

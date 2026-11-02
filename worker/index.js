@@ -1,3 +1,4 @@
+import {eventHistory} from './event-history.js';
 import {validateSecurityPolicy} from './security-policy.js';
 import {productEnquiries,enquiryPublicAddress} from './product-enquiries.js';
 import {subscriptionReminders} from './subscription-reminders.js';
@@ -3503,44 +3504,9 @@ async function endCustomerSession(request, env) {
   return json({ ok: true });
 }
 
-function auditSummary(detail) {
-  const parsed = safeParse(detail, {});
-  if (parsed.message) return cleanText(parsed.message, 180);
-  if (parsed.deviceName) return cleanText(parsed.deviceName, 100);
-  if (parsed.name) return cleanText(parsed.name, 100);
-  if (parsed.action) return cleanText(parsed.action, 100);
-  if (parsed.localApprovalRequired) return "Local approval required";
-  return "";
-}
-
-async function auditLog(env, user, url) {
-  const limit = Math.round(clamp(url.searchParams.get("limit"), 1, 1000, 100));
-  const rows = user.role === "administrator"
-    ? await dbAll(env, "SELECT * FROM audit_events WHERE workspace_id = ? ORDER BY created_at DESC LIMIT ?", user.workspaceId, Math.min(2000, limit * 5))
-    : await dbAll(env, "SELECT * FROM audit_events WHERE workspace_id = ? AND ((actor_type = 'admin' AND actor_id = ?) OR target_id IN (SELECT device_id FROM device_permissions WHERE technician_id = ? AND can_view = 1) OR target_id IN (SELECT gm.device_id FROM device_group_members gm JOIN group_permissions gp ON gp.group_id = gm.group_id WHERE gp.technician_id = ? AND gp.can_view = 1) OR target_id IN (SELECT id FROM support_sessions WHERE admin_user_id = ?)) ORDER BY created_at DESC LIMIT ?", user.workspaceId, user.id, user.technicianId, user.technicianId, user.id, Math.min(2000, limit * 5));
-  const query = cleanText(url.searchParams.get("q"), 200).toLowerCase();
-  const events = rows.map((row) => ({
-    id: row.id,
-    actorType: row.actor_type,
-    actorLabel: row.actor_type === "admin" ? "Administrator" : row.actor_type === "agent" ? "Device agent" : "Customer",
-    action: row.action,
-    targetType: row.target_type,
-    targetId: row.target_id,
-    detailSummary: auditSummary(row.detail_json),
-    operationId: safeParse(row.detail_json, {})?.operationId || null,
-    createdAt: Number(row.created_at),
-  })).filter((event) => !query || [event.actorType, event.actorLabel, event.action, event.targetType, event.targetId, event.detailSummary].join(" ").toLowerCase().includes(query)).slice(0, limit);
-  return json({ events });
-}
-
-async function auditCsv(env, user, url) {
-  const source = new URL(url); source.searchParams.set("limit", "1000");
-  const response = await auditLog(env, user, source);
-  const { events } = await response.json();
-  const cell = csvCell;
-  const rows = [["Time", "Actor", "Action", "Target type", "Target ID", "Detail"], ...events.map((event) => [new Date(event.createdAt).toISOString(), event.actorLabel || event.actorType, event.action, event.targetType, event.targetId, event.detailSummary])];
-  return download(rows.map((row) => row.map(cell).join(",")).join("\r\n"), `RelayDesk-Audit-${new Date().toISOString().slice(0, 10)}.csv`, "text/csv; charset=utf-8");
-}
+function historyService(env){return eventHistory({all:(sql,...args)=>dbAll(env,sql,...args),json,download,fail:(status,message)=>new HttpError(status,message)})}
+async function auditLog(env,user,url){return historyService(env).audit(user,url)}
+async function auditCsv(env,user,url){return historyService(env).csv(user,url)}
 
 function routeDevice(pathname) {
   const match = pathname.match(/^\/api\/admin\/devices\/([^/]+)(?:\/(commands|frame|revoke|restore|uninstall|update-ring|diagnostics|repair|rotate-secret|native-launch|operations|wake-settings|wake|preview|viewer-bootstrap|access-policy))?$/);
@@ -3887,6 +3853,7 @@ async function router(request, env, ctx) {
   }
   if (pathname === "/api/admin/install-invites" && request.method === "POST") { const user = await requireAdmin(request, env); requireRole(user, ["administrator"]);requireReauth(user); return createInstallInvite(request, env, user); }
   if (pathname === "/api/admin/sessions" && request.method === "POST") { const user = await requireAdmin(request, env); requireRole(user, ["administrator", "technician"]); return createSupportSession(request, env, user); }
+  if (pathname === "/api/admin/security/events" && request.method === "GET") return historyService(env).security(await requireAdmin(request,env),url);
   if (pathname === "/api/admin/audit" && request.method === "GET") return auditLog(env, await requireAdmin(request, env), url);
   if (pathname === "/api/admin/audit.csv" && request.method === "GET") return auditCsv(env, await requireAdmin(request, env), url);
   if (pathname === "/api/admin/realtime/ice" && request.method === "GET") return adminIceConfiguration(env, await requireAdmin(request, env));
