@@ -54,7 +54,7 @@ export type DashboardSnapshot = {
 };
 export type DashboardController = {
   request: (url: string, options?: RequestInit) => Promise<unknown>;
-  refresh: () => Promise<void>; refreshSecurity?: () => Promise<void>; select: (id: string) => void; navigate: (view: View) => void;
+  refresh: () => Promise<void>; refreshSecurity?: () => Promise<void>; endOwnSession?: () => void; select: (id: string) => void; navigate: (view: View) => void;
   openViewer: (id: string, viewOnly?: boolean) => void; notify: (message: string, error?: boolean) => void;
   repair: () => Promise<void>; resetVideo?: () => Promise<void>; restore: (id: string) => Promise<void>; disable: () => Promise<void>;
   wake: () => Promise<void>; enroll: () => void;

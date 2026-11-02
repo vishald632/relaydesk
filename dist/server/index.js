@@ -1,3 +1,4 @@
+import {validateSecurityPolicy} from './security-policy.js';
 import {productEnquiries,enquiryPublicAddress} from './product-enquiries.js';
 import {subscriptionReminders} from './subscription-reminders.js';
 import {companySetup} from './company-setup.js';
@@ -1583,11 +1584,15 @@ async function updateTechnician(request, env, user, technicianId) {
 }
 
 async function revokeSecuritySession(request, env, user, sessionId, ctx) {
-  requireRole(user, ["administrator"]);
+  requireRole(requireReauth(user), ["administrator"]);
   const target=await dbFirst(env,"SELECT s.id FROM security_sessions s JOIN technicians t ON t.user_id=s.user_id WHERE s.id=? AND t.workspace_id=?",sessionId,user.workspaceId);
   if(!target)throw new HttpError(404,"Login session not found.");
-  await dbRun(env, "UPDATE security_sessions SET revoked_at = ? WHERE id = ?", Date.now(), sessionId);
-  const devices = await dbAll(env, "SELECT DISTINCT device_id FROM realtime_viewer_leases WHERE security_session_id = ?", sessionId);
+  const now=Date.now(),db=database(env);
+  await db.batch([
+    db.prepare("UPDATE security_sessions SET revoked_at = COALESCE(revoked_at,?) WHERE id = ?").bind(now,sessionId),
+    db.prepare("UPDATE native_launch_sessions SET revoked_at = COALESCE(revoked_at,?) WHERE parent_session_id = ?").bind(now,sessionId),
+  ]);
+  const devices = await dbAll(env, "SELECT DISTINCT device_id FROM realtime_viewer_leases WHERE security_session_id = ? OR security_session_id IN (SELECT 'native:' || id FROM native_launch_sessions WHERE parent_session_id = ?)", sessionId, sessionId);
   for (const device of devices) {
     await pruneRealtimeViewers(env, device.device_id);
     const stream = await ensureRealtimeRow(env, device.device_id);
@@ -1595,11 +1600,24 @@ async function revokeSecuritySession(request, env, user, sessionId, ctx) {
     else await scheduleRealtimeCleanup(env, device.device_id, ctx);
   }
   await securityEvent(env, user, request, "session.revoked", { sessionId });
-  return json({ ok: true });
+  return json({ ok: true, current: sessionId === user.securitySessionId });
 }
 
-async function saveSecuritySettings(request, env, user) { requireRole(requireReauth(user), ["administrator"]); const body = await parseBody(request); const timeout = Math.round(clamp(body.sessionTimeoutMinutes, 5, 720, 30)); const reauth = 5; // Sensitive actions require a recent password/MFA confirmation.
- const allowlist = String(body.ipAllowlist || "").split(/[\s,]+/).filter(Boolean).slice(0, 50).join(","); if (allowlist && !ipAllowed(requestIp(request), allowlist)) throw new HttpError(400, "The new IP allowlist must include your current address before it can be saved."); await dbRun(env, "UPDATE security_settings SET session_timeout_minutes = ?, sensitive_reauth_minutes = ?, ip_allowlist = ?, updated_at = ? WHERE id = ?", timeout, reauth, allowlist, Date.now(), user.workspaceId); await securityEvent(env, user, request, "settings.updated", { timeout, reauth, ipAllowlistEnabled: Boolean(allowlist) }); return json({ ok: true }); }
+async function saveSecuritySettings(request, env, user) {
+  requireRole(requireReauth(user), ["administrator"]);
+  const body=await parseBody(request);let policy;
+  try{policy=validateSecurityPolicy(body)}catch(error){throw new HttpError(400,error.message)}
+  if(policy.ipAllowlist&&!ipAllowed(requestIp(request),policy.ipAllowlist))throw new HttpError(400,"The new IP allowlist must include your current address before it can be saved.");
+  const expected=body.expectedPolicy;
+  if(expected!==undefined&&(!expected||!Number.isInteger(expected.sessionTimeoutMinutes)||typeof expected.ipAllowlist!=="string"||expected.ipAllowlist.length>4096))throw new HttpError(400,"Invalid policy revision. Reload the policy before saving.");
+  const sql="UPDATE security_settings SET session_timeout_minutes=?,sensitive_reauth_minutes=5,ip_allowlist=?,updated_at=? WHERE id=?";
+  const args=[policy.sessionTimeoutMinutes,policy.ipAllowlist,Date.now(),user.workspaceId];
+  if(expected)args.push(expected.sessionTimeoutMinutes,expected.ipAllowlist);
+  const result=await dbRun(env,sql+(expected?" AND session_timeout_minutes=? AND ip_allowlist=?":""),...args);
+  if(!result.meta?.changes)throw new HttpError(409,"This policy changed or is unavailable. Reload it and review your changes again.");
+  await securityEvent(env,user,request,"settings.updated",{timeout:policy.sessionTimeoutMinutes,reauth:5,ipAllowlistEnabled:Boolean(policy.ipAllowlist)});
+  return json({ok:true});
+}
 
 async function saveDeviceGroup(request, env, user) {
   requireRole(requireReauth(user),["administrator"]);
