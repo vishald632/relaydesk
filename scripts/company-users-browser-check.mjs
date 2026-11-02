@@ -29,14 +29,19 @@ export async function checkCompanyUsers(browser,browserName){
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),`${browserName} users overflow ${width} ${theme}`);
    if(width===390||width===1440)await page.screenshot({path:`test-results/users-${browserName}-${theme}-${width}.png`,fullPage:true});
   }
+  await page.waitForLoadState('networkidle');
   await page.goto('http://127.0.0.1:4178/__test/login?workspace=bravo');
   await page.getByRole('heading',{name:'Company & subscription',exact:true}).waitFor();
+  await page.waitForLoadState('networkidle');
   // Legacy billing navigation must enter the canonical company settings route.
   await page.locator('[data-view="company-settings"]').click();await page.waitForURL('**/app/settings');
   await page.getByRole('heading',{name:'Workspace settings',exact:true}).waitFor();
   await page.getByRole('heading',{name:'Company Bravo',exact:true}).waitFor();assert.equal(await page.locator('[data-view="settings"]').count(),0);
   assert.equal((await context.request.get('http://127.0.0.1:4178/api/admin/saas/email-status')).status(),403);
+  await page.waitForLoadState('networkidle');
   await page.getByRole('link',{name:'Manage company security policy',exact:true}).click();await page.waitForURL('**/app/security?section=team-policy');await page.locator('#team-policy').waitFor({state:'visible'});assert.equal(await page.locator('#team-users').isVisible(),false);
+  await page.getByLabel('Session inactivity timeout (minutes)',{exact:true}).waitFor();
+  await page.waitForLoadState('networkidle');
   await page.goto('http://127.0.0.1:4178/app/settings');await page.getByRole('heading',{name:'Company Bravo',exact:true}).waitFor();
   for(const width of [320,390,768,1440])for(const theme of ['light','dark']){
    await page.setViewportSize({width,height:1000});await page.getByLabel('Theme',{exact:true}).selectOption(theme);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),`${browserName} company settings overflow ${width} ${theme}`);
