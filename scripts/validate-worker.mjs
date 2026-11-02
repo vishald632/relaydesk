@@ -149,8 +149,6 @@ if (
   !adminHtml.includes('headers["if-none-match"]') ||
   !adminHtml.includes("requestFullscreen") ||
   !adminHtml.includes('id="securityView"') ||
-  !adminHtml.includes('id="securitySessionRows"') ||
-  !adminHtml.includes('id="ipAllowlist"') ||
   !adminHtml.includes('id="exportAudit"') ||
   !adminHtml.includes('id="rotateSecret"') ||
   !adminHtml.includes('id="inventoryOs"') ||

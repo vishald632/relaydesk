@@ -1,3 +1,5 @@
+import {SecurityPolicyWorkspace} from './SecurityPolicyWorkspace';
+import {ActiveLoginsWorkspace} from './ActiveLoginsWorkspace';
 import {lazy,Suspense,useState} from 'react';
 import type {DashboardController,FeatureNode,Device} from '../types';
 import {ConsoleBoundary,FeatureSurface} from '../ui';
@@ -14,6 +16,8 @@ export function TeamAccessWorkspace({controller,active,node,workspaceId,devices}
   <WorkspaceTabs label="Team and access sections" items={sections} current={section} onSelect={select}/>
   <div id="team-invitations" tabIndex={-1} hidden={section!=='team-invitations'}>{active&&<ConsoleBoundary><Suspense fallback={<p role="status">Loading team invitations…</p>}><TeamInvitations controller={controller} active={active&&section==='team-invitations'}/></Suspense></ConsoleBoundary>}</div>
   <FeatureSurface node={node}/>
+  <div hidden={section!=='team-policy'}><SecurityPolicyWorkspace controller={controller} active={active&&section==='team-policy'} workspaceId={workspaceId}/></div>
+  <div hidden={section!=='team-sessions'}><ActiveLoginsWorkspace controller={controller} active={active&&section==='team-sessions'} workspaceId={workspaceId}/></div>
   <div hidden={section!=='team-groups'&&section!=='team-access'}><DeviceAccessWorkspace controller={controller} active={active&&(section==='team-groups'||section==='team-access')} section={section} workspaceId={workspaceId} devices={devices}/></div>
   <div hidden={section!=='team-users'}><UsersWorkspace controller={controller} active={active&&section==='team-users'} workspaceId={workspaceId}/></div>
  </div>;
