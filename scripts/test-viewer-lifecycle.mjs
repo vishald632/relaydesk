@@ -21,7 +21,7 @@ function harness() {
     get timerCount() { return timers.size; },
   };
   class FakePeer {
-    constructor() { this.connectionState = "connected"; this.iceGatheringState = h.peerIceState || "complete"; this.closed = 0; this.listeners=new Map(); peers.push(this); }
+    constructor(config) { this.config=config; this.connectionState = "connected"; this.iceGatheringState = h.peerIceState || "complete"; this.closed = 0; this.listeners=new Map(); peers.push(this); }
     getStats() { return Promise.resolve(h.samples); }
     async setRemoteDescription(value) { this.remoteDescription=value; }
     createDataChannel(label,options) { this.channel={label,...options};return this.channel; }
@@ -392,6 +392,35 @@ for(const status of [502,403]){
   const bounded=h.context.finishTransportPreparation(h.ctx,pending);h.advance(750);await bounded;
   const current=h.context.createRealtimePeer(h.ctx);reply({preparedSessionId:'late-session',dataChannelId:7,sessionDescription:{type:'offer',sdp:'late'}});await pending;
   check(old.closed===1&&h.ctx.pc===current&&!current.closed,'Late preparation cannot close or replace the media fallback peer');
+}
+
+{
+  const h=harness();h.context.rtcConfig={iceServers:[{urls:['stun:stun.example.test','turns:turn.example.test:443?transport=tcp'],username:'temporary',credential:'temporary'}],bundlePolicy:'max-bundle'};
+  const original=h.context.rtcConfig;const pc=h.context.createRealtimePeer(h.ctx);pc.connectionState='failed';
+  h.context.realtimeFailure(h.ctx,new Error('Video connection interrupted.'));
+  check(h.ctx.relayOnly===true&&h.ctx.transportDisabled===true,'A confirmed failed peer selects relay-only recovery');
+  const recovered=h.context.createRealtimePeer(h.ctx);
+  check(recovered.config.iceTransportPolicy==='relay'&&recovered.config.iceServers===original.iceServers,'Recovery retains authorized short-lived TURN credentials');
+  check(original.iceTransportPolicy===undefined,'A failed viewer does not change the shared ICE configuration for other viewers');
+}
+{
+  const h=harness();h.context.rtcConfig={iceServers:[{urls:'stun:stun.example.test'}]};const pc=h.context.createRealtimePeer(h.ctx);pc.connectionState='failed';
+  h.context.realtimeFailure(h.ctx,new Error('Video connection interrupted.'));
+  check(!h.ctx.relayOnly,'STUN-only deployments do not select an unusable relay-only policy');
+}
+{
+  const h=harness();h.context.rtcConfig={iceServers:[{urls:'turn:turn.example.test'}]};const pc=h.context.createRealtimePeer(h.ctx);
+  h.context.realtimeFailure(h.ctx,problem(403,'Permission denied'));
+  check(h.ended===1&&!h.ctx.relayOnly,'Authorization denial terminates instead of trying another transport');
+}
+
+{
+  const h=harness();h.peerIceState='gathering';h.context.rtcConfig={iceServers:[{urls:'turns:turn.example.test:443?transport=tcp'}]};h.ctx.relayOnly=true;
+  const pc=h.context.createRealtimePeer(h.ctx);let finished=false;const pending=h.context.waitForIce(pc,5000).then(()=>{finished=true});
+  pc.emit('icecandidate',{candidate:{type:'relay'}});h.advance(200);await flush();
+  check(!finished,'Relay recovery keeps gathering so slower TCP/TLS candidates are not cut off after 150 ms');
+  pc.iceGatheringState='complete';pc.emit('icegatheringstatechange');await pending;
+  check(finished,'Relay recovery continues immediately when candidate gathering completes');
 }
 
 console.log("Viewer/dashboard lifecycle: " + assertions + " behavioral regression assertions passed");
