@@ -1,0 +1,89 @@
+{
+  "checkedAt": "2026-12-10T08:21:30.168Z",
+  "dashboard": "2.5.42",
+  "agent": "2.6.15",
+  "sourceCommit": "db645c1712c41a63210fdc9e3017af9d6301cc80",
+  "productionVersionPrefix": "c75b7113",
+  "previousVersion": "c1685b8c-b765-4612-9b8b-f8cc92999386",
+  "databaseBookmark": "00001ee3-00001c3a-0000513d-aae26349cb59abf48dd9c0143bee012d",
+  "before": {
+    "users": 6,
+    "devices": 14,
+    "workspaces": 5,
+    "migrations": 28
+  },
+  "checks": [
+    {
+      "path": "/console-assets/assets/CompanyOverview-vlw5xB1E.js",
+      "status": 200,
+      "exactMatch": true
+    },
+    {
+      "path": "/console-assets/assets/CompanySettingsWorkspace-C14xplBA.js",
+      "status": 200,
+      "exactMatch": true
+    },
+    {
+      "path": "/console-assets/assets/CustomersWorkspace-DdwtK1Ym.js",
+      "status": 200,
+      "exactMatch": true
+    },
+    {
+      "path": "/console-assets/assets/EnquiriesWorkspace-B6RLfBSS.js",
+      "status": 200,
+      "exactMatch": true
+    },
+    {
+      "path": "/console-assets/assets/OnboardingProgress-CYMJs1kN.js",
+      "status": 200,
+      "exactMatch": true
+    },
+    {
+      "path": "/console-assets/assets/OwnerOverview-CS2i3W8D.js",
+      "status": 200,
+      "exactMatch": true
+    },
+    {
+      "path": "/console-assets/assets/PlatformSettingsWorkspace-BEUHze4f.js",
+      "status": 200,
+      "exactMatch": true
+    },
+    {
+      "path": "/console-assets/assets/TeamInvitations-uJ64kakw.js",
+      "status": 200,
+      "exactMatch": true
+    },
+    {
+      "path": "/console-assets/assets/index-DXlhjbaZ.js",
+      "status": 200,
+      "exactMatch": true
+    },
+    {
+      "path": "/console-assets/assets/index-DrRUtojw.css",
+      "status": 200,
+      "exactMatch": true
+    }
+  ],
+  "homepage": 200,
+  "login": 401,
+  "signup": 200,
+  "releaseCheckExitCode": 0,
+  "databaseMigrationsApplied": false,
+  "installerPublished": false,
+  "authenticatedDashboardVerified": false,
+  "productionVersion": "c75b7113-743f-45cd-96ae-937e39dd65f7",
+  "after": {
+    "users": 6,
+    "devices": 14,
+    "workspaces": 5
+  },
+  "bindingsVerified": [
+    "DB:218502ec-d2cd-4fc5-90f0-1de61e8397bd",
+    "BUCKET:relaydesk-production",
+    "SIGNAL_HUB:DeviceSignalHub"
+  ],
+  "deployedBundleSha256": "c59a7829c20e69b64277efe9d73142e6c3356ae87b4a7a414242281fbbd34a2a",
+  "previousBundleSha256": "a19166a5cb3ed58687362e695f1a8a4fe0faf2bc82105ef7b7c0d93dd88e1367",
+  "deploymentMethod": "Cloudflare existing Worker editor; exact clipboard round-trip verified before deploy; existing bindings and runtime settings retained",
+  "remaining": "Production account credentials were rejected. Authenticated UI and physical remote session checks remain pending user login."
+}
