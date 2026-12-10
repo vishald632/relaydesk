@@ -11,7 +11,7 @@ export const previewAccount='978d2a48cd9ed3c273dcec6ec04fc908';
 export const productionWorker='relaydesk-production';
 export const wranglerVersion='4.155.0';
 export const previewSourceBranch='release/dashboard-review';
-export const previewSourceBranches=Object.freeze([previewSourceBranch,'release/isolated-previews']);
+export const previewSourceBranches=Object.freeze([previewSourceBranch,'release/isolated-previews','release/startup-relay-recovery']);
 export function validatePreviewBuildBranch(env=process.env){
   if(env.WORKERS_CI)assert.ok(previewSourceBranches.includes(env.WORKERS_CI_BRANCH),'This Cloudflare build branch is not approved for the preview resource pair');
 }
