@@ -93,5 +93,54 @@
       "error": "The request was canceled due to the configured HttpClient.Timeout of 20 seconds elapsing."
     },
     "nextStep": "Restart the existing RelayDeskAgent Windows service locally, then retest. No service restart, Windows reboot, reinstall or reenrollment performed."
+  },
+  "inputInvestigation": {
+    "date": "2026-12-10",
+    "status": "Unresolved; agent input socket unavailable during reproduced browser connection.",
+    "temporaryProductionInvocationLogging": {
+      "explicitlyApproved": true,
+      "enabledForCapture": true,
+      "disabledAfterCapture": true,
+      "settingsVerifiedDisabled": true
+    },
+    "evidence": [
+      {
+        "request": "POST /api/agent/service/status",
+        "status": 200,
+        "workerWallTimeMs": 423
+      },
+      {
+        "request": "GET /api/agent/commands",
+        "status": 200,
+        "workerWallTimeMs": 1440
+      },
+      {
+        "request": "GET /api/agent/input",
+        "outcome": "responseStreamDisconnected",
+        "workerWallTimeMs": 392
+      },
+      {
+        "request": "GET /api/admin/devices/:id/input-socket",
+        "status": 409,
+        "workerWallTimeMs": 651,
+        "interpretation": "Hub returned unavailable because no input-agent socket existed; current authority checks passed."
+      },
+      {
+        "operation": "tracks/close",
+        "status": 425,
+        "code": "session_error",
+        "interpretation": "Observed cleanup failures; not proof that active media publication credentials are invalid."
+      }
+    ],
+    "pendingCleanupTracks": 41,
+    "oldestCleanupUpdateUtc": "2026-10-22T14:01:31Z",
+    "agentLog": "Repeated Live input reconnect TaskCanceledException/WebSocketException and 20-second HTTP request timeouts. Process PID remained the same as earlier diagnostics.",
+    "localChecks": {
+      "liveInput": "passed",
+      "boundedInputRecovery": "passed",
+      "clipboardTransport": "passed"
+    },
+    "changes": "No application code, installer, credentials, user/device enrollment, control authority or database records changed during this diagnostic capture.",
+    "nextStep": "Restart existing RelayDeskAgent Windows service locally and verify fresh video plus stable input. Native client has a three-second receive deadline; tolerance improvements require a separately built/tested native agent, while preserving one-second input delivery deadlines."
   }
 }
