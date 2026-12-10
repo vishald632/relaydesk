@@ -1,0 +1,81 @@
+{
+  "dashboard": "2.5.43",
+  "agent": "2.6.15",
+  "sourceCommit": "aa27b426b1d50f8fc29df6cc0f61e33d4e23bf6a",
+  "applicationCommit": "0a6d3a0ff18d2b9c1aa23cdf63bb21d6888e095a",
+  "productionVersion": "c0e5ac2d-9a4c-45b2-9685-eb427ddf37f4",
+  "previousProductionVersion": "c75b7113-743f-45cd-96ae-937e39dd65f7",
+  "deployedAt": "2026-12-10T13:41:36Z",
+  "databaseRestoreBookmark": "00001eec-00000b81-0000513d-0c0e56d7b0a9fd15c2dc00a0f14acbcb",
+  "bundleSha256": "83fffe85a4f6c71d6daa308f85e2f928ca7c2e020151a8bb65450d6b0c848336",
+  "releaseCheckExitCode": 0,
+  "viewerLifecycleAssertions": 116,
+  "servedAssets": [
+    {
+      "path": "/console-assets/assets/CompanyOverview-mhYB_nFk.js",
+      "status": 200,
+      "elapsedMs": 8758,
+      "exactMatch": true
+    },
+    {
+      "path": "/console-assets/assets/CompanySettingsWorkspace-GM-GYuHq.js",
+      "status": 200,
+      "elapsedMs": 8751,
+      "exactMatch": true
+    },
+    {
+      "path": "/console-assets/assets/CustomersWorkspace-Dy6hYt8F.js",
+      "status": 200,
+      "elapsedMs": 8749,
+      "exactMatch": true
+    },
+    {
+      "path": "/console-assets/assets/EnquiriesWorkspace-BN5GyNA9.js",
+      "status": 200,
+      "elapsedMs": 8749,
+      "exactMatch": true
+    },
+    {
+      "path": "/console-assets/assets/OnboardingProgress-BbOxz6fI.js",
+      "status": 200,
+      "elapsedMs": 8747,
+      "exactMatch": true
+    },
+    {
+      "path": "/console-assets/assets/OwnerOverview-BU8ynuVb.js",
+      "status": 200,
+      "elapsedMs": 8747,
+      "exactMatch": true
+    },
+    {
+      "path": "/console-assets/assets/PlatformSettingsWorkspace-Bn_nY_--.js",
+      "status": 200,
+      "elapsedMs": 8748,
+      "exactMatch": true
+    },
+    {
+      "path": "/console-assets/assets/TeamInvitations-CXdw2qze.js",
+      "status": 200,
+      "elapsedMs": 8747,
+      "exactMatch": true
+    },
+    {
+      "path": "/console-assets/assets/index-DrRUtojw.css",
+      "status": 200,
+      "elapsedMs": 8782,
+      "exactMatch": true
+    },
+    {
+      "path": "/console-assets/assets/index-_lZvn7v8.js",
+      "status": 200,
+      "elapsedMs": 8844,
+      "exactMatch": true
+    }
+  ],
+  "databaseMigrationsApplied": false,
+  "installerPublished": false,
+  "runtimeBindingsPreserved": true,
+  "physicalScreenConnectionConfirmed": false,
+  "remaining": "Live authenticated browser/Windows confirmation is pending. Do not claim that the production connection failure or page-load latency has been measured as resolved. Asset timings include this execution environment and proxy; not end-user measurements.",
+  "githubActions": "New branch Actions run reported startup_failure; full npm run check passed locally."
+}
