@@ -76,6 +76,22 @@
   "installerPublished": false,
   "runtimeBindingsPreserved": true,
   "physicalScreenConnectionConfirmed": false,
-  "remaining": "Live authenticated browser/Windows confirmation is pending. Do not claim that the production connection failure or page-load latency has been measured as resolved. Asset timings include this execution environment and proxy; not end-user measurements.",
-  "githubActions": "New branch Actions run reported startup_failure; full npm run check passed locally."
+  "remaining": "Screen connection remains unverified and failing; local Windows service recovery and a fresh video/input test are pending. Dashboard startup latency has not been measured as resolved.",
+  "githubActions": "New branch Actions run reported startup_failure; full npm run check passed locally.",
+  "authenticatedDashboardVerified": true,
+  "liveRetest": {
+    "dashboard": "2.5.43",
+    "device": "Test11500",
+    "agentVersion": "2.6.15",
+    "controllerOnline": true,
+    "mediaAgentOnline": false,
+    "videoReceived": false,
+    "agentDiagnostics": "Controller/service and desktop worker report running. Auto HD has no recent media heartbeat; repeated HttpClient.Timeout of 20 seconds appears in the Windows agent diagnostics.",
+    "remoteReset": {
+      "delivered": true,
+      "result": "failed",
+      "error": "The request was canceled due to the configured HttpClient.Timeout of 20 seconds elapsing."
+    },
+    "nextStep": "Restart the existing RelayDeskAgent Windows service locally, then retest. No service restart, Windows reboot, reinstall or reenrollment performed."
+  }
 }
