@@ -1526,18 +1526,20 @@ async function createSecuritySession(request, env) {
 }
 
 async function securityOverview(request, env, user) {
-  const administrator = user.role === "administrator";
-  const [settings, technicians, sessions, groups, groupMembers, devicePermissions, groupPermissions, events] = await Promise.all([
-    securitySettings(env),
+  const summaryOnly = new URL(request.url).searchParams.get("summary") === "1";
+  const administrator = user.role === "administrator" && !summaryOnly;
+  const [license, settings, technicians, sessions, groups, groupMembers, devicePermissions, groupPermissions, events] = await Promise.all([
+    saas(env).license(user.workspaceId),
+    user.securitySettings || securitySettings(env),
     administrator ? dbAll(env, "SELECT id, user_id, email, name, role, status, totp_enabled, created_at, last_login_at, last_activity_at FROM technicians WHERE workspace_id = ? ORDER BY name", user.workspaceId) : [],
     administrator ? dbAll(env, "SELECT id, user_id, ip_hash, user_agent, created_at, last_seen_at, expires_at, reauth_until, revoked_at FROM security_sessions WHERE user_id IN (SELECT user_id FROM technicians WHERE workspace_id=?) AND revoked_at IS NULL AND expires_at > ? ORDER BY last_seen_at DESC", user.workspaceId, Date.now()) : [],
     administrator ? dbAll(env, "SELECT * FROM device_groups WHERE workspace_id=? ORDER BY name",user.workspaceId) : [],
     administrator ? dbAll(env, "SELECT * FROM device_group_members WHERE group_id IN (SELECT id FROM device_groups WHERE workspace_id=?)",user.workspaceId) : [],
     administrator ? dbAll(env, "SELECT * FROM device_permissions WHERE technician_id IN (SELECT id FROM technicians WHERE workspace_id=?)",user.workspaceId) : [],
     administrator ? dbAll(env, "SELECT * FROM group_permissions WHERE technician_id IN (SELECT id FROM technicians WHERE workspace_id=?)",user.workspaceId) : [],
-    administrator ? dbAll(env, "SELECT * FROM security_events WHERE workspace_id=? ORDER BY created_at DESC LIMIT 100",user.workspaceId) : dbAll(env, "SELECT * FROM security_events WHERE user_id = ? ORDER BY created_at DESC LIMIT 100", user.id),
+    administrator ? dbAll(env, "SELECT * FROM security_events WHERE workspace_id=? ORDER BY created_at DESC LIMIT 100",user.workspaceId) : summaryOnly ? [] : dbAll(env, "SELECT * FROM security_events WHERE user_id = ? ORDER BY created_at DESC LIMIT 100", user.id),
   ]);
-  return json({ current: { userId: user.id, technicianId: user.technicianId, email: user.email, name: user.name, role: user.role, workspaceId: user.workspaceId, platformAdmin: Boolean(user.platformAdmin), features:planFeatures((await saas(env).license(user.workspaceId)).features_json), subscriptionActive:saas(env).entitled(await saas(env).license(user.workspaceId)), twoFactorEnabled: user.totpEnabled, sessionId: user.securitySessionId, reauthUntil: user.reauthUntil }, settings: administrator ? { sessionTimeoutMinutes: Number(settings.session_timeout_minutes), privilegedReauthentication: "enabled", ipAllowlist: settings.ip_allowlist, currentIp: requestIp(request) } : null, technicians: technicians.map((row) => ({ ...row, totpEnabled: Boolean(row.totp_enabled) })), sessions: sessions.map((row) => ({ ...row, current: row.id === user.securitySessionId })), groups: groups.map((group) => ({ ...group, deviceIds: groupMembers.filter((row) => row.group_id === group.id).map((row) => row.device_id) })), devicePermissions, groupPermissions, events: events.map((row) => ({ id: row.id, userId: row.user_id, email: row.email, type: row.event_type, detail: safeParse(row.detail_json, {}), createdAt: Number(row.created_at) })) });
+  return json({ current: { userId: user.id, technicianId: user.technicianId, email: user.email, name: user.name, role: user.role, workspaceId: user.workspaceId, platformAdmin: Boolean(user.platformAdmin), features:planFeatures(license.features_json), subscriptionActive:saas(env).entitled(license), twoFactorEnabled: user.totpEnabled, sessionId: user.securitySessionId, reauthUntil: user.reauthUntil }, settings: user.role === "administrator" ? { sessionTimeoutMinutes: Number(settings.session_timeout_minutes), privilegedReauthentication: "enabled", ipAllowlist: settings.ip_allowlist, currentIp: requestIp(request) } : null, technicians: technicians.map((row) => ({ ...row, totpEnabled: Boolean(row.totp_enabled) })), sessions: sessions.map((row) => ({ ...row, current: row.id === user.securitySessionId })), groups: groups.map((group) => ({ ...group, deviceIds: groupMembers.filter((row) => row.group_id === group.id).map((row) => row.device_id) })), devicePermissions, groupPermissions, events: events.map((row) => ({ id: row.id, userId: row.user_id, email: row.email, type: row.event_type, detail: safeParse(row.detail_json, {}), createdAt: Number(row.created_at) })) });
 }
 
 async function setupTotp(request,env,user){return mfa(env).setup(request,user);}

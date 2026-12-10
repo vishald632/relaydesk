@@ -1,13 +1,13 @@
-# Combined dashboard review — 2.5.42
+# Combined dashboard review — 2.5.43
 
-All six redesign stages are already included in `release/dashboard-review`. They are stacked source changes; reviewing this branch does not require merging the open PRs or changing production.
+All six redesign stages plus the startup/relay hotfix are included in this 2.5.43 candidate. See `docs/releases/hotfix-2.5.43.md`. They are stacked source changes; reviewing this branch does not require merging the open PRs or changing production.
 
 ## Start on Windows
 
 1. Download the combined review ZIP and extract it into a **new** folder.
 2. Double-click **Deploy-Staging.cmd**. Node.js 24 or newer is required. It installs the locked dependencies, checks source/build consistency and reuses the saved setup for `relaydesk-preview-3c7bd3fb`.
 3. If asked for a folder, select the **old RelayDesk preview setup folder**, whose `.relaydesk-preview` directory contains `resources.json` and `secrets.json`. Cloudflare login opens in your own browser only when the CLI is signed out.
-4. Open the printed staging URL and sign in with the **existing preview owner**. If no preview owner was ever created, open that URL followed by `/setup` and use the original `BOOTSTRAP_TOKEN` from the old private `secrets.json` file to create a test owner. Confirm Dashboard **2.5.42**. Production credentials and devices are separate.
+4. Open the printed staging URL and sign in with the **existing preview owner**. If no preview owner was ever created, open that URL followed by `/setup` and use the original `BOOTSTRAP_TOKEN` from the old private `secrets.json` file to create a test owner. Confirm Dashboard **2.5.43**. Production credentials and devices are separate.
 
 The runner automatically checks the current folder and the original preview locations under Downloads. For another location, select it in the folder picker or run:
 
@@ -32,7 +32,7 @@ If cloud sign-in is unavailable, **Review-Local.cmd** starts the synthetic revie
 | PR44 | 2.5.41 | Reviewed security policy and active-login revocation |
 | PR45 | 2.5.42 | Searchable security events, paginated audit history and filtered CSV |
 
-Application baseline: `a136a5e31a9dc1c4c0f899044a07efae77c2948e`. The review manifest hashes application source and review tooling with normalized LF line endings so Windows extraction is supported. It detects accidental source changes; it is not a signed release attestation. Agent remains **2.6.15**. No new application SQL migration or installer is required for these dashboard changes.
+Application baseline: `0a6d3a0ff18d2b9c1aa23cdf63bb21d6888e095a`. The review manifest hashes application source and review tooling with normalized LF line endings so Windows extraction is supported. It detects accidental source changes; it is not a signed release attestation. Agent remains **2.6.15**. No new application SQL migration or installer is required for these dashboard changes.
 
 ## Manual review
 
@@ -40,7 +40,7 @@ Use test companies/accounts in the preview. Existing live users/devices are inte
 
 | Review | Expected result |
 | --- | --- |
-| Existing preview owner | Login works; version 2.5.42; existing staging data remains |
+| Existing preview owner | Login works; version 2.5.43; existing staging data remains |
 | Owner overview / Customers | Counts match staging data; search and customer detail links work |
 | Company creation | Create a test company and use its manual setup link when email is unconfigured |
 | Company administration | Company settings show that company; platform email/releases are unavailable to its administrator |

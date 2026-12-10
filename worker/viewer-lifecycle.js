@@ -16,7 +16,7 @@ export const viewerLifecycleScript = String.raw`
       var done=false;var settle=null;var timer=setTimeout(finish,timeout||5000);
       function finish(){if(done)return;done=true;clearTimeout(timer);clearTimeout(settle);pc.removeEventListener("icegatheringstatechange",changed);pc.removeEventListener("icecandidate",candidate);resolve()}
       function changed(){if(pc.iceGatheringState==="complete")finish()}
-      function candidate(event){var c=event.candidate;if(c&&(c.type==="srflx"||c.type==="relay"||/ typ (srflx|relay)(?: |$)/.test(c.candidate||""))&&!settle)settle=setTimeout(finish,150)}
+      function candidate(event){var c=event.candidate;if(!pc.relaydeskRelayOnly&&c&&(c.type==="srflx"||c.type==="relay"||/ typ (srflx|relay)(?: |$)/.test(c.candidate||""))&&!settle)settle=setTimeout(finish,150)}
       pc.addEventListener("icegatheringstatechange",changed);
       pc.addEventListener("icecandidate",candidate);
       if(/ typ (srflx|relay)(?: |\r|\n|$)/.test(pc.localDescription&&pc.localDescription.sdp||""))candidate({candidate:{type:"srflx"}});
@@ -110,12 +110,19 @@ export const viewerLifecycleScript = String.raw`
     state.streaming=false;state.autoConnect=false;state.streamAction++;
     closeRealtimeViewer();releaseViewerWakeLock();showViewerFailure(new Error(message));syncViewerActionButtons();
   }
+  function enableRelayRecovery(ctx,pc){
+    if(!pc||!Array.isArray(rtcConfig.iceServers))return false;
+    var hasTurn=rtcConfig.iceServers.some(function(server){var urls=Array.isArray(server.urls)?server.urls:[server.urls];return urls.some(function(url){return typeof url==="string"&&/^turns?:/.test(url)})});
+    if(!hasTurn)return false;
+    ctx.relayOnly=true;ctx.transportDisabled=true;return true;
+  }
   function realtimeFailure(ctx,error){
     if(!realtimeCurrent(ctx))return;
     reportViewerConnection(ctx,"connection_failed",{httpStatus:error.status});
     if([401,403,404].includes(error.status)||/paused|expired or was disconnected|viewer expired/i.test(error.message||"")){
       finishRealtime(ctx,error.message);return;
     }
+    if(ctx.pc&&["failed","disconnected"].includes(ctx.pc.connectionState))enableRelayRecovery(ctx,ctx.pc);
     reconnectRealtime(ctx);
   }
   async function renewRealtimeLease(ctx){
@@ -223,7 +230,8 @@ export const viewerLifecycleScript = String.raw`
     }catch(error){}finally{if(ctx.statsPc===pc)ctx.statsPc=null}
   }
   function createRealtimePeer(ctx){
-    var pc=new RTCPeerConnection(rtcConfig);ctx.pc=pc;state.realtimePc=pc;ctx.lastStats=null;ctx.lastDecodedAt=Date.now();
+    var config=ctx.relayOnly?Object.assign({},rtcConfig,{iceTransportPolicy:"relay"}):rtcConfig;
+    var pc=new RTCPeerConnection(config);pc.relaydeskRelayOnly=!!ctx.relayOnly;ctx.pc=pc;state.realtimePc=pc;ctx.lastStats=null;ctx.lastDecodedAt=Date.now();
       pc.ontrack=function(event){
         if(!realtimeCurrent(ctx)||ctx.pc!==pc)return;
         var video=$("realtimeScreen"),stream=event.streams&&event.streams[0];
@@ -338,7 +346,7 @@ export const viewerLifecycleScript = String.raw`
       await realtimePost(ctx,"answer",{subscriberSessionId:ctx.subscriberSessionId,sessionDescription:pc.localDescription});checkRealtimePeer(ctx,pc);
       startupTiming(ctx,"answer_accepted");startupProgress(ctx,"Waiting for video");
       await new Promise(function(resolve,reject){
-        var connectedOnce=false;var timer=setTimeout(function(){reject(new Error("The high-resolution video path timed out."))},15000);
+        var connectedOnce=false;var timer=setTimeout(function(){if(realtimeCurrent(ctx)&&ctx.pc===pc)enableRelayRecovery(ctx,pc);reject(new Error("The high-resolution video path timed out."))},15000);
         function changed(){
           if(!realtimeCurrent(ctx)||ctx.pc!==pc){clearTimeout(timer);reject(new Error("Viewer closed"));return}
           if(pc.connectionState==="connected"){clearTimeout(timer);clearTimeout(ctx.disconnectTimer);ctx.disconnectTimer=null;connectedOnce=true;resolve()}
@@ -347,7 +355,7 @@ export const viewerLifecycleScript = String.raw`
             reportViewerConnection(ctx,"network_interrupted");
             if(!ctx.disconnectTimer)ctx.disconnectTimer=setTimeout(function(){ctx.disconnectTimer=null;if(realtimeCurrent(ctx)&&ctx.pc===pc&&pc.connectionState==="disconnected")reconnectRealtime(ctx)},15000);
           }else if(["failed","closed"].includes(pc.connectionState)){
-            clearTimeout(timer);reject(new Error("Video connection interrupted."));if(connectedOnce)reconnectRealtime(ctx);
+            clearTimeout(timer);enableRelayRecovery(ctx,pc);reject(new Error("Video connection interrupted."));if(connectedOnce)reconnectRealtime(ctx);
           }
         }
         pc.onconnectionstatechange=changed;changed();

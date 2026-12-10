@@ -1,0 +1,146 @@
+{
+  "dashboard": "2.5.43",
+  "agent": "2.6.15",
+  "sourceCommit": "aa27b426b1d50f8fc29df6cc0f61e33d4e23bf6a",
+  "applicationCommit": "0a6d3a0ff18d2b9c1aa23cdf63bb21d6888e095a",
+  "productionVersion": "c0e5ac2d-9a4c-45b2-9685-eb427ddf37f4",
+  "previousProductionVersion": "c75b7113-743f-45cd-96ae-937e39dd65f7",
+  "deployedAt": "2026-12-10T13:41:36Z",
+  "databaseRestoreBookmark": "00001eec-00000b81-0000513d-0c0e56d7b0a9fd15c2dc00a0f14acbcb",
+  "bundleSha256": "83fffe85a4f6c71d6daa308f85e2f928ca7c2e020151a8bb65450d6b0c848336",
+  "releaseCheckExitCode": 0,
+  "viewerLifecycleAssertions": 116,
+  "servedAssets": [
+    {
+      "path": "/console-assets/assets/CompanyOverview-mhYB_nFk.js",
+      "status": 200,
+      "elapsedMs": 8758,
+      "exactMatch": true
+    },
+    {
+      "path": "/console-assets/assets/CompanySettingsWorkspace-GM-GYuHq.js",
+      "status": 200,
+      "elapsedMs": 8751,
+      "exactMatch": true
+    },
+    {
+      "path": "/console-assets/assets/CustomersWorkspace-Dy6hYt8F.js",
+      "status": 200,
+      "elapsedMs": 8749,
+      "exactMatch": true
+    },
+    {
+      "path": "/console-assets/assets/EnquiriesWorkspace-BN5GyNA9.js",
+      "status": 200,
+      "elapsedMs": 8749,
+      "exactMatch": true
+    },
+    {
+      "path": "/console-assets/assets/OnboardingProgress-BbOxz6fI.js",
+      "status": 200,
+      "elapsedMs": 8747,
+      "exactMatch": true
+    },
+    {
+      "path": "/console-assets/assets/OwnerOverview-BU8ynuVb.js",
+      "status": 200,
+      "elapsedMs": 8747,
+      "exactMatch": true
+    },
+    {
+      "path": "/console-assets/assets/PlatformSettingsWorkspace-Bn_nY_--.js",
+      "status": 200,
+      "elapsedMs": 8748,
+      "exactMatch": true
+    },
+    {
+      "path": "/console-assets/assets/TeamInvitations-CXdw2qze.js",
+      "status": 200,
+      "elapsedMs": 8747,
+      "exactMatch": true
+    },
+    {
+      "path": "/console-assets/assets/index-DrRUtojw.css",
+      "status": 200,
+      "elapsedMs": 8782,
+      "exactMatch": true
+    },
+    {
+      "path": "/console-assets/assets/index-_lZvn7v8.js",
+      "status": 200,
+      "elapsedMs": 8844,
+      "exactMatch": true
+    }
+  ],
+  "databaseMigrationsApplied": false,
+  "installerPublished": false,
+  "runtimeBindingsPreserved": true,
+  "physicalScreenConnectionConfirmed": false,
+  "remaining": "Screen connection remains unverified and failing; local Windows service recovery and a fresh video/input test are pending. Dashboard startup latency has not been measured as resolved.",
+  "githubActions": "New branch Actions run reported startup_failure; full npm run check passed locally.",
+  "authenticatedDashboardVerified": true,
+  "liveRetest": {
+    "dashboard": "2.5.43",
+    "device": "Test11500",
+    "agentVersion": "2.6.15",
+    "controllerOnline": true,
+    "mediaAgentOnline": false,
+    "videoReceived": false,
+    "agentDiagnostics": "Controller/service and desktop worker report running. Auto HD has no recent media heartbeat; repeated HttpClient.Timeout of 20 seconds appears in the Windows agent diagnostics.",
+    "remoteReset": {
+      "delivered": true,
+      "result": "failed",
+      "error": "The request was canceled due to the configured HttpClient.Timeout of 20 seconds elapsing."
+    },
+    "nextStep": "Restart the existing RelayDeskAgent Windows service locally, then retest. No service restart, Windows reboot, reinstall or reenrollment performed."
+  },
+  "inputInvestigation": {
+    "date": "2026-12-10",
+    "status": "Unresolved; agent input socket unavailable during reproduced browser connection.",
+    "temporaryProductionInvocationLogging": {
+      "explicitlyApproved": true,
+      "enabledForCapture": true,
+      "disabledAfterCapture": true,
+      "settingsVerifiedDisabled": true
+    },
+    "evidence": [
+      {
+        "request": "POST /api/agent/service/status",
+        "status": 200,
+        "workerWallTimeMs": 423
+      },
+      {
+        "request": "GET /api/agent/commands",
+        "status": 200,
+        "workerWallTimeMs": 1440
+      },
+      {
+        "request": "GET /api/agent/input",
+        "outcome": "responseStreamDisconnected",
+        "workerWallTimeMs": 392
+      },
+      {
+        "request": "GET /api/admin/devices/:id/input-socket",
+        "status": 409,
+        "workerWallTimeMs": 651,
+        "interpretation": "Hub returned unavailable because no input-agent socket existed; current authority checks passed."
+      },
+      {
+        "operation": "tracks/close",
+        "status": 425,
+        "code": "session_error",
+        "interpretation": "Observed cleanup failures; not proof that active media publication credentials are invalid."
+      }
+    ],
+    "pendingCleanupTracks": 41,
+    "oldestCleanupUpdateUtc": "2026-10-22T14:01:31Z",
+    "agentLog": "Repeated Live input reconnect TaskCanceledException/WebSocketException and 20-second HTTP request timeouts. Process PID remained the same as earlier diagnostics.",
+    "localChecks": {
+      "liveInput": "passed",
+      "boundedInputRecovery": "passed",
+      "clipboardTransport": "passed"
+    },
+    "changes": "No application code, installer, credentials, user/device enrollment, control authority or database records changed during this diagnostic capture.",
+    "nextStep": "Restart existing RelayDeskAgent Windows service locally and verify fresh video plus stable input. Native client has a three-second receive deadline; tolerance improvements require a separately built/tested native agent, while preserving one-second input delivery deadlines."
+  }
+}
