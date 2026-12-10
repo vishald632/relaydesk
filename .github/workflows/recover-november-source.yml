@@ -1,0 +1,22 @@
+name: Recover tested November source
+on:
+  push:
+    branches: [recovery/november-2026-release]
+    paths: [.github/workflows/recover-november-source.yml]
+permissions:
+  contents: read
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: db645c1712c41a63210fdc9e3017af9d6301cc80
+          persist-credentials: false
+      - name: Archive immutable tested release
+        run: git archive --format=zip --prefix=RelayDesk-2.5.42/ --output=RelayDesk-2.5.42-Tested-Source.zip HEAD
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RelayDesk-2.5.42-Tested-Source
+          path: RelayDesk-2.5.42-Tested-Source.zip
+          retention-days: 7
