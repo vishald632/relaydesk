@@ -70,7 +70,7 @@
   "releaseCheckExitCode": 0,
   "databaseMigrationsApplied": false,
   "installerPublished": false,
-  "authenticatedDashboardVerified": false,
+  "authenticatedDashboardVerified": true,
   "productionVersion": "c75b7113-743f-45cd-96ae-937e39dd65f7",
   "after": {
     "users": 6,
@@ -85,5 +85,30 @@
   "deployedBundleSha256": "c59a7829c20e69b64277efe9d73142e6c3356ae87b4a7a414242281fbbd34a2a",
   "previousBundleSha256": "a19166a5cb3ed58687362e695f1a8a4fe0faf2bc82105ef7b7c0d93dd88e1367",
   "deploymentMethod": "Cloudflare existing Worker editor; exact clipboard round-trip verified before deploy; existing bindings and runtime settings retained",
-  "remaining": "Production account credentials were rejected. Authenticated UI and physical remote session checks remain pending user login."
+  "remaining": "User should test Test11500 from their own Chrome browser. Remote video/input end-to-end pass remains unconfirmed; no production rollback or additional code change performed.",
+  "postLoginCheck": {
+    "checkedAt": "2026-12-10T08:29:00Z",
+    "dashboard": "2.5.42",
+    "ownerLoginConfirmed": true,
+    "customerCount": 4,
+    "expiredCustomerCount": 4,
+    "ownerWorkspace": {
+      "enabledDevices": 2,
+      "disabledDevices": 8,
+      "onlineDevice": "Test11500",
+      "onlineAgent": "2.6.15",
+      "offlineDevice": "test11003",
+      "offlineAgent": "2.6.14"
+    },
+    "remoteTest": {
+      "mode": "view-only",
+      "environment": "assistant cloud browser",
+      "firstFrameReceived": false,
+      "observedWaitSeconds": 59.5,
+      "error": "connection_failed",
+      "publisher": "healthy native H264 capture 1920x1080 about 33 encoded FPS",
+      "serverNegotiation": "HTTP requests succeeded; browser media connection not established",
+      "scope": "Stopped this test viewer; no remote input, reset, or repair was performed. Cause not established."
+    }
+  }
 }
