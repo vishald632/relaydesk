@@ -1,0 +1,82 @@
+{
+  "date": "2026-12-11",
+  "dashboard": "2.5.44",
+  "nativeAgent": "2.6.15",
+  "applicationCommit": "fca9a37a54342d05ac63786cf06df6be1f4c303f",
+  "reviewPackageCommit": "b0e274718e118e94aa04ee1cf86aec7a14309554",
+  "workerVersion": "4b412920-dd75-4eab-8001-cdbb2b9d5904",
+  "previousWorkerVersion": "c0e5ac2d-9a4c-45b2-9685-eb427ddf37f4",
+  "deployedAtUtc": "2026-12-11T03:35:48Z",
+  "trafficPercent": 100,
+  "status": "Ready; code-only production deployment verified in Cloudflare dashboard",
+  "bundleSha256": "973a8013fa8f84cac376a4a6d734ad1ff83744583645369a1f7a4a3bd78c7f3e",
+  "previousBundleSha256": "83fffe85a4f6c71d6daa308f85e2f928ca7c2e020151a8bb65450d6b0c848336",
+  "databaseRestoreBookmark": "00001f79-00003380-0000513e-c19aaceb187c71d64f11882c522de604",
+  "before": {
+    "users": 6,
+    "devices": 14,
+    "workspaces": 5,
+    "migrations": 28
+  },
+  "after": {
+    "users": 6,
+    "devices": 14,
+    "workspaces": 5,
+    "migrations": 28
+  },
+  "checks": {
+    "fullProject": "npm run check passed locally",
+    "finalReviewSource": "passed",
+    "focusedCommandUpdateBodyRegressions": "passed",
+    "dryRunBundle": "passed; no CLI deployment performed",
+    "editorRoundtripSha256": "exact match before Deploy",
+    "servedAssets": {
+      "checkedAt": "2026-12-11T03:36:51.708Z",
+      "homepageStatus": 200,
+      "assets": [
+        {
+          "path": "/console-assets/assets/CompanyOverview-NCqFznmD.js",
+          "sha256": "cc4d60a8d61301adaa342ba0089401bee7f4cf8af1d379db511ef3996259acd8"
+        },
+        {
+          "path": "/console-assets/assets/CompanySettingsWorkspace-CxOVRe8n.js",
+          "sha256": "7874664a320e4d1e51089aeda1ff20d9670c1be4e3aed8d1e2a70a030d59cf54"
+        },
+        {
+          "path": "/console-assets/assets/CustomersWorkspace-BP-vqTsZ.js",
+          "sha256": "86556aca5c6db837b8f1419f1a95c2a1a8e953f9e49f38fae21c4ae77dd4f6b2"
+        },
+        {
+          "path": "/console-assets/assets/EnquiriesWorkspace-BOBV32dZ.js",
+          "sha256": "196e123d76888ba18c6b48277e1fab3993eac746e4b56c52e12f269c10463daf"
+        },
+        {
+          "path": "/console-assets/assets/OnboardingProgress-CBzongcw.js",
+          "sha256": "a56526bd93f129df8b839395dc9e23d2c48bc7cfc08d179ad2aae40b4b8ec153"
+        },
+        {
+          "path": "/console-assets/assets/OwnerOverview-BRMW94K_.js",
+          "sha256": "a9323fcc5311e29b3294d7ba78471c790556423a716c4f7cdbc53923fddfc923"
+        },
+        {
+          "path": "/console-assets/assets/PlatformSettingsWorkspace-IDycAguP.js",
+          "sha256": "91ee3cc10e9753587fbc3c4ad20d315803ab82f862272aa5d4ea25c3865ea82f"
+        },
+        {
+          "path": "/console-assets/assets/TeamInvitations-G4WOt-04.js",
+          "sha256": "fecbce755aff8004bb9a6fe66c60fbb88f6314790f08c51c22bf0862f82685b4"
+        },
+        {
+          "path": "/console-assets/assets/index-BgPLyol3.js",
+          "sha256": "e92c6145e9696b782c45222b4c9af147b7950bedecad269bdbfef0540c465e7a"
+        },
+        {
+          "path": "/console-assets/assets/index-DrRUtojw.css",
+          "sha256": "35497469dbefbba332fcf9588fe4ec1fc38153ec0429bb2d2f2623fdc55069fc"
+        }
+      ]
+    }
+  },
+  "preserved": "Existing Worker code editor deployment retained bindings, secrets, runtime variables and schedules. No migration, installer publication, user/device reset or credential rotation performed.",
+  "pending": "Product browser is signed out. Signed-in dashboard and physical Windows video/input/file smoke test remain; no claim of measured connection-speed improvement or fresh native compilation."
+}
