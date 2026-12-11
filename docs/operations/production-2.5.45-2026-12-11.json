@@ -1,0 +1,192 @@
+{
+  "date": "2026-12-11",
+  "dashboard": "2.5.45",
+  "nativeAgent": "2.6.15",
+  "applicationCommit": "420ff320e325364f2803f910d19421d781851c01",
+  "reviewPackageCommit": "c11928546882a41568eff38c5c34caf6da89fb71",
+  "workerVersion": "533fbf46-8376-4e0b-a1ef-18535c3d6489",
+  "previousWorkerVersion": "4b412920-dd75-4eab-8001-cdbb2b9d5904",
+  "deployedAtUtc": "2026-12-11T03:56:17Z",
+  "trafficPercent": 100,
+  "bundleSha256": "b6627909a635d0861c89b239c0c87a878b916132e93e76d7e176ffd4e924d8e2",
+  "previousBundleSha256": "973a8013fa8f84cac376a4a6d734ad1ff83744583645369a1f7a4a3bd78c7f3e",
+  "restoreBookmark": "00001f79-0000540f-0000513e-d0fc8148af224263ad87ed0f93f50190",
+  "before": {
+    "users": 6,
+    "devices": 14,
+    "workspaces": 5,
+    "migrations": 28
+  },
+  "after": {
+    "users": 6,
+    "devices": 14,
+    "workspaces": 5,
+    "migrations": 28
+  },
+  "validation": {
+    "fullProject": "npm run check passed locally",
+    "finalSourcePin": "passed",
+    "focused": "Worker API, shared viewing and latency/competing-control regression passed",
+    "bundleEditorRoundTrip": "exact SHA-256 match before deploy",
+    "servedAssets": {
+      "checkedAt": "2026-12-11T03:58:16.833Z",
+      "homepageStatus": 200,
+      "assets": [
+        {
+          "path": "/console-assets/assets/CompanyOverview-CuG0TP2t.js",
+          "sha256": "c11d68639b1694993935cf89eaeb0536ee112cc2a79e72527e87346e2e6c29bb"
+        },
+        {
+          "path": "/console-assets/assets/CompanySettingsWorkspace-CWZjEAVT.js",
+          "sha256": "e419539aa3c0e3fe7ad6bfefaee715df0f6728e37ca96b66b0cad3f9b06deb38"
+        },
+        {
+          "path": "/console-assets/assets/CustomersWorkspace-DdtjTebQ.js",
+          "sha256": "8693ee32d9e02e8af21eb438d0a62a9dc83572400a36205fdf2cb366bbc05c35"
+        },
+        {
+          "path": "/console-assets/assets/EnquiriesWorkspace-BjnChDQA.js",
+          "sha256": "aa16d0b16cd49e01737af3409cb8143c8ec6d85f95ab662d4ad3aeb7f53bde83"
+        },
+        {
+          "path": "/console-assets/assets/OnboardingProgress-BORp7Vlj.js",
+          "sha256": "0784d395cb36e80f9dc0e10e2c4d0665ac1d0a0aeaaad46103855c2d4013f883"
+        },
+        {
+          "path": "/console-assets/assets/OwnerOverview-D3l4IiZf.js",
+          "sha256": "0eb28500c5b9d4c70afffd804b33c81538d75f07aff82ad70b6b6dcd650028ef"
+        },
+        {
+          "path": "/console-assets/assets/PlatformSettingsWorkspace-dCA5LVdt.js",
+          "sha256": "bde826defecf6ab206bc2f5c2b1338b0fcb7abee21be5e76396421d11cfb3e39"
+        },
+        {
+          "path": "/console-assets/assets/TeamInvitations-Bi8d4pzh.js",
+          "sha256": "c4a7c5a22b5fa98900d865af82060b564a7019e31ee8522e711b8709f43714d0"
+        },
+        {
+          "path": "/console-assets/assets/index-BlmeEziV.js",
+          "sha256": "50878e968421b1bdda59800d6b387de3c7de00ec00ca315d06c0b41296a1c82f"
+        },
+        {
+          "path": "/console-assets/assets/index-DrRUtojw.css",
+          "sha256": "35497469dbefbba332fcf9588fe4ec1fc38153ec0429bb2d2f2623fdc55069fc"
+        }
+      ]
+    }
+  },
+  "benchmark": {
+    "artificialDatabaseDelayMs": 20,
+    "requests": [
+      {
+        "version": "baseline",
+        "route": "cold start",
+        "roundTrips": 25,
+        "statements": 25,
+        "elapsedMs": 520
+      },
+      {
+        "version": "baseline",
+        "route": "active attach",
+        "roundTrips": 18,
+        "statements": 18,
+        "elapsedMs": 370
+      },
+      {
+        "version": "baseline",
+        "route": "startup state",
+        "roundTrips": 3,
+        "statements": 3,
+        "elapsedMs": 63
+      },
+      {
+        "version": "baseline",
+        "route": "subscribe",
+        "roundTrips": 8,
+        "statements": 8,
+        "elapsedMs": 165
+      },
+      {
+        "version": "baseline",
+        "route": "answer",
+        "roundTrips": 3,
+        "statements": 3,
+        "elapsedMs": 62
+      },
+      {
+        "version": "baseline",
+        "route": "keepalive",
+        "roundTrips": 6,
+        "statements": 8,
+        "elapsedMs": 125
+      },
+      {
+        "version": "optimized",
+        "route": "cold start",
+        "roundTrips": 15,
+        "statements": 17,
+        "elapsedMs": 310
+      },
+      {
+        "version": "optimized",
+        "route": "active attach",
+        "roundTrips": 12,
+        "statements": 12,
+        "elapsedMs": 247
+      },
+      {
+        "version": "optimized",
+        "route": "startup state",
+        "roundTrips": 3,
+        "statements": 3,
+        "elapsedMs": 62
+      },
+      {
+        "version": "optimized",
+        "route": "subscribe",
+        "roundTrips": 8,
+        "statements": 8,
+        "elapsedMs": 165
+      },
+      {
+        "version": "optimized",
+        "route": "answer",
+        "roundTrips": 3,
+        "statements": 3,
+        "elapsedMs": 63
+      },
+      {
+        "version": "optimized",
+        "route": "keepalive",
+        "roundTrips": 6,
+        "statements": 8,
+        "elapsedMs": 125
+      }
+    ]
+  },
+  "liveStartRequest": {
+    "durationMs": 2828,
+    "serverTiming": "db_read;dur=1704.0, db_write;dur=1023.0, worker_total;dur=2769.0, db_roundtrips;desc=\"15\", db_statements;desc=\"17\", db_slowest;dur=208.0",
+    "status": 202
+  },
+  "previousLiveStartRequest": {
+    "dashboard": "2.5.44",
+    "durationMs": 4478,
+    "roundTrips": 25
+  },
+  "liveResult": "Signed-in dashboard shows 2.5.45 with existing devices. Cold Connect returned HTTP 202 in 2828 ms, 15 database round trips and 17 statements; previous observed request took 4478 ms with 25 trips. Two observations are not an end-to-end speed guarantee.",
+  "mediaCaveat": {
+    "observedErrors": [
+      {
+        "path": "/api/admin/devices/:id/realtime/subscribe",
+        "durationMs": 9228,
+        "serverTiming": "db_read;dur=730.0, sfu_session_create;dur=166.0, sfu_track_create;dur=8304.0, worker_total;dur=9200.0, db_roundtrips;desc=\"4\", db_statements;desc=\"4\", db_slowest;dur=227.0",
+        "status": 502
+      }
+    ],
+    "inputReadyMs": 3525,
+    "result": "No first video frame in this cloud test before it was ended at about 19 seconds. One subscription request returned 502 after 8304 ms in SFU track creation. Cause not established; no claim of Cloudflare-wide outage. User confirmed local Chrome video on preceding 2.5.44 release. New-release physical video/input smoke confirmation remains pending."
+  },
+  "cleanup": "Stopped the test viewer and used Back to devices. No remote text, mouse clicks, clipboard or file changes performed.",
+  "preserved": "Code-only editor deployment retained existing runtime bindings, variables, secrets and schedules. No migration, installer update, account/device reset or credential rotation performed."
+}

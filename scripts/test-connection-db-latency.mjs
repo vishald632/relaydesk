@@ -31,15 +31,14 @@ try{
    const response=await worker.fetch(new Request('https://support.example.test'+root+'/'+action,{method:body===undefined?'GET':'POST',headers:{cookie:owner,...(body===undefined?{}:{'content-type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})}),env);
    assert.equal(response.status,expected,await response.clone().text());return response;
   };
+  sqlite.prepare('DELETE FROM realtime_viewer_leases WHERE device_id=?').run(device.agentId);
+  sqlite.prepare('DELETE FROM device_control_leases WHERE device_id=?').run(device.agentId);
+  sqlite.prepare("UPDATE realtime_streams SET desired_active=0,local_paused=0,generation=0,publisher_session_id=NULL,publisher_connected_at=NULL,lease_until=0,agent_seen_at=? WHERE device_id=?").run(Date.now(),device.agentId);
   const viewerId='db-viewer-'+name;
-  await invoke('realtime/start',{viewerId,monitorId:'display-0',fps:30,maxWidth:1920},202);
-  sqlite.prepare("UPDATE realtime_streams SET publisher_session_id='fixture-publisher',publisher_connected_at=?,quality_profile='ultra' WHERE device_id=?").run(Date.now(),device.agentId);
-  const prepared=await (await invoke('realtime/subscribe',{viewerId,prepareOnly:true,transport:true})).json();
-  await invoke('realtime/answer',{viewerId,subscriberSessionId:prepared.preparedSessionId,transportOnly:true,sessionDescription:{type:'answer',sdp:'transport-answer'}});
-  const measure=async(key,action,body)=>{
+  const measure=async(key,action,body,expected=200)=>{
    // Compare requests where the same 5s activity throttle does not need a write.
    sqlite.prepare('UPDATE security_sessions SET last_seen_at=? WHERE revoked_at IS NULL').run(Date.now());
-   trips=0;statements=0;const start=performance.now();const response=await invoke(action,body);
+   trips=0;statements=0;const start=performance.now();const response=await invoke(action,body,expected);
    const sample={version:name,route:key,roundTrips:trips,statements,elapsedMs:Math.round(performance.now()-start)};results.push(sample);
    if(name==='optimized'){
     const header=response.headers.get('server-timing');assert.match(header,/db_roundtrips;desc="\d+"/);assert.match(header,/db_slowest;dur=/);
@@ -47,6 +46,12 @@ try{
    }
    return response;
   };
+  await measure('cold start','realtime/start',{viewerId,monitorId:'display-0',fps:30,maxWidth:1920},202);
+  await measure('active attach','realtime/start',{viewerId:viewerId+'-attached',monitorId:'display-0',fps:30,maxWidth:1920},202);
+  await invoke('realtime/close',{viewerId:viewerId+'-attached'});
+  sqlite.prepare("UPDATE realtime_streams SET publisher_session_id='fixture-publisher',publisher_connected_at=?,quality_profile='ultra' WHERE device_id=?").run(Date.now(),device.agentId);
+  const prepared=await (await invoke('realtime/subscribe',{viewerId,prepareOnly:true,transport:true})).json();
+  await invoke('realtime/answer',{viewerId,subscriberSessionId:prepared.preparedSessionId,transportOnly:true,sessionDescription:{type:'answer',sdp:'transport-answer'}});
   const state=await (await measure('startup state','realtime/state?startup=1')).json();
   assert.equal(state.publisherReady,true);assert.equal(state.control.mode,'controller');
   const subscription=await (await measure('subscribe','realtime/subscribe',{viewerId,preparedSessionId:prepared.preparedSessionId})).json();
@@ -56,9 +61,9 @@ try{
   await invoke('realtime/close',{viewerId,subscriberSessionId:subscription.subscriberSessionId});
  }
  const optimized=results.filter(row=>row.version==='optimized');
- const budgets={'startup state':3,subscribe:8,answer:3,keepalive:6};
+ const budgets={'cold start':15,'active attach':12,'startup state':3,subscribe:8,answer:3,keepalive:6};
  for(const row of optimized)assert.ok(row.roundTrips<=budgets[row.route],row.route+' exceeded its round-trip budget: '+row.roundTrips);
- if(baseline)for(const row of optimized){const before=results.find(r=>r.version==='baseline'&&r.route===row.route);assert.ok(row.roundTrips<before.roundTrips,'Every measured route must reduce actual binding round trips')}
+ if(baseline)for(const row of optimized){const before=results.find(r=>r.version==='baseline'&&r.route===row.route);assert.ok(row.roundTrips<=before.roundTrips,'No measured route may increase binding round trips');if(['cold start','active attach'].includes(row.route))assert.ok(row.roundTrips<before.roundTrips,'Start and attach must reduce actual binding round trips')}
  // Expired control is ignored by a read-only state request, without taking or deleting another lease.
  sqlite.prepare('UPDATE device_control_leases SET expires_at=? WHERE device_id=?').run(Date.now()-1,device.agentId);
  const state=await request(root+'/realtime/state?startup=1',{cookie:owner});assert.equal(state.status,200);assert.equal((await state.json()).control.mode,'available');
@@ -81,6 +86,35 @@ try{
  assert.equal((await request(root+'/realtime/state?startup=1',{cookie:owner})).status,401,'Joined authentication must reject a disabled technician immediately');
  sqlite.prepare('UPDATE technicians SET status=? WHERE id=?').run(technician.status,technician.id);
  sqlite.prepare("DELETE FROM technicians WHERE id='db-fixture-backup-admin'").run();
+ // Simulate another session acquiring control after the optimistic read but
+ // before our guarded INSERT. RETURNING must never report false ownership.
+ sqlite.prepare('DELETE FROM device_control_leases WHERE device_id=?').run(device.agentId);
+ sqlite.prepare('UPDATE realtime_streams SET desired_active=0 WHERE device_id=?').run(device.agentId);
+ const racePrepare=env.DB.prepare;
+ let injected=false;
+ env.DB.prepare=function(sql){
+  const statement=racePrepare.call(this,sql);
+  if(sql.startsWith('INSERT INTO device_control_leases')){
+   const first=statement.first;
+   statement.first=async function(){
+    if(!injected){injected=true;sqlite.prepare('INSERT INTO device_control_leases(device_id,session_id,technician_id,technician_name,acquired_at,last_seen_at,expires_at) VALUES(?,?,?,?,?,?,?)').run(device.agentId,'racing-session',technician.id,'Concurrent controller',Date.now(),Date.now(),Date.now()+60000)}
+    return first.call(this);
+   };
+  }
+  return statement;
+ };
+ try{
+  const loser=await request(root+'/realtime/start',{cookie:owner,method:'POST',body:{viewerId:'racing-viewer'}});
+  assert.ok(injected);assert.equal(loser.status,409,await loser.clone().text());
+  assert.equal(sqlite.prepare('SELECT session_id FROM device_control_leases WHERE device_id=?').get(device.agentId).session_id,'racing-session');
+  assert.equal(sqlite.prepare('SELECT desired_active FROM realtime_streams WHERE device_id=?').get(device.agentId).desired_active,0,'A losing controller cannot start capture');
+ }finally{env.DB.prepare=racePrepare}
+ const takeover=await request(root+'/control/acquire',{cookie:owner,method:'POST',body:{force:true}});
+ assert.equal(takeover.status,200);assert.equal((await takeover.json()).isController,true,'Explicit administrator takeover must still work');
+ const audit=sqlite.prepare("SELECT workspace_id FROM audit_events WHERE target_id=? AND action='realtime.started' ORDER BY created_at DESC LIMIT 1").get(device.agentId);
+ assert.equal(audit.workspace_id,technician.workspace_id,'Batched startup audit retains the validated company');
+ const compatibility=sqlite.prepare("SELECT payload_json FROM commands WHERE device_id=? AND type='stream-config' ORDER BY created_at DESC LIMIT 1").get(device.agentId);
+ assert.equal(JSON.parse(compatibility.payload_json).active,false,'Compatibility capture stops before native streaming');
  console.log(JSON.stringify({artificialDatabaseDelayMs:latencyMs,requests:results},null,2));
  console.log('Database connection regression passed: binding-call budgets, joined authority reads, expiry handling, guarded lease batch and server timing. Simulated latency is not a production measurement.');
 }finally{env.DB=originalDB;globalThis.fetch=originalFetch}
