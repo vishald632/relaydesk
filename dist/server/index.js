@@ -251,6 +251,10 @@ async function dbRun(env, sql, ...values) {
   const started = performance.now();
   try { return await database(env).prepare(sql).bind(...values).run(); } finally { recordDatabaseTiming(env,"db_write",started); }
 }
+async function dbWriteFirst(env, sql, ...values) {
+  const started = performance.now();
+  try { return await database(env).prepare(sql).bind(...values).first(); } finally { recordDatabaseTiming(env, "db_write", started); }
+}
 async function dbWriteBatch(env,operations){
   const started=performance.now();
   try{return await database(env).batch(operations.map(op=>database(env).prepare(op.sql).bind(...op.values)))}finally{recordDatabaseTiming(env,"db_write",started,operations.length)}
@@ -1788,7 +1792,6 @@ async function deactivateRealtime(env, deviceId, generation, ctx, preserveViewer
 }
 
 async function currentControlLease(env, deviceId) {
-  await dbRun(env, "DELETE FROM device_control_leases WHERE expires_at <= ?", Date.now());
   return dbFirst(env, "SELECT * FROM device_control_leases WHERE device_id = ? AND expires_at > ?", deviceId, Date.now());
 }
 
@@ -1802,18 +1805,18 @@ function controlLeaseJson(row, user) {
   };
 }
 
-async function acquireControlLease(env, user, deviceId, force = false) {
+async function acquireControlLease(env, user, deviceId, force = false, knownLease = undefined) {
   await saas(env).requireFeature(user.workspaceId,"remoteView");
   await saas(env).requireFeature(user.workspaceId,"remoteControl");
   await saas(env).requireAccess(user.workspaceId || (await dbFirst(env,"SELECT workspace_id FROM technicians WHERE id=?",user.technicianId))?.workspace_id);
   await ownedDevice(env, user, deviceId, false, "control");
-  const existing = await currentControlLease(env, deviceId);
+  const existing = knownLease === undefined ? await currentControlLease(env, deviceId) : knownLease;
   if (existing && existing.session_id !== user.securitySessionId && !(force && user.role === "administrator")) return controlLeaseJson(existing, user);
   const now = Date.now();
   const name = cleanText(user.name || user.email || "Technician", 100);
-  const changed = await dbRun(env, "INSERT INTO device_control_leases (device_id, session_id, technician_id, technician_name, acquired_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(device_id) DO UPDATE SET session_id = excluded.session_id, technician_id = excluded.technician_id, technician_name = excluded.technician_name, acquired_at = CASE WHEN device_control_leases.session_id = excluded.session_id THEN device_control_leases.acquired_at ELSE excluded.acquired_at END, last_seen_at = excluded.last_seen_at, expires_at = excluded.expires_at WHERE device_control_leases.session_id = excluded.session_id OR device_control_leases.expires_at <= ? OR ? = 1", deviceId, user.securitySessionId, user.technicianId, name, now, now, now + CONTROL_LEASE_MS, now, force && user.role === "administrator" ? 1 : 0);
-  if (changed.meta?.changes && (!existing || existing.session_id !== user.securitySessionId)) await writeAudit(env, { actorType: "admin", actorId: user.id, action: force ? "control.force_taken" : "control.acquired", targetType: "device", targetId: deviceId, detail: { technicianName: name } });
-  return controlLeaseJson(await currentControlLease(env, deviceId), user);
+  const acquired = await dbWriteFirst(env, "INSERT INTO device_control_leases (device_id, session_id, technician_id, technician_name, acquired_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(device_id) DO UPDATE SET session_id = excluded.session_id, technician_id = excluded.technician_id, technician_name = excluded.technician_name, acquired_at = CASE WHEN device_control_leases.session_id = excluded.session_id THEN device_control_leases.acquired_at ELSE excluded.acquired_at END, last_seen_at = excluded.last_seen_at, expires_at = excluded.expires_at WHERE device_control_leases.session_id = excluded.session_id OR device_control_leases.expires_at <= ? OR ? = 1 RETURNING *", deviceId, user.securitySessionId, user.technicianId, name, now, now, now + CONTROL_LEASE_MS, now, force && user.role === "administrator" ? 1 : 0);
+  if (acquired && (!existing || existing.session_id !== user.securitySessionId)) await writeAudit(env, { actorType: "admin", actorId: user.id, action: force ? "control.force_taken" : "control.acquired", targetType: "device", targetId: deviceId, detail: { technicianName: name } });
+  return controlLeaseJson(acquired || await currentControlLease(env, deviceId), user);
 }
 
 async function controlLease(request, env, user, deviceId, action) {
@@ -1868,11 +1871,12 @@ function realtimeViewerLimit(accounts) { return Math.min(100, Math.max(4, Number
 
 async function registerRealtimeViewer(env, user, deviceId, row, requestedId) {
   const viewerId = cleanText(requestedId, 100) || randomToken("view", 16);
-  const existing = await dbFirst(env, "SELECT * FROM realtime_viewer_leases WHERE id = ?", viewerId);
+  // One read returns ownership and capacity. The INSERT still enforces both atomically.
+  const capacity = await dbFirst(env, "SELECT v.id, v.device_id, v.owner_user_id, v.security_session_id, (SELECT COUNT(*) FROM realtime_viewer_leases WHERE device_id = ? AND expires_at > ?) AS viewer_count, (SELECT COUNT(*) FROM technicians WHERE workspace_id = ? AND status = 'active') AS accounts FROM (SELECT 1) seed LEFT JOIN realtime_viewer_leases v ON v.id = ?", deviceId, Date.now(), user.workspaceId, viewerId);
+  const existing = capacity.id ? capacity : null;
   if (existing && (existing.device_id !== deviceId || existing.owner_user_id !== user.id || existing.security_session_id !== user.securitySessionId)) throw new HttpError(403, "This viewer belongs to another browser session.");
-  const count = await dbFirst(env, "SELECT COUNT(*) AS n, (SELECT COUNT(*) FROM technicians WHERE workspace_id = ? AND status = 'active') AS accounts FROM realtime_viewer_leases WHERE device_id = ? AND expires_at > ?", user.workspaceId, deviceId, Date.now());
-  const viewerLimit = realtimeViewerLimit(count.accounts);
-  if (!existing && Number(count.n) >= viewerLimit) throw new HttpError(409, "Close another viewer before opening more connections.");
+  const viewerLimit = realtimeViewerLimit(capacity.accounts);
+  if (!existing && Number(capacity.viewer_count) >= viewerLimit) throw new HttpError(409, "Close another viewer before opening more connections.");
   const registered = await dbRun(env, "INSERT INTO realtime_viewer_leases (id, device_id, owner_user_id, security_session_id, generation, expires_at, updated_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM realtime_viewer_leases WHERE device_id = ? AND expires_at > ?) < ? OR EXISTS (SELECT 1 FROM realtime_viewer_leases WHERE id = ?) ON CONFLICT(id) DO UPDATE SET generation = excluded.generation, expires_at = excluded.expires_at, updated_at = excluded.updated_at WHERE realtime_viewer_leases.device_id = excluded.device_id AND realtime_viewer_leases.owner_user_id = excluded.owner_user_id AND realtime_viewer_leases.security_session_id = excluded.security_session_id", viewerId, deviceId, user.id, user.securitySessionId, row.generation, Date.now() + REALTIME_LEASE_MS, Date.now(), deviceId, Date.now(), viewerLimit, viewerId);
   if (!registered.meta?.changes) throw new HttpError(409, "The viewer limit was reached or this viewer belongs to another session.");
   return viewerId;
@@ -1893,9 +1897,10 @@ async function startRealtime(request, env, user, deviceId, ctx) {
   const viewOnly = user.role === "viewer" || body.viewOnly === true;
   if (viewOnly && body.restartPublisher) throw new HttpError(403, "Acquire control before restarting video.");
   await pruneRealtimeViewers(env, deviceId);
-  let control = controlLeaseJson(await currentControlLease(env, deviceId), user);
+  const initialControl = await currentControlLease(env, deviceId);
+  let control = controlLeaseJson(initialControl, user);
   if (!viewOnly) {
-    try { control = await acquireControlLease(env, user, deviceId, Boolean(body.forceControl)); }
+    try { control = await acquireControlLease(env, user, deviceId, Boolean(body.forceControl), initialControl); }
     catch (error) { if (error.status !== 403) throw error; control = { ...control, isController: false, mode: "view-only" }; }
   }
   if (viewOnly) control = { ...control, isController: false, mode: "view-only" };
@@ -1919,8 +1924,10 @@ async function startRealtime(request, env, user, deviceId, ctx) {
   if (!monitors.some((monitor) => monitor.id === monitorId) && !(monitorId === "all" && monitors.length > 1)) throw new HttpError(400, "This monitor is no longer available. Refresh the device.");
   // Inactive rows need no generation bump. Concurrent launch/popup starts can
   // atomically compete for the same inactive generation and attach to the winner.
-  if (previous.desired_active) await deactivateRealtime(env, deviceId, previous.generation, ctx, body.restartPublisher === true);
-  previous = await ensureRealtimeRow(env, deviceId);
+  if (previous.desired_active) {
+    await deactivateRealtime(env, deviceId, previous.generation, ctx, body.restartPublisher === true);
+    previous = await ensureRealtimeRow(env, deviceId);
+  }
   const changed = await dbRun(
     env,
     "UPDATE realtime_streams SET desired_active = 1, generation = generation + 1, target_fps = ?, max_width = ?, monitor_id = ?, publisher_session_id = NULL, publisher_mid = NULL, publisher_connected_at = NULL, last_error = NULL, updated_at = ?, lease_until = ? WHERE device_id = ? AND generation = ? AND desired_active = 0",
@@ -1940,9 +1947,12 @@ async function startRealtime(request, env, user, deviceId, ctx) {
   // Access, control and the viewer lease are confirmed. Wake capture now while
   // compatibility bookkeeping and the durable audit record finish below.
   await notifySignalHub(env, deviceId, { type: "realtime.changed", generation: Number(row.generation) });
-  await dbRun(env, "UPDATE devices SET selected_monitor_id = ?, stream_width = ? WHERE id = ?", monitorId, maxWidth, deviceId);
-  await dbRun(env, "INSERT INTO commands (id, device_id, actor_user_id, type, payload_json, status, created_at, attempts) VALUES (?, ?, ?, 'stream-config', ?, 'pending', ?, 0)", randomToken("cmd", 10), deviceId, user.id, JSON.stringify({ active: false, monitorId, maxWidth, quality: 72, fps: 4 }), Date.now());
-  await writeAudit(env, { actorType: "admin", actorId: user.id, action: "realtime.started", targetType: "device", targetId: deviceId, detail: { targetFps, maxWidth, monitorId } });
+  // Keep these durable writes on the request, in one atomic database round trip.
+  await dbWriteBatch(env, [
+    {sql: "UPDATE devices SET selected_monitor_id = ?, stream_width = ? WHERE id = ?", values: [monitorId, maxWidth, deviceId]},
+    {sql: "INSERT INTO commands (id, device_id, actor_user_id, type, payload_json, status, created_at, attempts) VALUES (?, ?, ?, 'stream-config', ?, 'pending', ?, 0)", values: [randomToken("cmd", 10), deviceId, user.id, JSON.stringify({active: false, monitorId, maxWidth, quality: 72, fps: 4}), Date.now()]},
+    {sql: "INSERT INTO audit_events (id, actor_type, actor_id, action, target_type, target_id, detail_json, created_at, workspace_id) VALUES (?, 'admin', ?, 'realtime.started', 'device', ?, ?, ?, ?)", values: [randomToken("evt", 10), user.id, deviceId, JSON.stringify({targetFps, maxWidth, monitorId}), Date.now(), device.workspace_id]},
+  ]);
   return json({ ok: true, viewerId, generation: Number(row.generation), targetFps, maxWidth, monitorId, status: "waiting_for_agent", control }, { status: 202 });
 }
 
