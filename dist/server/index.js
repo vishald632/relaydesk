@@ -1,3 +1,4 @@
+import {readBoundedBody,readBoundedJson} from './request-body.js';
 import {eventHistory} from './event-history.js';
 import {validateSecurityPolicy} from './security-policy.js';
 import {productEnquiries,enquiryPublicAddress} from './product-enquiries.js';
@@ -468,15 +469,7 @@ function requireReauth(user) {
 }
 
 async function parseBody(request, maxBytes = MAX_JSON_BYTES) {
-  const announced = Number(request.headers.get("content-length") || 0);
-  if (announced > maxBytes) throw new HttpError(413, "Request body is too large.");
-  const source = await request.text();
-  if (encoder.encode(source).byteLength > maxBytes) throw new HttpError(413, "Request body is too large.");
-  try {
-    return source ? JSON.parse(source) : {};
-  } catch {
-    throw new HttpError(400, "Request body must be valid JSON.");
-  }
+  return readBoundedJson(request, maxBytes, HttpError);
 }
 
 function cleanText(value, max = 80) {
@@ -2771,7 +2764,7 @@ async function recordingContent(request, env, user, recordingId) {
   if (!["recording", "uploading", "failed"].includes(row.status)) throw new HttpError(409, "This recording cannot accept an upload.");
   const announced = Number(request.headers.get("content-length") || 0);
   if (announced > MAX_RECORDING_BYTES) throw new HttpError(413, "Recording exceeds the 75 MB session limit.");
-  const bytes = await request.arrayBuffer();
+  const bytes = await readBoundedBody(request, MAX_RECORDING_BYTES, () => new HttpError(413, "Recording exceeds the 75 MB session limit."));
   if (!bytes.byteLength || bytes.byteLength > MAX_RECORDING_BYTES) throw new HttpError(413, "Recording is empty or exceeds the 75 MB session limit.");
   const mimeType = cleanText(request.headers.get("content-type") || "video/webm", 100);
   if (!/^video\/(?:webm|mp4)(?:;|$)/i.test(mimeType)) throw new HttpError(415, "RelayDesk browser recordings must use WebM or MP4 format.");
@@ -2895,7 +2888,7 @@ async function uploadFileToDevice(request, env, user, deviceId) {
   const rawFilename = transferFilenameHeader(request.headers);
   if (rawFilename === null) throw new HttpError(400, "Invalid UTF-8 filename header.");
   const filename = safeFilename(rawFilename);
-  const bytes = await request.arrayBuffer();
+  const bytes = await readBoundedBody(request, MAX_FILE_BYTES, () => new HttpError(413, "RelayDesk file transfers are limited to 50 MB."));
   if (!bytes.byteLength) throw new HttpError(400, "Choose a non-empty file to transfer.");
   if (bytes.byteLength > MAX_FILE_BYTES) throw new HttpError(413, "RelayDesk file transfers are limited to 50 MB.");
   const transferId = randomToken("transfer", 12); const objectKey = `transfers/${transferId}/payload`; const now = Date.now();
@@ -2959,7 +2952,7 @@ async function agentFileUpload(request, env, agentId) {
   const transfer = await dbFirst(env, "SELECT * FROM file_transfers WHERE id = ? AND device_id = ? AND direction = 'from_device' AND status IN ('awaiting_approval','transferring') AND expires_at > ?", transferId, agentId, Date.now());
   if (!transfer) throw new HttpError(404, "This file transfer is unavailable or expired.");
   const announced = Number(request.headers.get("content-length") || 0); if (announced > MAX_FILE_BYTES) throw new HttpError(413, "RelayDesk file transfers are limited to 50 MB.");
-  const bytes = await request.arrayBuffer(); if (!bytes.byteLength || bytes.byteLength > MAX_FILE_BYTES) throw new HttpError(413, "The uploaded file is empty or exceeds 50 MB.");
+  const bytes = await readBoundedBody(request, MAX_FILE_BYTES, () => new HttpError(413, "The uploaded file exceeds 50 MB.")); if (!bytes.byteLength || bytes.byteLength > MAX_FILE_BYTES) throw new HttpError(413, "The uploaded file is empty or exceeds 50 MB.");
   const objectKey = `transfers/${transferId}/payload`; await bucket(env).put(objectKey, bytes, { httpMetadata: { contentType: "application/octet-stream", cacheControl: "no-store" }, customMetadata: { filename: transfer.filename, deviceId: agentId } });
   await dbRun(env, "UPDATE file_transfers SET object_key = ?, size_bytes = ?, status = 'ready', error_message = NULL, updated_at = ? WHERE id = ?", objectKey, bytes.byteLength, Date.now(), transferId);
   return json({ ok: true, sizeBytes: bytes.byteLength });
@@ -3154,7 +3147,10 @@ function normalizeDiagnostics(value) {
     controller: status(source.controller, "unknown"),
     autoHd: status(source.autoHd, "unknown"),
     update: source.update && typeof source.update === "object" ? {
-      status: cleanText(source.update.status, 40), version: cleanText(source.update.version, 40), updatedAt: cleanText(source.update.updatedAt, 40), error: cleanText(source.update.error, 500),
+      state: cleanText(source.update.state || source.update.status, 40),
+      message: cleanText(source.update.message || source.update.detail || source.update.error, 500),
+      attemptId: cleanText(source.update.attemptId, 120),
+      status: cleanText(source.update.status || source.update.state, 40), version: cleanText(source.update.version, 40), updatedAt: cleanText(source.update.updatedAt, 40), error: cleanText(source.update.error, 500),
     } : null,
     recentControllerLog: log(source.recentControllerLog),
     recentSetupLog: log(source.recentSetupLog),
@@ -3206,11 +3202,15 @@ async function agentHeartbeat(request, env, agentId) {
     agentId,
   );
   const activeAttempt = await dbFirst(env, "SELECT id, target_version FROM agent_update_attempts WHERE device_id = ? AND status IN ('offered','downloading','installing') ORDER BY offered_at DESC LIMIT 1", agentId);
-  if (activeAttempt && compareVersions(body.agentVersion, activeAttempt.target_version) >= 0) {
-    await dbRun(env, "UPDATE agent_update_attempts SET status = 'completed', message = 'Updated agent heartbeat and service health confirmed.', completed_at = ? WHERE id = ?", now, activeAttempt.id);
-  } else if (activeAttempt && ["failed", "rolled_back"].includes(diagnostics.update?.state)) {
-    await dbRun(env, "UPDATE agent_update_attempts SET status = ?, message = ?, completed_at = ? WHERE id = ?", diagnostics.update.state, cleanText(diagnostics.update.message || diagnostics.update.detail, 500), now, activeAttempt.id);
-    await pauseRolloutAfterFailures(env, activeAttempt.target_version);
+  // Service health may report rollback after the new version's first heartbeat.
+  const failedAttempt = diagnostics.update?.attemptId && ["failed", "rolled_back"].includes(diagnostics.update.state)
+    ? await dbFirst(env, "SELECT id, target_version FROM agent_update_attempts WHERE id = ? AND device_id = ? AND status IN ('offered','downloading','installing','completed')", diagnostics.update.attemptId, agentId) : null;
+  const reportedFailure = failedAttempt && (!activeAttempt || failedAttempt.id === activeAttempt.id);
+  if (reportedFailure) {
+    await dbRun(env, "UPDATE agent_update_attempts SET status = ?, message = ?, completed_at = ? WHERE id = ?", diagnostics.update.state, diagnostics.update.message, now, failedAttempt.id);
+    await pauseRolloutAfterFailures(env, failedAttempt.target_version);
+  } else if (activeAttempt && compareVersions(body.agentVersion, activeAttempt.target_version) >= 0) {
+    await dbRun(env, "UPDATE agent_update_attempts SET status = 'completed', message = 'Updated agent version confirmed by heartbeat.', completed_at = ? WHERE id = ?", now, activeAttempt.id);
   }
   if (device.pendingSecretAuthenticated) {
     await dbRun(env, "UPDATE devices SET secret_hash = pending_secret_hash, pending_secret_hash = NULL WHERE id = ? AND pending_secret_hash IS NOT NULL", agentId);
@@ -3235,6 +3235,32 @@ async function agentUpdateDownload(request, env, agentId, url) {
   return download(buildRealtimeRepairInstaller(), `RelayDesk-Update-${CURRENT_AGENT_VERSION}.ps1`);
 }
 
+// Queue-time approval can become stale while an agent is offline or retrying.
+async function queuedCommandAuthorized(env, command, payload, deviceId) {
+  const actor = await dbFirst(env, "SELECT * FROM technicians WHERE user_id = ? AND workspace_id = ?", command.actor_user_id, env._workspaceId);
+  if (!actor || actor.status !== "active") return false;
+  const principal = {id: actor.user_id, technicianId: actor.id, workspaceId: actor.workspace_id, role: actor.role};
+  try {
+    const device = await ownedDevice(env, principal, deviceId, false, ["screenshot-request", "stream-config"].includes(command.type) ? "view" : "control");
+    if (["agent-uninstall", "rotate-secret", "operation-run"].includes(command.type)) requireRole(principal, ["administrator"]);
+    if (command.type === "wake-on-lan") {
+      const wake = await dbFirst(env, "SELECT target_device_id FROM wake_attempts WHERE id = ? AND relay_device_id = ? AND actor_user_id = ?", payload.attemptId, deviceId, actor.user_id);
+      if (!wake) return false;
+      await ownedDevice(env, principal, wake.target_device_id, false, "control");
+    }
+    if (command.type.startsWith("file-") && deviceAccessPolicy(device).fileMode === "disabled") return false;
+    if (command.type === "clipboard-set" && deviceAccessPolicy(device).clipboardMode === "disabled") return false;
+    if (["input", "privacy-screen", "local-input", "clipboard-set", "secure-attention"].includes(command.type)) {
+      const lease = await currentControlLease(env, deviceId);
+      if (!lease || lease.technician_id !== actor.id) return false;
+    }
+    return true;
+  } catch (error) {
+    if (error instanceof HttpError && [403, 404, 409].includes(error.status)) return false;
+    throw error;
+  }
+}
+
 async function agentCommands(request, env, agentId) {
   await authenticateAgent(request, env, agentId);
   const now = Date.now();
@@ -3250,13 +3276,23 @@ async function agentCommands(request, env, agentId) {
   await dbRun(env, "UPDATE commands SET status = 'expired', completed_at = ? WHERE device_id = ? AND type = 'agent-uninstall' AND status IN ('pending','delivered') AND created_at < ?", now, agentId, now - 7 * 86400000);
   let rows = await dbAll(
     env,
-    "SELECT id, type, payload_json, created_at, attempts FROM commands WHERE device_id = ? AND attempts < 5 AND (status = 'pending' OR (status = 'delivered' AND delivered_at < ?)) ORDER BY created_at LIMIT 10",
+    "SELECT id, type, actor_user_id, payload_json, created_at, attempts FROM commands WHERE device_id = ? AND attempts < 5 AND (status = 'pending' OR (status = 'delivered' AND delivered_at < ?)) ORDER BY created_at LIMIT 10",
     agentId,
     retryBefore,
   );
   const license=await saas(env).license(env._workspaceId), active=saas(env).entitled(license), features=planFeatures(license.features_json);
   const allowed=[];
-  for(const row of rows){const payload=safeParse(row.payload_json,{}),feature=commandFeature(row.type,payload);if(feature && (!active||!features[feature] || (["input","privacy-screen","local-input","clipboard-set","secure-attention"].includes(row.type)&&(!features.remoteControl||!features.remoteView)))){await dbRun(env,"UPDATE commands SET status='expired',completed_at=? WHERE id=?",now,row.id);}else allowed.push(row);}
+  for (const row of rows) {
+    const payload = safeParse(row.payload_json, {}), feature = commandFeature(row.type, payload);
+    const release = (["privacy-screen", "local-input"].includes(row.type) && payload.enabled === false) || (row.type === "stream-config" && payload.active === false);
+    let permitted = release || (active && features[feature] && (!["input", "privacy-screen", "local-input", "clipboard-set", "secure-attention"].includes(row.type) || (features.remoteControl && features.remoteView)));
+    if (permitted && !release) permitted = await queuedCommandAuthorized(env, row, payload, agentId);
+    if (permitted) allowed.push(row);
+    else {
+      await dbRun(env, "UPDATE commands SET status='expired',completed_at=? WHERE id=?", now, row.id);
+      if (row.type === "operation-run" && payload.operationId) await dbRun(env, "UPDATE operation_jobs SET status='expired',completed_at=? WHERE id=? AND device_id=? AND status='pending'", now, payload.operationId, agentId);
+    }
+  }
   rows=allowed;
   for (const row of rows) if (row.type === "operation-run") {
     const id = safeParse(row.payload_json, {}).operationId;
@@ -3320,7 +3356,7 @@ async function agentFrame(request, env, agentId, url) {
   await authenticateAgent(request, env, agentId);
   const announced = Number(request.headers.get("content-length") || 0);
   if (announced > MAX_FRAME_BYTES) throw new HttpError(413, "Screen frame exceeds the 4 MB limit.");
-  const bytes = await request.arrayBuffer();
+  const bytes = await readBoundedBody(request, MAX_FRAME_BYTES, () => new HttpError(413, "Screen frame exceeds the 4 MB limit."));
   if (!bytes.byteLength || bytes.byteLength > MAX_FRAME_BYTES) throw new HttpError(413, "Screen frame is empty or too large.");
   const contentType = request.headers.get("content-type") || "";
   if (!contentType.startsWith("image/jpeg")) throw new HttpError(415, "Screen frames must be JPEG images.");
