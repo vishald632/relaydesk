@@ -78,5 +78,30 @@
     }
   },
   "preserved": "Existing Worker code editor deployment retained bindings, secrets, runtime variables and schedules. No migration, installer publication, user/device reset or credential rotation performed.",
-  "pending": "Product browser is signed out. Signed-in dashboard and physical Windows video/input/file smoke test remain; no claim of measured connection-speed improvement or fresh native compilation."
+  "pending": "Physical video/input/clipboard/file smoke test remains incomplete. Signed-in owner and device dashboards passed; cloud-browser video attempt did not receive a frame. No claim of full end-to-end success.",
+  "signedInSmokeTest": {
+    "date": "2026-12-11",
+    "dashboard": "Passed: owner overview and device workspace show 2.5.44, four customers, ten enrolled internal devices including eight disabled; existing online agent 2.6.15.",
+    "control": "Viewer granted control; UI reports Mouse and keyboard ready at 5.31 seconds. No physical input acknowledgement test performed because video was unavailable.",
+    "video": "Failed in cloud test browser: no first frame after approximately 69 seconds and automatic recovery; video element readyState 0, zero dimensions and currentTime 0.",
+    "publisher": "Agent reports native DXGI/H264 1920x1080, approximately 32–33 encoded FPS and 2.1–2.7 Mbps. Not evidence that the viewer received frames.",
+    "initialObservedTimingsSeconds": {
+      "requestAccepted": 4.54,
+      "agentVideoReady": 7.41,
+      "videoSubscribed": 11.46,
+      "browserNegotiationAccepted": 17.18,
+      "inputReady": 5.31
+    },
+    "startRequest": {
+      "httpStatus": 202,
+      "durationMs": 4478,
+      "workerMs": 4395,
+      "databaseRoundtrips": 25,
+      "databaseReadMs": 2520,
+      "databaseWriteMs": 1829
+    },
+    "signaling": "Observed subscribe and answer requests returned HTTP 200; timeline includes connection_failed and automatic reconnect.",
+    "cleanup": "Stopped test viewer and used Back to devices; no remote text, clicks, file transfer or clipboard mutation performed.",
+    "conclusion": "Full remote-session verification remains incomplete. Determine whether media transport failure is specific to the cloud browser or reproducible in the user's local Chrome before choosing a video-path fix. Startup database roundtrips are a separate measured optimization target."
+  }
 }
