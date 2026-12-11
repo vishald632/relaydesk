@@ -1,0 +1,56 @@
+{
+  "date": "2026-12-11",
+  "dashboard": "2.5.45",
+  "baselineCommit": "932d3e540c36c02da066ca42d28b77af8e85abe9",
+  "productionWorker": "533fbf46-8376-4e0b-a1ef-18535c3d6489",
+  "scope": "Authenticated view-only video setup investigation. No application deployment or input/control action.",
+  "observations": {
+    "start": {
+      "httpStatus": 202,
+      "requestMs": 1910,
+      "databaseRoundTrips": 10
+    },
+    "subscriptions": [
+      {
+        "httpStatus": 200,
+        "requestMs": 3540,
+        "sfuTrackCreateMs": 2042
+      },
+      {
+        "httpStatus": 200,
+        "requestMs": 2100,
+        "sfuTrackCreateMs": 744
+      },
+      {
+        "httpStatus": 200,
+        "requestMs": 2520,
+        "sfuTrackCreateMs": 850
+      }
+    ],
+    "answers": [
+      {
+        "httpStatus": 200,
+        "requestMs": 850
+      },
+      {
+        "httpStatus": 200,
+        "requestMs": 730
+      },
+      {
+        "httpStatus": 200,
+        "requestMs": 850
+      }
+    ],
+    "publisher": "Agent reports native H264/DXGI at 1920x1080 and approximately 33 encoded FPS.",
+    "playback": "No frame received in cloud browser through roughly 66 seconds and automatic receiver recovery.",
+    "timeline": "First-playing-video events from earlier local Chrome connections were visible, including Dec 11 at 12:05 PM Asia/Kolkata.",
+    "priorFailure": "Earlier 8.3-second SFU track creation / 502 did not reproduce in this run."
+  },
+  "conclusion": "The earlier isolated SFU failure is not established as the current root cause. Successful signaling is distinct from received video. Do not infer that the local Chrome path is broken from the cloud test browser failure.",
+  "codeReview": {
+    "possibleReadinessRace": "Native publisher reports transport connected before capture dimensions are necessarily nonzero. Not proven as the cause of this test; current warm publisher already had dimensions and encoded frames.",
+    "diagnosticGap": "Public media errors empty_track_error and not_found_track_error are not retained by the current SFU error allowlist. Exact prior code is unknown; do not replay uncertain tracks/new mutations or shorten timeouts without evidence."
+  },
+  "nextEvidence": "Obtain Connection > Connection speed details > Download speed report from the user's local Chrome after a completed connection. Use it to measure time to first playing frame and separate agent capture, SFU calls and browser candidate/answer timing.",
+  "cleanup": "Stopped only this diagnostic viewer and used Back to devices. No publisher reset, remote clicks/typing, credentials change, database migration or runtime settings change."
+}
