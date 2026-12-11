@@ -1,3 +1,4 @@
+import {readBoundedJson} from './request-body.js';
 import {releaseQualification,installerPublicationMode} from "./release-qualification.js";
 // Immutable, bounded chunks keep large self-contained Windows setups below
 // request/memory limits. Only a complete upload becomes the active installer.
@@ -24,7 +25,7 @@ export async function installerAdmin(request, env, user, deps) {
   }
   const action = url.searchParams.get('action');
   if (action === 'start' && request.method === 'POST') {
-    const body = await request.json();
+    const body = await readBoundedJson(request, 256 * 1024, HttpError);
     const original = body.release;
     const kind = body.kind === 'bootstrap' ? 'bootstrap' : body.kind === 'msi' ? 'msi' : 'full';
     const release = kind === 'bootstrap' && original?.bootstrap ? { ...original, sha256: original.bootstrap.sha256 } : kind === 'msi' && original?.msi ? {...original,sha256:original.msi.sha256} : original;
@@ -79,7 +80,7 @@ export async function installerAdmin(request, env, user, deps) {
   }
   if (action === 'complete' && request.method === 'POST') {
     if (publicationMode === 'production' && !releaseQualification(record).productionEligible) throw new HttpError(409, 'This staged upload is not qualified for production publication.');
-    const body = await request.json();
+    const body = await readBoundedJson(request, 256 * 1024, HttpError);
     if (!Array.isArray(body.parts) || body.parts.length !== record.count || body.sha256 !== record.sha256)
       throw new HttpError(400, 'The setup file does not match release.json or its upload is incomplete.');
     const keys = [];
