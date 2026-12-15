@@ -2,7 +2,7 @@ param([ValidateSet('staging','local')][string]$Mode='staging',[string]$StateDire
 $ErrorActionPreference='Stop'
 Set-Location (Split-Path -Parent $PSScriptRoot)
 function Invoke-Checked { param([string]$Program,[string[]]$Arguments) & $Program @Arguments; if($LASTEXITCODE -ne 0){throw "$Program failed. Review stopped; do not run a production deploy command."} }
-Write-Host 'RelayDesk combined dashboard review 2.5.46 - production is not targeted.'
+Write-Host 'RelayDesk combined dashboard review 2.5.47 - production is not targeted.'
 if(-not (Get-Command node.exe -ErrorAction SilentlyContinue)){throw 'Install Node.js 24 or newer first.'}
 $versionText=& node.exe --version
 if($LASTEXITCODE -ne 0 -or [int]($versionText.Trim().TrimStart('v').Split('.')[0]) -lt 24){throw 'Install Node.js 24 or newer first.'}
