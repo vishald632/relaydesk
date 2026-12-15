@@ -55,3 +55,9 @@ Primary references checked during the investigation:
 - https://developers.cloudflare.com/workers/configuration/placement/
 - https://developers.cloudflare.com/d1/configuration/data-location/
 - https://developers.cloudflare.com/d1/best-practices/read-replication/
+
+## Follow-up after user preview visits
+
+The user confirmed normal-browser visits. On the subsequent cloud sample, all 24 requests succeeded and still reported `local-LAX`; `/pricing` repeat median was 445 ms and `/join` 78 ms. No repeatable improvement was demonstrated. These results do not measure the user's own browser route or timing.
+
+The named review preview was restored to **Default** on December 15, 2026 at 08:32:26 UTC (preview version prefix `9d21762f`, Ready). Six post-rollback public requests succeeded without a placement header; this is a smoke check, not a statistically useful speed comparison. Production remains Default and was not changed. The Smart trial is now closed. See `docs/operations/worker-placement-followup-2026-12-15.json` for raw results.
