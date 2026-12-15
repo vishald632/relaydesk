@@ -39,15 +39,35 @@ internal sealed partial class DxgiDesktopCaptureSource : IDesktopCaptureSource
     public long CapturedFrames => Volatile.Read(ref _usingFallback) ? _windowsCapture?.CapturedFrames ?? 0 : Interlocked.Read(ref _capturedFrames);
     public string? FailureDetail => Volatile.Read(ref _failureDetail) ?? _windowsCapture?.FailureDetail;
     private long _capturedFrames;
+    private long _selectionVersion;
 
     public void Start(string monitorId, int targetFps, int maxWidth)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        // Only the capture loop owns GPU resources. A selection change keeps
+        // that loop and its bounded cache alive; it never starts parallel capture.
+        if (_captureTask is { IsCompleted: false } && !Volatile.Read(ref _usingFallback))
+        {
+            lock (_gate)
+            {
+                Volatile.Write(ref _monitorId, monitorId);
+                _selectionVersion++;
+                _latestFrame?.Dispose();
+                _latestFrame = null;
+                Interlocked.Exchange(ref _capturedFrames, 0);
+            }
+            UpdateProfile(targetFps, maxWidth);
+            return;
+        }
         Stop();
         Volatile.Write(ref _failureDetail, null);
         Volatile.Write(ref _usingFallback, false);
-        Interlocked.Exchange(ref _capturedFrames, 0);
-        _monitorId = monitorId;
+        lock (_gate)
+        {
+            _monitorId = monitorId;
+            _selectionVersion++;
+            Interlocked.Exchange(ref _capturedFrames, 0);
+        }
         UpdateProfile(targetFps, maxWidth);
 
         try
@@ -57,7 +77,7 @@ internal sealed partial class DxgiDesktopCaptureSource : IDesktopCaptureSource
             var lifetime = new CancellationTokenSource();
             var token = lifetime.Token;
             _captureLifetime = lifetime;
-            _captureTask = Task.Run(() => CaptureLoopAsync(session, monitor, token));
+            _captureTask = Task.Run(() => CaptureLoopAsync(session, monitor, monitorId, token));
             _log("Capture backend selected: DXGI Desktop Duplication (borderless).");
         }
         catch (Exception error)
@@ -88,15 +108,27 @@ internal sealed partial class DxgiDesktopCaptureSource : IDesktopCaptureSource
         }
     }
 
-    private async Task CaptureLoopAsync(DxgiSession session, IntPtr monitor, CancellationToken cancellationToken)
+    private async Task CaptureLoopAsync(DxgiSession session, IntPtr monitor, string monitorId, CancellationToken cancellationToken)
     {
         var resetFailures = 0;
+        using var sessions = new RelayDesk.Agent.Core.CaptureResourceCache<IntPtr, DxgiSession>(2);
+        sessions.Add(monitor, session);
         try
         {
             while (!cancellationToken.IsCancellationRequested && !Volatile.Read(ref _usingFallback))
             {
                 try
                 {
+                    var requestedMonitor = Volatile.Read(ref _monitorId);
+                    if (!string.Equals(requestedMonitor, monitorId, StringComparison.Ordinal))
+                    {
+                        monitor = NativeDesktop.ResolveMonitorHandle(requestedMonitor);
+                        session = sessions.GetOrCreate(monitor, () => DxgiSession.Create(monitor));
+                        monitorId = requestedMonitor;
+                        resetFailures = 0;
+                        _log($"Native monitor capture selected {monitorId}; GPU cache entries={sessions.Count}.");
+                    }
+                    var selectionVersion = Interlocked.Read(ref _selectionVersion);
                     var startedAt = Environment.TickCount64;
                     if (session.TryCapture(100, out var pixels, out var width, out var height))
                     {
@@ -104,6 +136,7 @@ internal sealed partial class DxgiDesktopCaptureSource : IDesktopCaptureSource
                         lock (_gate)
                         {
                             if (cancellationToken.IsCancellationRequested) { scaled.Dispose(); return; }
+                            if (selectionVersion != _selectionVersion || !string.Equals(monitorId, _monitorId, StringComparison.Ordinal)) { scaled.Dispose(); continue; }
                             var previous = _latestFrame;
                             _latestFrame = scaled;
                             previous?.Dispose();
@@ -117,7 +150,7 @@ internal sealed partial class DxgiDesktopCaptureSource : IDesktopCaptureSource
                 }
                 catch (DxgiAccessLostException error)
                 {
-                    session.Dispose();
+                    sessions.Remove(monitor);
                     resetFailures += 1;
                     if (resetFailures >= 3)
                     {
@@ -126,7 +159,7 @@ internal sealed partial class DxgiDesktopCaptureSource : IDesktopCaptureSource
                     }
                     _log($"DXGI display changed; rebuilding capture ({resetFailures}/3).");
                     await Task.Delay(350 * resetFailures, cancellationToken);
-                    session = DxgiSession.Create(monitor);
+                    session = sessions.GetOrCreate(monitor, () => DxgiSession.Create(monitor));
                 }
             }
         }
@@ -135,7 +168,7 @@ internal sealed partial class DxgiDesktopCaptureSource : IDesktopCaptureSource
         {
             StartWindowsFallback($"DXGI capture stopped: {error.Message}", cancellationToken);
         }
-        finally { session.Dispose(); }
+        finally { /* The cache disposes every output on stop, pause or failure. */ }
     }
 
     private void StartWindowsFallback(string reason, CancellationToken cancellationToken = default)

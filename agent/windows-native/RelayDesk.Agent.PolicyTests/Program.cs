@@ -111,3 +111,5 @@ Check(!blockedInput.Applied && blockedInput.Code == "INPUT_OS_BLOCKED" && releas
 var failedInput = LiveInputExecution.Apply(false, true, false, () => throw new InvalidOperationException("private typed data"), () => releasedInput++);
 Check(failedInput.Code == "INPUT_ACTION_FAILED", "Failure results must contain fixed codes, not private exception text.");
 Console.WriteLine("Live input outcome policies passed: transient state, pause, approval, Windows rejection and no replay.");
+
+CaptureCacheChecks.Run();

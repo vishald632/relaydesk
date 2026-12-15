@@ -1987,10 +1987,15 @@ async function switchRealtimeMonitor(request, env, user, deviceId) {
   if (monitorId === "all" && Number(String(device.agent_version).split(".")[0]) >= 2) throw new HttpError(400, "Select an individual monitor for the native capture engine.");
   const monitors = safeParse(device.monitors_json, []);
   if (!monitors.some((monitor) => monitor.id === monitorId) && !(monitorId === "all" && monitors.length > 1)) throw new HttpError(400, "This monitor is no longer available.");
-  await dbRun(env, "UPDATE realtime_streams SET monitor_id = ?, updated_at = ? WHERE device_id = ? AND generation = ? AND desired_active = 1", monitorId, Date.now(), deviceId, row.generation);
-  await dbRun(env, "UPDATE devices SET selected_monitor_id = ? WHERE id = ?", monitorId, deviceId);
-  await writeAudit(env, { actorType: "admin", actorId: user.id, action: "realtime.monitor_switched", targetType: "device", targetId: deviceId, detail: { monitorId, seamless: true } });
-  return json({ ok: true, generation: Number(row.generation), monitorId, status: "switching_track" });
+  const revision = Math.max(Date.now(), Number(row.updated_at || 0) + 1);
+  const [changed] = await dbWriteBatch(env, [
+    {sql: "UPDATE realtime_streams SET monitor_id = ?, updated_at = ? WHERE device_id = ? AND generation = ? AND desired_active = 1 AND updated_at = ?", values: [monitorId, revision, deviceId, row.generation, row.updated_at]},
+    {sql: "UPDATE devices SET selected_monitor_id = ? WHERE id = ? AND EXISTS (SELECT 1 FROM realtime_streams WHERE device_id = ? AND generation = ? AND updated_at = ?)", values: [monitorId, deviceId, deviceId, row.generation, revision]},
+    {sql: "INSERT INTO audit_events (id, actor_type, actor_id, action, target_type, target_id, detail_json, created_at, workspace_id) SELECT ?, 'admin', ?, 'realtime.monitor_switched', 'device', ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM realtime_streams WHERE device_id = ? AND generation = ? AND updated_at = ?)", values: [randomToken("evt", 10), user.id, deviceId, JSON.stringify({monitorId, seamless: true, revision}), revision, device.workspace_id, deviceId, row.generation, revision]},
+  ]);
+  if (!changed.meta?.changes) throw new HttpError(409, "The stream changed while switching screens. Try again.");
+  const notified = await notifySignalHub(env, deviceId, { type: "realtime.changed", generation: Number(row.generation), monitorId, monitorRevision: revision });
+  return json({ ok: true, generation: Number(row.generation), monitorId, monitorRevision: revision, captureConfirmation: compareVersions(device.agent_version || "0", "2.6.16") >= 0, notified, status: "switching_track" });
 }
 
 async function stopRealtime(request, env, user, deviceId, ctx) {
@@ -2242,7 +2247,9 @@ async function keepRealtimeAlive(request, env, user, deviceId) {
     const fps = [30, 60].includes(Number(body.fps)) ? Number(body.fps) : null;
     const width = [0, 960, 1280, 1600, 1920].includes(Number(body.maxWidth)) ? Number(body.maxWidth) : null;
     if (fps == null || width == null) throw new HttpError(400, "Choose a supported video FPS and resolution limit.");
-    await dbRun(env, "UPDATE realtime_streams SET target_fps = ?, max_width = ?, updated_at = ? WHERE device_id = ? AND generation = ? AND desired_active = 1", fps, width, Date.now(), deviceId, Number(body.generation));
+    // Keep the selection revision stable while adaptive quality changes. The
+    // native capture acknowledgement is scoped to updated_at, not profile changes.
+    await dbRun(env, "UPDATE realtime_streams SET target_fps = ?, max_width = ? WHERE device_id = ? AND generation = ? AND desired_active = 1", fps, width, deviceId, Number(body.generation));
   }
   return adminRealtimeState(env, user, deviceId, body.summaryOnly === true);
 }
@@ -3081,6 +3088,7 @@ async function agentRealtimeState(request, env, agentId, ctx) {
     targetFps: Number(row.target_fps),
     maxWidth: Number(row.max_width),
     monitorId: row.monitor_id,
+    monitorRevision: Number(row.updated_at || 0),
     monitor: row.monitor_id === "all" ? { id: "all", name: "All monitors", combined: true } : safeParse(device.monitors_json, []).find((monitor) => monitor.id === row.monitor_id) || null,
   });
 }
@@ -3127,9 +3135,14 @@ async function agentRealtimeStatus(request, env, agentId) {
   const body = await parseBody(request);
   const telemetry = body.telemetry && typeof body.telemetry === "object" ? body.telemetry : {};
   const now = Date.now();
-  const previous = await dbFirst(env, "SELECT generation, publisher_connected_at, publisher_session_id, quality_profile FROM realtime_streams WHERE device_id = ?", agentId);
+  const previous = await dbFirst(env, "SELECT generation, publisher_connected_at, publisher_session_id, quality_profile, monitor_id, updated_at FROM realtime_streams WHERE device_id = ?", agentId);
   const result = await dbRun(env, "UPDATE realtime_streams SET publisher_connected_at = ?, last_error = ?, actual_fps = ?, actual_width = ?, actual_height = ?, actual_bitrate_kbps = ?, quality_profile = ?, transport_path = ?, telemetry_at = ? WHERE device_id = ? AND generation = ? AND publisher_session_id = ? AND desired_active = 1 AND lease_until > ? AND local_paused = 0", body.connected ? now : null, body.connected ? null : "Publisher disconnected; reconnecting.", Math.round(clamp(telemetry.framesPerSecond, 0, 120, 0)), Math.round(clamp(telemetry.width, 0, 7680, 0)), Math.round(clamp(telemetry.height, 0, 4320, 0)), Math.round(clamp(telemetry.bitrateKbps, 0, 100_000, 0)), cleanText(telemetry.qualityProfile, 40) || null, cleanText(telemetry.transportPath, 80) || null, now, agentId, Number(body.generation), cleanText(body.sessionId, 200), now);
   if (!result.meta?.changes) throw new HttpError(409, "This publication is no longer active.");
+  // A capture acknowledgement is advisory and scoped to the exact publication
+  // and selection revision. Older agents omit it; stale callbacks never confirm
+  // a later A -> B -> A selection with the same monitor id.
+  if (body.connected && body.monitorReady === true && previous?.publisher_session_id === body.sessionId && Number(previous.generation) === Number(body.generation) && previous.monitor_id === body.monitorId && Number(previous.updated_at) === Number(body.monitorRevision))
+    await notifySignalHub(env, agentId, { type: "monitor.capture_ready", generation: Number(body.generation), monitorId: body.monitorId, monitorRevision: Number(body.monitorRevision) });
   const wasReady = Boolean(previous?.publisher_connected_at && previous.quality_profile !== "standby");
   const isReady = Boolean(body.connected && telemetry.qualityProfile !== "standby");
   if (wasReady !== isReady)

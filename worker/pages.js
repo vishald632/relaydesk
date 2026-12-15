@@ -410,7 +410,7 @@ ${recordingClientScript}
   function stopFrameLoop(){if(state.frameTimer)clearTimeout(state.frameTimer);state.frameTimer=null}
   function scheduleFrameLoop(){stopFrameLoop();if(!state.snapshotMode||!state.streaming||!state.selected)return;state.frameTimer=setTimeout(async function(){state.frameTimer=null;if(!state.snapshotMode||!state.streaming||!state.selected)return;await refreshFrame(false);scheduleFrameLoop()},250)}
   function resetQualityStats(label){$("adaptiveState").className="pill";$("adaptiveState").textContent=label||"Waiting";$("streamResolution").textContent="—";$("streamFps").textContent="—";$("streamBitrate").textContent="—";$("streamLatency").textContent="—";$("streamPacketLoss").textContent="—";if($("streamPath"))$("streamPath").textContent=label==="Offline"?"Offline":"Reconnecting"}
-  function closeRealtimeViewer(preserveSafety){var previousMonitorSwitch=monitorSwitch;monitorSwitch=null;if(previousMonitorSwitch&&state.selected&&previousMonitorSwitch.deviceId===state.selected.id)syncMonitorSelection(previousMonitorSwitch.confirmed,false);cancelInputRecovery();liveInput.stop();var ctx=state.realtimeContext;if(ctx){reportViewerConnection(ctx,"ended");$("viewerMode").className="pill warn viewer-badge";$("viewerMode").textContent="View stopped";$("viewerEmpty").hidden=false;ctx.closed=true;clearTimeout(ctx.signalRetry);if(ctx.signalSocket){ctx.signalSocket.onmessage=null;ctx.signalSocket.close();ctx.signalSocket=null}if(ctx.wakeWait)ctx.wakeWait();clearTimeout(ctx.disconnectTimer);clearInterval(ctx.leaseTimer);clearInterval(ctx.statsTimer);clearInterval(ctx.startupTimer);clearTimeout(ctx.reconnectTimer);releaseRealtimePeer(ctx);if(ctx.generation!=null)fetch(realtimeUrl(ctx,"stop"),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({generation:ctx.generation,viewerId:ctx.viewerId,preserveSafety:preserveSafety===true}),keepalive:true}).catch(function(){})}state.realtimeContext=null;state.realtimePc=null;state.realtimeSessionId="";state.realtimeMode=false;$("realtimeScreen").srcObject=null;$("realtimeScreen").hidden=true;if(preserveSafety!==true)resetSafetyState();resetQualityStats()}
+  function closeRealtimeViewer(preserveSafety){var previousMonitorSwitch=monitorSwitch;clearMonitorObservation(previousMonitorSwitch);monitorSwitch=null;if(previousMonitorSwitch&&state.selected&&previousMonitorSwitch.deviceId===state.selected.id)syncMonitorSelection(previousMonitorSwitch.confirmed,false);cancelInputRecovery();liveInput.stop();var ctx=state.realtimeContext;if(ctx){reportViewerConnection(ctx,"ended");$("viewerMode").className="pill warn viewer-badge";$("viewerMode").textContent="View stopped";$("viewerEmpty").hidden=false;ctx.closed=true;clearTimeout(ctx.signalRetry);if(ctx.signalSocket){ctx.signalSocket.onmessage=null;ctx.signalSocket.close();ctx.signalSocket=null}if(ctx.wakeWait)ctx.wakeWait();clearTimeout(ctx.disconnectTimer);clearInterval(ctx.leaseTimer);clearInterval(ctx.statsTimer);clearInterval(ctx.startupTimer);clearTimeout(ctx.reconnectTimer);releaseRealtimePeer(ctx);if(ctx.generation!=null)fetch(realtimeUrl(ctx,"stop"),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({generation:ctx.generation,viewerId:ctx.viewerId,preserveSafety:preserveSafety===true}),keepalive:true}).catch(function(){})}state.realtimeContext=null;state.realtimePc=null;state.realtimeSessionId="";state.realtimeMode=false;$("realtimeScreen").srcObject=null;$("realtimeScreen").hidden=true;if(preserveSafety!==true)resetSafetyState();resetQualityStats()}
   function resetFrameImage(){stopFrameLoop();if(state.snapshotControlTimer)clearInterval(state.snapshotControlTimer);state.snapshotControlTimer=null;state.snapshotMode=false;closeRealtimeViewer();state.frameEtag="";if(state.frameObjectUrl)URL.revokeObjectURL(state.frameObjectUrl);state.frameObjectUrl="";$("agentScreen").removeAttribute("src")}
   function selectDevice(id){if(liveInput.deviceId&&liveInput.deviceId!==id)liveInput.stop();var previousId=state.selected&&state.selected.id;if(previousId===id)return;cancelInputRecovery();if(previousId&&previousId!==id)releaseSafetyControls({deviceId:previousId,keepalive:true});state.streamAction++;state.selected=state.devices.find(function(d){return d.id===id})||null;try{var saved=JSON.parse(localStorage.getItem("relaydesk-view:"+id)||"{}");["qualityPreset","scaleMode","statsMode","cursorMode"].forEach(function(key){if(typeof saved[key]==="string")state[key]=saved[key]});}catch(error){}[ ["mobileQuality","qualityPreset"],["mobileScaling","scaleMode"],["mobileStats","statsMode"],["mobileCursor","cursorMode"] ].forEach(function(pair){var el=document.getElementById(pair[0]);if(el)el.value=state[pair[1]]});state.streaming=false;state.viewerFit=state.scaleMode!=="actual";state.viewerZoom=1;resetFrameImage();setViewerTools(false);$("agentScreen").hidden=true;$("realtimeScreen").hidden=true;$("viewerEmpty").hidden=false;$("viewerMode").className="pill warn viewer-badge";$("viewerMode").textContent="View stopped";$("zoomLevel").textContent="Fit";renderDevices();renderSelected()}
   function setHealth(prefix,stateName,detail,tone){$(prefix+"HealthLight").className="health-light "+(tone||"");$(prefix+"HealthState").textContent=stateName;$(prefix+"HealthDetail").textContent=detail}
@@ -552,12 +552,32 @@ ${viewerLifecycleScript}
   }
   async function refreshFrame(force){if(state.realtimeMode||!state.selected||(!state.streaming&&!force)||state.frameLoading)return;var deviceId=state.selected.id;var image=$("agentScreen");var headers={};if(state.frameEtag)headers["if-none-match"]=state.frameEtag;state.frameLoading=true;try{var response=await fetch("/api/admin/devices/"+encodeURIComponent(deviceId)+"/frame?t="+Date.now(),{headers:headers,cache:"no-store"});if(response.status===304)return;if(response.status===401){location.href="/login";return}if(response.status===404)return;if(!response.ok)throw new Error("Screen frame request failed.");var blob=await response.blob();if(state.realtimeMode||!state.selected||state.selected.id!==deviceId)return;var objectUrl=URL.createObjectURL(blob);image.src=objectUrl;try{if(image.decode)await image.decode()}catch(error){URL.revokeObjectURL(objectUrl);throw error}if(!state.selected||state.selected.id!==deviceId){URL.revokeObjectURL(objectUrl);return}var previous=state.frameObjectUrl;state.frameObjectUrl=objectUrl;state.frameEtag=response.headers.get("etag")||"";image.hidden=false;$("viewerEmpty").hidden=true;if(state.snapshotMode){$("viewerMode").textContent="Native adaptive";$("streamResolution").textContent=image.naturalWidth&&image.naturalHeight?image.naturalWidth+"×"+image.naturalHeight:"Adaptive"}else $("viewerMode").textContent="Snapshot";applyViewerScale();if(previous)URL.revokeObjectURL(previous)}catch(error){if(force)toast(error.message||"Unable to load the screen frame.",true)}finally{state.frameLoading=false}}
   var monitorSwitch=null;
+  function clearMonitorObservation(operation){var capture=operation&&operation.capture;if(!capture)return;clearTimeout(capture.timer);var video=$("realtimeScreen");if(capture.frameHandle!=null&&video&&typeof video.cancelVideoFrameCallback==="function")video.cancelVideoFrameCallback(capture.frameHandle);capture.frameHandle=null}
+  function monitorProgress(operation){if(!currentMonitorSwitch(operation)||!operation.capture||operation.capture.target!==operation.desired)return;var capture=operation.capture,status=$("monitorSwitchStatus");if(status)status.textContent=capture.label;var strip=$("monitorStrip");if(strip&&typeof strip.querySelectorAll==="function")Array.from(strip.querySelectorAll(".monitor-tile")).forEach(function(tile){if(tile.dataset.monitorId!==capture.target)return;var caption=tile.querySelector("strong+span");if(caption)caption.textContent=capture.nextFrameMs!=null?"Live · "+(capture.nextFrameMs/1000).toFixed(2)+" s":capture.label.indexOf("delayed")>=0?"Retry screen":capture.ready?"Capture ready…":capture.revision&&!capture.confirmation?"Request sent":"Switching…";tile.setAttribute("aria-busy",String(!!capture.confirmation&&capture.nextFrameMs==null&&capture.label.indexOf("delayed")<0))})}
+  function monitorCaptureReady(ctx,message){
+    if(!message||message.type!=="monitor.capture_ready"||state.realtimeContext!==ctx)return;
+    // The signal can beat the HTTP response. Keep only the latest revision.
+    if(!ctx.monitorReady||Number(message.monitorRevision)>Number(ctx.monitorReady.monitorRevision))ctx.monitorReady=message;
+    var operation=monitorSwitch,capture=operation&&operation.capture;
+    if(!currentMonitorSwitch(operation)||!capture||capture.ready||Number(message.generation)!==Number(capture.generation)||Number(message.monitorRevision)!==Number(capture.revision)||message.monitorId!==capture.target)return;
+    capture.ready=true;capture.captureReadyMs=Date.now()-capture.startedAt;capture.label="Agent capture ready · waiting for a browser frame…";monitorProgress(operation);
+    var video=$("realtimeScreen");
+    if(!video||typeof video.requestVideoFrameCallback!=="function"){capture.label="Agent capture ready · browser frame timing unavailable.";clearTimeout(capture.timer);monitorProgress(operation);return}
+    capture.frameHandle=video.requestVideoFrameCallback(function(){
+      if(!currentMonitorSwitch(operation)||operation.capture!==capture)return;
+      capture.frameHandle=null;clearTimeout(capture.timer);capture.nextFrameMs=Date.now()-capture.startedAt;
+      capture.label="Screen capture ready · video receiving · "+(capture.nextFrameMs/1000).toFixed(2)+" s";
+      monitorProgress(operation);recordMonitorTiming(capture);
+    });
+  }
+  function recordMonitorTiming(capture){if(typeof window==="undefined")return;var entries=window.relaydeskMonitorTimings||(window.relaydeskMonitorTimings=[]);entries.push({monitorId:capture.target,revision:capture.revision,acceptedMs:capture.acceptedMs,captureReadyMs:capture.captureReadyMs,nextBrowserFrameMs:capture.nextFrameMs,status:capture.label});if(entries.length>30)entries.shift()}
   function currentMonitorSwitch(operation){return !!(operation&&monitorSwitch===operation&&state.selected&&state.selected.id===operation.deviceId&&state.realtimeContext===operation.context&&state.streaming===operation.streaming&&!!state.snapshotMode===operation.snapshotMode)}
   function syncMonitorSelection(monitorId,busy){
     $("monitorSelect").value=monitorId;syncToolbarControls();
     renderMonitorStrip(state.selected&&state.selected.monitors||[],monitorId);
     ["monitorSelect","toolbarMonitorSelect","monitorStrip"].forEach(function(id){var node=$(id);if(node)node.setAttribute("aria-busy",String(!!busy))});
     var status=$("monitorSwitchStatus");if(status){var option=Array.from($("monitorSelect").options).find(function(item){return item.value===monitorId});status.textContent=busy?"Switching screen… You can select another screen.":(option?option.textContent+" selected. Changes apply automatically.":"Screen changes apply automatically.")}
+    monitorProgress(monitorSwitch);
   }
   async function applySettings(){
     var device=state.selected;if(!device)return;
@@ -567,20 +587,30 @@ ${viewerLifecycleScript}
       var initial=Array.from($("monitorSelect").options).some(function(option){return option.value===device.selectedMonitorId})?device.selectedMonitorId:$("monitorSelect").options[0].value;
       monitorSwitch={deviceId:device.id,context:state.realtimeContext,streaming:state.streaming,snapshotMode:!!state.snapshotMode,confirmed:initial,desired:initial,running:false,promise:null};
     }
-    var operation=monitorSwitch;operation.desired=requested;operation.forceSnapshot=operation.streaming&&operation.snapshotMode&&!operation.context;syncMonitorSelection(requested,operation.running||requested!==operation.confirmed);
+    var operation=monitorSwitch;operation.desired=requested;operation.forceSnapshot=operation.streaming&&operation.snapshotMode&&!operation.context||!!(operation.capture&&operation.capture.target===requested&&!operation.capture.frameHandle&&operation.capture.label.indexOf("delayed")>=0);syncMonitorSelection(requested,operation.running||requested!==operation.confirmed);
     if(operation.running)return operation.promise;
     operation.running=true;
     operation.promise=(async function(){
       try{
         while(currentMonitorSwitch(operation)&&(operation.desired!==operation.confirmed||operation.forceSnapshot)){
           var target=operation.desired;operation.forceSnapshot=false;
-          if(operation.streaming&&operation.context)await realtimePost(operation.context,"switch",{monitorId:target});
+          if(operation.streaming&&operation.context){
+            clearMonitorObservation(operation);
+            var capture={target:target,startedAt:Date.now(),label:"Switching screen…"};operation.capture=capture;
+            var switched=await realtimePost(operation.context,"switch",{monitorId:target});
+            capture.confirmation=switched.captureConfirmation;capture.acceptedMs=Date.now()-capture.startedAt;capture.revision=switched.monitorRevision;capture.generation=switched.generation;
+            capture.label=switched.captureConfirmation?"Screen request accepted · waiting for agent capture…":"Screen request sent · capture confirmation requires Agent 2.6.16.";
+            if(switched.captureConfirmation){
+              capture.timer=setTimeout(function(){if(currentMonitorSwitch(operation)&&operation.capture===capture){capture.label="Screen confirmation delayed · select the screen again to retry.";clearMonitorObservation(operation);monitorProgress(operation);recordMonitorTiming(capture)}},10000);
+              if(operation.context.monitorReady)monitorCaptureReady(operation.context,operation.context.monitorReady);
+            }else recordMonitorTiming(capture);
+          }
           else if(operation.streaming&&operation.snapshotMode){var settings=displaySettings(true);await commandForDevice(operation.deviceId,"stream-config",{active:true,monitorId:target,maxWidth:Math.min(1920,Number(settings.maxWidth||1920)),quality:82,fps:8},true)}
           if(!currentMonitorSwitch(operation))return;
           operation.confirmed=target;state.selected.selectedMonitorId=target;localStorage.setItem("relaydesk-monitor:"+operation.deviceId,target);
           if(operation.snapshotMode&&operation.streaming){state.frameEtag="";await refreshFrame(true)}
         }
-      }catch(error){if(currentMonitorSwitch(operation)){operation.desired=operation.confirmed;toast(error.message,true)}}
+      }catch(error){if(currentMonitorSwitch(operation)){clearMonitorObservation(operation);operation.capture=null;operation.desired=operation.confirmed;toast(error.message,true)}}
       finally{operation.running=false;if(currentMonitorSwitch(operation))syncMonitorSelection(operation.desired,false)}
     })();
     return operation.promise;

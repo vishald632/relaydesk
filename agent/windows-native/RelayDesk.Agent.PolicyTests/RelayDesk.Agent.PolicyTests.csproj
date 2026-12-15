@@ -5,6 +5,7 @@
     <SupportedOSPlatformVersion />
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="..\RelayDesk.Agent.Core\CaptureResourceCache.cs" Link="CaptureResourceCache.cs" />
     <Compile Include="..\RelayDesk.Agent.Core\LiveInputExecution.cs" Link="LiveInputExecution.cs" />
     <Compile Include="..\RelayDesk.Agent.Desktop\NativeClipboardSync.cs" Link="NativeClipboardSync.cs" />
     <Compile Include="..\RelayDesk.Agent.Core\ServiceIdentityPolicy.cs" Link="ServiceIdentityPolicy.cs" />

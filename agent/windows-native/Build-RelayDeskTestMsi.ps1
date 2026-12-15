@@ -29,7 +29,7 @@ if (-not (Get-Command wix.exe -ErrorAction SilentlyContinue)) {
   throw "WiX Toolset v4 or later is not installed. Install the official WiX .NET tool, reopen PowerShell, and run this script again."
 }
 
-Write-Host "Building RelayDesk 2.6.15 controlled-test MSI..." -ForegroundColor Cyan
+Write-Host "Building RelayDesk 2.6.16 controlled-test MSI..." -ForegroundColor Cyan
 & "$PSScriptRoot\build-release.ps1" `
   -Runtime $Runtime `
   -BaselineMsiPath $BaselineMsiPath `
@@ -39,8 +39,8 @@ Write-Host "Building RelayDesk 2.6.15 controlled-test MSI..." -ForegroundColor C
   -BuildMsi
 if ($LASTEXITCODE -ne 0) { throw "RelayDesk MSI build failed." }
 
-$releaseRoot = Join-Path $PSScriptRoot "artifacts\RelayDesk-Native-2.6.15-$Runtime"
-$msi = Join-Path $releaseRoot "RelayDesk-2.6.15-$Runtime.msi"
+$releaseRoot = Join-Path $PSScriptRoot "artifacts\RelayDesk-Native-2.6.16-$Runtime"
+$msi = Join-Path $releaseRoot "RelayDesk-2.6.16-$Runtime.msi"
 $certificate = Join-Path $PSScriptRoot "artifacts\test-signing\RelayDesk-Development-Test.cer"
 if (-not (Test-Path $msi)) { throw "The MSI build completed without producing $msi" }
 if (-not (Test-Path $certificate)) { throw "The test certificate was not exported." }
@@ -58,4 +58,4 @@ Write-Host "Release information: $(Join-Path $releaseRoot 'release.json')"
 Write-Host "Upload those two files in Dashboard > Enroll device > Publish Windows installer. Build once; reuse for new devices."
 
 Write-Host "Size report: $(Join-Path $releaseRoot 'packaging-report.json')"
-Write-Host "Optional technician viewer: $(Join-Path $releaseRoot 'RelayDesk-Technician-Viewer-2.6.15-win-x64.zip')"
+Write-Host "Optional technician viewer: $(Join-Path $releaseRoot 'RelayDesk-Technician-Viewer-2.6.16-win-x64.zip')"

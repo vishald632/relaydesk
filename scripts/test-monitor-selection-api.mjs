@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {sqlite,env,request,owner} from './test-saas.mjs';
 async function result(path,options={},status=200){const response=await request(path,options);assert.equal(response.status,status,await response.clone().text());return response.json();}
+const signals=[];
+env.SIGNAL_HUB={idFromName:id=>id,get:id=>({fetch:async(url,options)=>{if(url.endsWith('/notify'))signals.push({deviceId:id,...JSON.parse(options.body)});return Response.json({ok:true});}})};
 const device=await result('/api/admin/agents',{cookie:owner,method:'POST',body:{name:'Two-screen switch fixture'}},201);
 const root='/api/admin/devices/'+device.agentId;
 const agentHeaders={authorization:'Bearer '+device.config.secret};
@@ -11,15 +13,28 @@ env.REALTIME_SFU_APP_ID='fixture-only';env.REALTIME_SFU_BEARER_TOKEN='fixture-on
 const start=await result(root+'/realtime/start',{cookie:owner,method:'POST',body:{viewerId:'two-screen-viewer',monitorId:'display-0'}},202);
 sqlite.prepare("UPDATE realtime_streams SET publisher_session_id='existing-publisher',publisher_mid='0',publisher_connected_at=? WHERE device_id=?").run(Date.now(),device.agentId);
 for(const monitorId of ['display-1','display-0','display-1','display-0']){
+ const beforeSignals=signals.length;
  const switched=await result(root+'/realtime/switch',{cookie:owner,method:'POST',body:{monitorId}});
+ assert.equal(signals.length,beforeSignals+1,'Every accepted monitor switch must wake the agent immediately');
+ assert.equal(signals.at(-1).type,'realtime.changed');assert.equal(signals.at(-1).monitorId,monitorId);assert.equal(signals.at(-1).monitorRevision,switched.monitorRevision);assert.equal(switched.notified,true);
+ assert.equal(switched.captureConfirmation,false,'Existing agents must not claim capture confirmation support');
  assert.equal(switched.monitorId,monitorId);assert.equal(switched.generation,start.generation);
  const stream=sqlite.prepare('SELECT * FROM realtime_streams WHERE device_id=?').get(device.agentId);
  assert.equal(stream.monitor_id,monitorId);assert.equal(stream.publisher_session_id,'existing-publisher','Screen switch must retain the existing publication');
  assert.equal(sqlite.prepare('SELECT selected_monitor_id FROM devices WHERE id=?').get(device.agentId).selected_monitor_id,monitorId);
  const agentState=await result('/api/agent/realtime/state?agentId='+device.agentId,{headers:agentHeaders});
+ assert.equal(agentState.monitorRevision,switched.monitorRevision);
+ const status={generation:start.generation,sessionId:'existing-publisher',connected:true,monitorId,monitorRevision:switched.monitorRevision,monitorReady:true,telemetry:{qualityProfile:'high'}};
+ await result('/api/agent/realtime/status?agentId='+device.agentId,{method:'POST',headers:agentHeaders,body:status});
+ assert.equal(signals.at(-1).type,'monitor.capture_ready');assert.equal(signals.at(-1).monitorRevision,switched.monitorRevision);
+ const signalCount=signals.length;
+ await result('/api/agent/realtime/status?agentId='+device.agentId,{method:'POST',headers:agentHeaders,body:{...status,monitorRevision:switched.monitorRevision-1}});
+ assert.equal(signals.length,signalCount,'A stale A→B→A acknowledgement must not confirm the current selection');
  assert.equal(agentState.monitorId,monitorId);assert.equal(agentState.monitor.id,monitorId);assert.equal(agentState.generation,start.generation);
 }
+const acceptedSignalCount=signals.length;
 for(const monitorId of ['all','missing-screen'])await result(root+'/realtime/switch',{cookie:owner,method:'POST',body:{monitorId}},400);
+assert.equal(signals.length,acceptedSignalCount,'Invalid monitors must never wake capture');
 const login=await request('/api/auth/login',{method:'POST',body:{email:'owner@example.test',password:'Beta-test-password-2026!'}});assert.equal(login.status,200);
 const second=login.headers.get('set-cookie').split(';')[0];
 await result(root+'/realtime/start',{cookie:second,method:'POST',body:{viewerId:'two-screen-observer',viewOnly:true}},202);
