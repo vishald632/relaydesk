@@ -1,0 +1,90 @@
+{
+  "version": "2.5.46",
+  "nativeAgentVersion": "2.6.15",
+  "deployedAt": "2026-12-15T06:14:32.028Z",
+  "origin": "https://support.printnexas.com",
+  "worker": "relaydesk-production",
+  "status": "Ready",
+  "trafficPercent": 100,
+  "workerVersionId": "73c99437-ed44-4fb4-aa21-87a1ff969e19",
+  "previousWorkerVersionId": "533fbf46-8376-4e0b-a1ef-18535c3d6489",
+  "bundleSha256": "7bd707b4242e80a1efcff040ad9202b9655b56dd01fc62d50770fc79d42ede95",
+  "previousBundleSha256": "b6627909a635d0861c89b239c0c87a878b916132e93e76d7e176ffd4e924d8e2",
+  "applicationCommit": "bc084ac2b1e75505c379f34fce030952dd8c1392",
+  "packagingCommit": "08bdda1333bb83ce3f8446f620c337d51901ccc8",
+  "pullRequest": "https://github.com/vishald632/relaydesk/pull/50",
+  "deploymentMethod": "Cloudflare Quick Edit, existing Worker code only; tested compiled bundle verified by SHA-256 before publication",
+  "preserved": [
+    "runtime variables",
+    "secrets",
+    "DB, BUCKET and SIGNAL_HUB bindings",
+    "schedules",
+    "browser transport preparation",
+    "ICE behavior",
+    "remote input",
+    "existing users and devices"
+  ],
+  "migrationsApplied": false,
+  "installerPublished": false,
+  "databaseRestoreBookmark": "000022d2-000020e4-00005142-afb7d4de1834a5932b999538125407de",
+  "countsBefore": {
+    "users": 6,
+    "devices": 14,
+    "workspaces": 5,
+    "migrations": 28
+  },
+  "countsAfter": {
+    "users": 6,
+    "devices": 14,
+    "workspaces": 5,
+    "migrations": 28
+  },
+  "verification": {
+    "fullProjectCheck": "passed",
+    "workerApiIntegration": "passed",
+    "subscriptionRaceTests": "passed",
+    "sourcePinCheck": "passed",
+    "wranglerDryRun": "passed",
+    "homepageHttpStatus": 200,
+    "publishedJsCssAssetsHashVerified": 10
+  },
+  "benchmark": {
+    "baseline": "2.5.45",
+    "method": "SQLite-backed Worker fixture; artificial 20ms per database binding call; same cold and repeat flows on both versions",
+    "results": [
+      {
+        "phase": "cold preparation",
+        "beforeTrips": 10,
+        "afterTrips": 8,
+        "beforeMs": 210,
+        "afterMs": 170
+      },
+      {
+        "phase": "repeat preparation",
+        "beforeTrips": 10,
+        "afterTrips": 8,
+        "beforeMs": 207,
+        "afterMs": 168
+      },
+      {
+        "phase": "cold subscription",
+        "beforeTrips": 8,
+        "afterTrips": 6,
+        "beforeMs": 167,
+        "afterMs": 125
+      },
+      {
+        "phase": "repeat subscription",
+        "beforeTrips": 8,
+        "afterTrips": 6,
+        "beforeMs": 165,
+        "afterMs": 126
+      }
+    ],
+    "limitation": "Preparation includes synchronous fixture cleanup. Production background cleanup differs. These are request fixture timings, not physical time to first video."
+  },
+  "physicalChrome": {
+    "baselineFirstFrameMs": 14466,
+    "afterDeployment": "pending fresh cold and repeat speed reports from user's Chrome; no claim of measured first-frame improvement"
+  }
+}

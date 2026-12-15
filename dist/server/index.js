@@ -2097,14 +2097,15 @@ async function prepareViewerTransport(env, user, deviceId, viewer, row, ctx, vie
     const transport = await sfuRequest(env, `/sessions/${encodeURIComponent(session.sessionId)}/datachannels/establish`, { body: { dataChannel: { location: "remote", dataChannelName: "server-events" } } });
     const channelId = transport.dataChannel?.id;
     if (!Number.isInteger(channelId) || channelId < 0 || channelId > 65534) throw new HttpError(502, "Cloudflare returned an incomplete browser transport.");
-    await dbRun(env, "UPDATE realtime_tracks SET transport_channel_id = ?, updated_at = ? WHERE session_id = ?", channelId, Date.now(), session.sessionId);
     if (transport.sessionDescription?.type !== "offer" || !transport.sessionDescription.sdp) throw new HttpError(502, "Cloudflare returned an incomplete browser transport offer.");
-    const fresh = await ensureRealtimeRow(env, deviceId);
-    if (!realtimeActive(fresh) || fresh.generation !== row.generation) throw new HttpError(409, "This screen stream was replaced.");
-    // A stale in-flight prepare cannot replace a newer receiver on the same viewer.
-    const assigned = await dbRun(env, "UPDATE realtime_viewer_leases SET subscriber_session_id = ?, updated_at = ? WHERE id = ? AND expires_at > ? AND generation = ? AND subscriber_session_id IS ?", session.sessionId, Date.now(), viewer.id, Date.now(), row.generation, viewer.subscriber_session_id);
+    const now = Date.now();
+    const operations = [
+      {sql: "UPDATE realtime_tracks SET transport_channel_id = ?, updated_at = ? WHERE session_id = ? AND device_id = ? AND owner_user_id = ? AND role = 'viewer' AND transport_state = 1 AND close_pending = 0", values: [channelId, now, session.sessionId, deviceId, user.id]},
+      {sql: "UPDATE realtime_viewer_leases SET subscriber_session_id = ?, updated_at = ? WHERE id = ? AND device_id = ? AND owner_user_id = ? AND security_session_id = ? AND expires_at > ? AND generation = ? AND subscriber_session_id IS ? AND EXISTS (SELECT 1 FROM realtime_streams WHERE device_id = ? AND generation = ? AND desired_active = 1 AND local_paused = 0 AND lease_until > ?) AND EXISTS (SELECT 1 FROM realtime_tracks WHERE session_id = ? AND device_id = ? AND owner_user_id = ? AND transport_state = 1 AND close_pending = 0 AND transport_channel_id = ?)", values: [session.sessionId, now, viewer.id, deviceId, user.id, user.securitySessionId, now, row.generation, viewer.subscriber_session_id, deviceId, row.generation, now, session.sessionId, deviceId, user.id, channelId]},
+    ];
+    if (viewer.subscriber_session_id) operations.push({sql: "UPDATE realtime_tracks SET close_pending = 1, updated_at = ? WHERE session_id = ? AND role = 'viewer' AND EXISTS (SELECT 1 FROM realtime_viewer_leases WHERE id = ? AND subscriber_session_id = ?)", values: [now, viewer.subscriber_session_id, viewer.id, session.sessionId]});
+    const [, assigned] = await dbWriteBatch(env, operations);
     if (!assigned.meta?.changes) throw new HttpError(409, "This viewer closed or changed while preparing its connection.");
-    if (viewer.subscriber_session_id) await dbRun(env, "UPDATE realtime_tracks SET close_pending = 1, updated_at = ? WHERE session_id = ? AND role = 'viewer'", Date.now(), viewer.subscriber_session_id);
     await scheduleRealtimeCleanup(env, deviceId, ctx);
     return json({ preparedSessionId: session.sessionId, preparedAt: Date.now(), dataChannelId: channelId, sessionDescription: transport.sessionDescription });
   } catch (error) {
@@ -2156,19 +2157,20 @@ async function subscribeRealtime(request, env, user, deviceId, ctx) {
   }
   const result = subscription.tracks?.[0];
   if (result?.mid == null || subscription.sessionDescription?.type !== "offer") throw new HttpError(502, "Cloudflare returned an incomplete subscription.");
-  if (transport) await dbRun(env, "UPDATE realtime_tracks SET mid = ?, transport_state = 4, updated_at = ? WHERE session_id = ?", String(result.mid), Date.now(), session.sessionId);
-  else await dbRun(env, "INSERT INTO realtime_tracks (session_id, device_id, owner_user_id, generation, role, mid, updated_at) VALUES (?, ?, ?, ?, 'viewer', ?, ?)", session.sessionId, deviceId, user.id, row.generation, String(result.mid), Date.now());
-  const fresh = await ensureRealtimeRow(env, deviceId);
-  if (!realtimeActive(fresh) || fresh.generation !== row.generation || fresh.publisher_session_id !== row.publisher_session_id) {
-    await dbRun(env, "UPDATE realtime_tracks SET close_pending = 1 WHERE session_id = ?", session.sessionId);
-    await scheduleRealtimeCleanup(env, deviceId, ctx);
-    throw new HttpError(409, "This stream was replaced. Reconnect the viewer.");
-  }
-  const assigned = await dbRun(env, "UPDATE realtime_viewer_leases SET subscriber_session_id = ?, generation = ?, updated_at = ? WHERE id = ? AND expires_at > ?", session.sessionId, row.generation, Date.now(), viewer.id, Date.now());
+  const now = Date.now();
+  const trackWrite = transport
+    ? {sql: "UPDATE realtime_tracks SET mid = ?, transport_state = 4, updated_at = ? WHERE session_id = ? AND device_id = ? AND owner_user_id = ? AND transport_state = 3 AND close_pending = 0", values: [String(result.mid), now, session.sessionId, deviceId, user.id]}
+    : {sql: "INSERT INTO realtime_tracks (session_id, device_id, owner_user_id, generation, role, mid, updated_at) VALUES (?, ?, ?, ?, 'viewer', ?, ?)", values: [session.sessionId, deviceId, user.id, row.generation, String(result.mid), now]};
+  // Check the current publication and viewer in the same transaction as the
+  // assignment. A slow SFU response cannot overwrite a newer receiver.
+  const [, assigned] = await dbWriteBatch(env, [trackWrite, {
+    sql: "UPDATE realtime_viewer_leases SET subscriber_session_id = ?, generation = ?, updated_at = ? WHERE id = ? AND device_id = ? AND owner_user_id = ? AND security_session_id = ? AND expires_at > ? AND generation = ? AND subscriber_session_id IS ? AND EXISTS (SELECT 1 FROM realtime_streams WHERE device_id = ? AND generation = ? AND publisher_session_id = ? AND desired_active = 1 AND local_paused = 0 AND lease_until > ?) AND EXISTS (SELECT 1 FROM realtime_tracks WHERE session_id = ? AND device_id = ? AND owner_user_id = ? AND generation = ? AND role = 'viewer' AND close_pending = 0 AND mid = ?)",
+    values: [session.sessionId, row.generation, now, viewer.id, deviceId, user.id, user.securitySessionId, now, viewer.generation, viewer.subscriber_session_id, deviceId, row.generation, row.publisher_session_id, now, session.sessionId, deviceId, user.id, row.generation, String(result.mid)],
+  }]);
   if (!assigned.meta?.changes) {
-    await dbRun(env, "UPDATE realtime_tracks SET close_pending = 1 WHERE session_id = ?", session.sessionId);
+    await dbRun(env, "UPDATE realtime_tracks SET close_pending = 1 WHERE session_id = ? AND device_id = ? AND owner_user_id = ?", session.sessionId, deviceId, user.id);
     await scheduleRealtimeCleanup(env, deviceId, ctx);
-    throw new HttpError(409, "This viewer was closed while connecting.");
+    throw new HttpError(409, "This stream or viewer changed while connecting. Reconnect the viewer.");
   }
   return json({ subscriberSessionId: session.sessionId, sessionDescription: subscription.sessionDescription, publisherSessionId: row.publisher_session_id });
 }
