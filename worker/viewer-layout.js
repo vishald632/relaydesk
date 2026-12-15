@@ -1,6 +1,6 @@
 export const viewerLayoutStyle=String.raw`
 body.viewer-window.viewer-layout-ready .viewer.stats-hidden .monitor-strip,body.viewer-window.viewer-layout-ready .viewer.stats-compact .monitor-strip{display:flex}
-body.viewer-window.viewer-layout-ready .monitor-strip{gap:.35rem;max-width:calc(100% - 1rem);padding:.3rem}
+body.viewer-window.viewer-layout-ready .monitor-strip{gap:.35rem;padding:.3rem}
 body.viewer-window.viewer-layout-ready .monitor-tile{min-width:0;max-width:13rem;flex:0 0 auto;grid-template-columns:1.8rem minmax(0,1fr);min-height:2.75rem;padding:.35rem .5rem}
 body.viewer-window.viewer-layout-ready .monitor-tile>span:last-child{min-width:0}
 body.viewer-window.viewer-layout-ready .monitor-thumb{width:1.8rem;min-width:0;max-width:100%;height:auto;aspect-ratio:16/10;object-fit:cover}
@@ -14,6 +14,12 @@ body.viewer-window.viewer-layout-ready .viewer-head{min-height:3.1rem;margin:0;b
 body.viewer-window.viewer-layout-ready .viewer-head>div:first-child{min-width:0;flex:1}
 body.viewer-window.viewer-layout-ready .viewer-head h2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 body.viewer-window.viewer-layout-ready .viewer-head-actions{flex-wrap:nowrap;gap:.4rem}
+body.viewer-window.viewer-layout-ready .viewer-head{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto) auto}
+body.viewer-window.viewer-layout-ready .viewer-head>div:first-child{grid-column:1;grid-row:1}
+body.viewer-window.viewer-layout-ready .viewer-head-actions{grid-column:3;grid-row:1;justify-self:end}
+body.viewer-window.viewer-layout-ready .viewer-head #monitorStrip{position:static;grid-column:2;grid-row:1;justify-self:center;left:auto;right:auto;top:auto;bottom:auto;transform:none;width:max-content;min-width:0;max-width:min(44vw,32rem);margin:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;backdrop-filter:none;overflow-x:auto;opacity:1}
+@media(max-width:900px){body.viewer-window.viewer-layout-ready .viewer-head{grid-template-columns:minmax(0,1fr) auto}body.viewer-window.viewer-layout-ready .viewer-head-actions{grid-column:2}body.viewer-window.viewer-layout-ready .viewer-head #monitorStrip{grid-column:1/-1;grid-row:2;max-width:100%;width:auto;justify-self:stretch;justify-content:flex-start;padding-top:.25rem}}
+
 body.viewer-window.viewer-layout-ready .viewer-head #headerFullscreen{display:inline-flex;min-height:2.4rem;font-size:.76rem}
 body.viewer-window.viewer-layout-ready .viewer-head #controlState{background:var(--panel2);color:var(--text);font-size:.72rem;white-space:nowrap}
 body.viewer-window.viewer-layout-ready .viewer-toolbar{display:flex;flex-wrap:wrap;justify-content:center;width:max-content;max-width:calc(100% - 1rem);left:50%;right:auto;transform:translateX(-50%);gap:.3rem;padding:.35rem;border-radius:.75rem;bottom:max(.5rem,env(safe-area-inset-bottom))}
@@ -85,6 +91,10 @@ export const viewerLayoutScript=String.raw`
   function installCleanViewerLayout(){
     var toolbar=$("viewerToolbar");if(!popupMode||toolbar.dataset.layoutReady)return;toolbar.dataset.layoutReady="1";
     document.body.classList.add("viewer-layout-ready");
+    // Keep screen controls in the header's normal layout, outside the remote input surface.
+    var monitorStrip=$("monitorStrip"),header=document.querySelector(".viewer-head"),headerActions=header.querySelector(".viewer-head-actions");
+    if(monitorStrip)header.insertBefore(monitorStrip,headerActions);
+    if(window.ResizeObserver)new ResizeObserver(function(){syncMobileViewport();applyViewerScale()}).observe(header);
     document.body.classList.toggle("viewer-touch",(navigator.maxTouchPoints||0)>0||window.matchMedia("(any-pointer:coarse)").matches);
     var display=document.querySelector('[data-panel="Display"]'),input=document.querySelector('[data-panel="Input"]'),settings=$("mobileViewSettingsDrawer");
     display.appendChild(settings.querySelector(".mobile-setting-grid"));
