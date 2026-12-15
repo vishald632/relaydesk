@@ -8,13 +8,13 @@ import {validatePreviewResources,validatePreviewSecrets,validatePreviewBuildBran
 import {inspectRelease} from './release-audit.mjs';
 const projectRoot=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 export const previewWorker='relaydesk-preview-3c7bd3fb';
-export const sourceCommit='9b742d79fc92fd25b1b6e0cf5f17531253d25b78';
+export const sourceCommit='8a68bc92286f365ee77d69c5b7f589dc92f9d662';
 export const normalizedHash=value=>createHash('sha256').update(value.replace(/\r\n/g,'\n')).digest('hex');
 export async function checkReviewSource(root=projectRoot){
- const manifest=JSON.parse(await readFile(resolve(root,'docs/releases/dashboard-review-2.5.47.json'),'utf8'));
+ const manifest=JSON.parse(await readFile(resolve(root,'docs/releases/dashboard-review-2.5.48.json'),'utf8'));
  assert.equal(manifest.schemaVersion,1,'Unsupported review manifest');assert.equal(manifest.applicationCommit,sourceCommit,'Unexpected application source');
- assert.equal(manifest.dashboard,'2.5.47');assert.equal(manifest.agent,'2.6.15');assert.ok(Array.isArray(manifest.files)&&manifest.files.length>100,'Incomplete review source manifest');
- const paths=new Set();for(const file of manifest.files){assert.ok(typeof file.path==='string'&&!isAbsolute(file.path)&&!file.path.split(/[\\/]/).includes('..')&&!paths.has(file.path),'Invalid source path');assert.match(file.sha256,/^[a-f0-9]{64}$/);paths.add(file.path);assert.ok(['text-lf','bytes'].includes(file.encoding),'Unknown source encoding');const data=await readFile(resolve(root,file.path));assert.equal(file.encoding==='bytes'?createHash('sha256').update(data).digest('hex'):normalizedHash(data.toString('utf8')),file.sha256,'Review source differs: '+file.path+'. Use a fresh release/startup-bootstrap-batching download.');}
+ assert.equal(manifest.dashboard,'2.5.48');assert.equal(manifest.agent,'2.6.15');assert.ok(Array.isArray(manifest.files)&&manifest.files.length>100,'Incomplete review source manifest');
+ const paths=new Set();for(const file of manifest.files){assert.ok(typeof file.path==='string'&&!isAbsolute(file.path)&&!file.path.split(/[\\/]/).includes('..')&&!paths.has(file.path),'Invalid source path');assert.match(file.sha256,/^[a-f0-9]{64}$/);paths.add(file.path);assert.ok(['text-lf','bytes'].includes(file.encoding),'Unknown source encoding');const data=await readFile(resolve(root,file.path));assert.equal(file.encoding==='bytes'?createHash('sha256').update(data).digest('hex'):normalizedHash(data.toString('utf8')),file.sha256,'Review source differs: '+file.path+'. Use a fresh fix/monitor-switching-layout download.');}
  const pkg=JSON.parse(await readFile(resolve(root,'package.json'),'utf8'));assert.equal(pkg.version,manifest.dashboard,'Review version mismatch');return manifest;
 }
 async function exists(path){try{await access(path);return true}catch{return false}}
@@ -37,21 +37,21 @@ export async function verifyPreviewAssets(origin,assets,fetcher=fetch){
  return entries.length;
 }
 export async function deployReview({root=projectRoot,stateDirectory,run,fetcher=fetch,assets}={}){
- validatePreviewBuildBranch();await checkReviewSource(root);const audit=await inspectRelease(root);assert.equal(audit.versions.dashboard,'2.5.47');assert.equal(audit.versions.native,'2.6.15');
+ validatePreviewBuildBranch();await checkReviewSource(root);const audit=await inspectRelease(root);assert.equal(audit.versions.dashboard,'2.5.48');assert.equal(audit.versions.native,'2.6.15');
  const {resources,secrets}=await loadSavedPreview(stateDirectory||await locateSavedPreview({root}));
  const productionConfig=await readFile(resolve(root,'wrangler.toml'));
  const origin=await executePreview(resources,secrets,{root,run});
  assert.ok(productionConfig.equals(await readFile(resolve(root,'wrangler.toml'))),'The production configuration changed unexpectedly');
  assets=assets||(await import(pathToFileURL(resolve(root,'dist/server/admin-ui-assets.js')).href+'?review='+Date.now())).adminUiAssets;
  let verifiedAssets;try{verifiedAssets=await verifyPreviewAssets(origin,assets,fetcher)}catch(error){throw Error('Staging upload completed at '+origin+', but served-asset verification failed: '+error.message+'. Preserve the saved setup and keys; do not regenerate them. Production was not targeted.')}
- const report={schemaVersion:1,checkedAt:new Date().toISOString(),dashboard:'2.5.47',agent:'2.6.15',applicationCommit:sourceCommit,origin,workerName:resources.workerName,resourceName:resources.resourceName,databaseId:resources.databaseId,migrationCount:audit.migrations.count,verifiedAssets,scope:'Staging upload and served console assets verified. Production was not targeted. No owner, device, password, migration or key was created or changed by this runner.'};
+ const report={schemaVersion:1,checkedAt:new Date().toISOString(),dashboard:'2.5.48',agent:'2.6.15',applicationCommit:sourceCommit,origin,workerName:resources.workerName,resourceName:resources.resourceName,databaseId:resources.databaseId,migrationCount:audit.migrations.count,verifiedAssets,scope:'Staging upload and served console assets verified. Production was not targeted. No owner, device, password, migration or key was created or changed by this runner.'};
  await mkdir(resolve(root,'.relaydesk-preview'),{recursive:true,mode:0o700});await writeFile(resolve(root,'.relaydesk-preview/review-report.json'),JSON.stringify(report,null,2)+'\n',{mode:0o600});return report;
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){try{
  assert.ok(Number(process.versions.node.split('.')[0])>=24,'Install Node.js 24 or newer first');
  const [mode,directory]=process.argv.slice(2);assert.ok(['source','check','locate','deploy'].includes(mode)&&process.argv.length<=4,'Usage: node scripts/dashboard-review.mjs source|check|locate|deploy [saved-state-directory]');
  if(mode==='source'){await checkReviewSource();console.log('Combined review source verified. No build or cloud request was made.')}
- else if(mode==='check'){await checkReviewSource();await inspectRelease();console.log('Combined Dashboard 2.5.47 source and build verified. Agent 2.6.15. No cloud request was made.')}
+ else if(mode==='check'){await checkReviewSource();await inspectRelease();console.log('Combined Dashboard 2.5.48 source and build verified. Agent 2.6.15. No cloud request was made.')}
  else if(mode==='locate')console.log(await locateSavedPreview({explicit:directory||process.env.RELAYDESK_PREVIEW_STATE_DIR}));
- else{const report=await deployReview({stateDirectory:directory});console.log('Staging ready: '+report.origin+'\nDashboard 2.5.47 console assets verified ('+report.verifiedAssets+').\nSign in with your existing PREVIEW owner. Production logins/devices are separate.\nNo preview owner yet? Open '+report.origin+'/setup and use the ORIGINAL saved BOOTSTRAP_TOKEN locally. Never paste keys into chat.\nReview guide: docs/dashboard-review.md\nPrivate result: .relaydesk-preview/review-report.json')}
+ else{const report=await deployReview({stateDirectory:directory});console.log('Staging ready: '+report.origin+'\nDashboard 2.5.48 console assets verified ('+report.verifiedAssets+').\nSign in with your existing PREVIEW owner. Production logins/devices are separate.\nNo preview owner yet? Open '+report.origin+'/setup and use the ORIGINAL saved BOOTSTRAP_TOKEN locally. Never paste keys into chat.\nReview guide: docs/dashboard-review.md\nPrivate result: .relaydesk-preview/review-report.json')}
 }catch(error){console.error(error.message);process.exitCode=1}}
