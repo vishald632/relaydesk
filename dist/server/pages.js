@@ -562,7 +562,7 @@ ${viewerLifecycleScript}
     if(!currentMonitorSwitch(operation)||!capture||capture.ready||Number(message.generation)!==Number(capture.generation)||Number(message.monitorRevision)!==Number(capture.revision)||message.monitorId!==capture.target)return;
     capture.ready=true;capture.captureReadyMs=Date.now()-capture.startedAt;capture.label="Agent capture ready · waiting for a browser frame…";monitorProgress(operation);
     var video=$("realtimeScreen");
-    if(!video||typeof video.requestVideoFrameCallback!=="function"){capture.label="Agent capture ready · browser frame timing unavailable.";clearTimeout(capture.timer);monitorProgress(operation);return}
+    if(!video||typeof video.requestVideoFrameCallback!=="function"){capture.label="Agent capture ready · browser frame timing unavailable.";clearTimeout(capture.timer);monitorProgress(operation);recordMonitorTiming(capture);return}
     capture.frameHandle=video.requestVideoFrameCallback(function(){
       if(!currentMonitorSwitch(operation)||operation.capture!==capture)return;
       capture.frameHandle=null;clearTimeout(capture.timer);capture.nextFrameMs=Date.now()-capture.startedAt;
@@ -570,7 +570,7 @@ ${viewerLifecycleScript}
       monitorProgress(operation);recordMonitorTiming(capture);
     });
   }
-  function recordMonitorTiming(capture){if(typeof window==="undefined")return;var entries=window.relaydeskMonitorTimings||(window.relaydeskMonitorTimings=[]);entries.push({monitorId:capture.target,revision:capture.revision,acceptedMs:capture.acceptedMs,captureReadyMs:capture.captureReadyMs,nextBrowserFrameMs:capture.nextFrameMs,status:capture.label});if(entries.length>30)entries.shift()}
+  function recordMonitorTiming(capture){if(typeof window==="undefined")return;var entries=window.relaydeskMonitorTimings||(window.relaydeskMonitorTimings=[]);entries.push({monitorId:capture.target,revision:capture.revision,queueMs:capture.queueMs,acceptedMs:capture.acceptedMs,captureReadyMs:capture.captureReadyMs,nextBrowserFrameMs:capture.nextFrameMs,status:capture.label});if(entries.length>30)entries.shift()}
   function currentMonitorSwitch(operation){return !!(operation&&monitorSwitch===operation&&state.selected&&state.selected.id===operation.deviceId&&state.realtimeContext===operation.context&&state.streaming===operation.streaming&&!!state.snapshotMode===operation.snapshotMode)}
   function syncMonitorSelection(monitorId,busy){
     $("monitorSelect").value=monitorId;syncToolbarControls();
@@ -580,6 +580,7 @@ ${viewerLifecycleScript}
     monitorProgress(monitorSwitch);
   }
   async function applySettings(){
+    var requestedAt=Date.now();
     var device=state.selected;if(!device)return;
     var requested=$("monitorSelect").value;
     if(!Array.from($("monitorSelect").options).some(function(option){return option.value===requested}))return;
@@ -587,7 +588,11 @@ ${viewerLifecycleScript}
       var initial=Array.from($("monitorSelect").options).some(function(option){return option.value===device.selectedMonitorId})?device.selectedMonitorId:$("monitorSelect").options[0].value;
       monitorSwitch={deviceId:device.id,context:state.realtimeContext,streaming:state.streaming,snapshotMode:!!state.snapshotMode,confirmed:initial,desired:initial,running:false,promise:null};
     }
-    var operation=monitorSwitch;operation.desired=requested;operation.forceSnapshot=operation.streaming&&operation.snapshotMode&&!operation.context||!!(operation.capture&&operation.capture.target===requested&&!operation.capture.frameHandle&&operation.capture.label.indexOf("delayed")>=0);syncMonitorSelection(requested,operation.running||requested!==operation.confirmed);
+    var operation=monitorSwitch;
+    // Time the latest distinct choice from the click, even if another switch is pending.
+    // Repeated clicks on the same queued target do not reset the clock.
+    if(!operation.running||operation.desired!==requested)operation.requestedAt=requestedAt;
+    operation.desired=requested;operation.forceSnapshot=operation.streaming&&operation.snapshotMode&&!operation.context||!!(operation.capture&&operation.capture.target===requested&&!operation.capture.frameHandle&&operation.capture.label.indexOf("delayed")>=0);syncMonitorSelection(requested,operation.running||requested!==operation.confirmed);
     if(operation.running)return operation.promise;
     operation.running=true;
     operation.promise=(async function(){
@@ -596,7 +601,9 @@ ${viewerLifecycleScript}
           var target=operation.desired;operation.forceSnapshot=false;
           if(operation.streaming&&operation.context){
             clearMonitorObservation(operation);
-            var capture={target:target,startedAt:Date.now(),label:"Switching screen…"};operation.capture=capture;
+            var capture={target:target,startedAt:operation.requestedAt,
+              queueMs:Math.max(0,Date.now()-operation.requestedAt),label:"Switching screen…"};
+            operation.capture=capture;
             var switched=await realtimePost(operation.context,"switch",{monitorId:target});
             capture.confirmation=switched.captureConfirmation;capture.acceptedMs=Date.now()-capture.startedAt;capture.revision=switched.monitorRevision;capture.generation=switched.generation;
             capture.label=switched.captureConfirmation?"Screen request accepted · waiting for agent capture…":"Screen request sent · capture confirmation requires Agent 2.6.16.";

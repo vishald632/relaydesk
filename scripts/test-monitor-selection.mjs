@@ -88,3 +88,87 @@ console.log('Monitor selection passed: immediate visible selector, screen 1â†’2â
  f.pending[1].resolve({ok:true});await retry;
 }
 console.log('Monitor readiness passed: accepted/capture/browser stages, stale revision rejection, early-signal race, closed-viewer isolation and retryable timeout.');
+
+// Start on screen 1. Request screen 2, then immediately ask to return to 1.
+// Use a deterministic clock to separate actual click time from dispatch time.
+{
+ const f=fixture();
+ let now=1000;
+ f.context.Date={now:()=>now};
+ f.select.value='display-1';
+ const first=f.select.onchange();
+ now=1100;
+ const clicked=now;
+ f.select.value='display-0';
+ const back=f.select.onchange();
+ assert.equal(f.pending.length,1);
+ now=1350;
+ const duplicate=f.select.onchange();
+ now=1500;
+ f.pending[0].resolve({ok:true,generation:8,monitorRevision:201,captureConfirmation:true});
+ await flush();
+ assert.equal(f.pending.length,2);
+ assert.equal(f.pending[1].body.monitorId,'display-0');
+ now=1550;
+ f.pending[1].resolve({ok:true,generation:8,monitorRevision:202,captureConfirmation:true});
+ await Promise.all([first,back,duplicate]);
+ now=1600;
+ f.context.monitorCaptureReady(f.state.realtimeContext,{type:'monitor.capture_ready',generation:8,monitorId:'display-0',monitorRevision:202});
+ now=1650;
+ f.frameCallbacks[0]();
+ const timings=f.context.window.relaydeskMonitorTimings;
+ assert.equal(timings.length,1);
+ const t=timings[0];
+ assert.equal(f.pending.length,2);
+ assert.equal(t.nextBrowserFrameMs,now-clicked,'Queued monitor timing must include time since selection');
+ assert.equal(t.acceptedMs,450);
+ assert.equal(t.captureReadyMs,500);
+ assert.equal(t.queueMs,400);
+}
+
+// A browser without a video frame callback can still record the first two
+// stages. It must not report a fabricated frame time or a duplicate result.
+{
+ const f=fixture();
+ let now=1000;
+ f.context.Date={now:()=>now};
+ const video=f.context.$('realtimeScreen');
+ delete video.requestVideoFrameCallback;
+ f.select.value='display-1';
+ const pending=f.select.onchange();
+ now=1060;
+ f.pending[0].resolve({ok:true,generation:8,monitorRevision:301,captureConfirmation:true});
+ await pending;
+ now=1100;
+ const ready={type:'monitor.capture_ready',generation:8,monitorId:'display-1',monitorRevision:301};
+ f.context.monitorCaptureReady(f.state.realtimeContext,ready);
+ f.context.monitorCaptureReady(f.state.realtimeContext,ready);
+ const timings=f.context.window.relaydeskMonitorTimings;
+ assert.equal(timings.length,1);
+ assert.equal(timings[0].queueMs,0);
+ assert.equal(timings[0].acceptedMs,60);
+ assert.equal(timings[0].captureReadyMs,100);
+ assert.equal(timings[0].nextBrowserFrameMs,undefined);
+ assert.equal(f.timers.size,0);
+ assert.match(f.status.textContent,/timing unavailable/);
+}
+// Keep acceptance-only timing accurate on old agents, even as the 30-entry
+// history rolls over. There can be no claim of a received frame.
+{
+ const f=fixture();
+ let now=1000;
+ f.context.Date={now:()=>now};
+ for(let i=0;i<32;i++){
+  f.select.value=i%2===0?'display-1':'display-0';
+  const switching=f.select.onchange();
+  now+=70;
+  f.pending[i].resolve({ok:true,generation:8,monitorRevision:400+i,captureConfirmation:false});
+  await switching;
+ }
+ const history=f.context.window.relaydeskMonitorTimings;
+ assert.equal(history.length,30);
+ assert.equal(history[0].revision,402);
+ assert.equal(history.at(-1).revision,431);
+ assert.ok(history.every(t=>t.queueMs===0&&t.acceptedMs===70&&t.captureReadyMs==null&&t.nextBrowserFrameMs==null));
+}
+console.log('Monitor timing passed: queued selection, repeated clicks, partial browser timings and bounded older-agent history.');
