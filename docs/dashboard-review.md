@@ -1,13 +1,13 @@
-# Combined dashboard review — 2.5.46
+# Combined dashboard review — 2.5.47
 
-The combined candidate includes all six redesign stages, the startup/relay fix, command/upload hardening, Connect batching and video subscription batching. See `docs/releases/hotfix-2.5.46.md`. Production is not changed by the review runner.
+The combined candidate includes all six redesign stages, the startup/relay fix, command/upload hardening, Connect batching and video subscription batching. See `docs/releases/hotfix-2.5.47.md`. Production is not changed by the review runner.
 
 ## Start on Windows
 
 1. Download the combined review ZIP and extract it into a **new** folder.
 2. Double-click **Deploy-Staging.cmd**. Node.js 24 or newer is required. It installs the locked dependencies, checks source/build consistency and reuses the saved setup for `relaydesk-preview-3c7bd3fb`.
 3. If asked for a folder, select the **old RelayDesk preview setup folder**, whose `.relaydesk-preview` directory contains `resources.json` and `secrets.json`. Cloudflare login opens in your own browser only when the CLI is signed out.
-4. Open the printed staging URL and sign in with the **existing preview owner**. If no preview owner was ever created, open that URL followed by `/setup` and use the original `BOOTSTRAP_TOKEN` from the old private `secrets.json` file to create a test owner. Confirm Dashboard **2.5.46**. Production credentials and devices are separate.
+4. Open the printed staging URL and sign in with the **existing preview owner**. If no preview owner was ever created, open that URL followed by `/setup` and use the original `BOOTSTRAP_TOKEN` from the old private `secrets.json` file to create a test owner. Confirm Dashboard **2.5.47**. Production credentials and devices are separate.
 
 The runner automatically checks the current folder and the original preview locations under Downloads. For another location, select it in the folder picker or run:
 
@@ -40,7 +40,7 @@ Use test companies/accounts in the preview. Existing live users/devices are inte
 
 | Review | Expected result |
 | --- | --- |
-| Existing preview owner | Login works; version 2.5.46; existing staging data remains |
+| Existing preview owner | Login works; version 2.5.47; existing staging data remains |
 | Owner overview / Customers | Counts match staging data; search and customer detail links work |
 | Company creation | Create a test company and use its manual setup link when email is unconfigured |
 | Company administration | Company settings show that company; platform email/releases are unavailable to its administrator |
