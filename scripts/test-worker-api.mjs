@@ -26,8 +26,17 @@ class D1Statement {
   }
 
   async run() {
-    const result = this.database.prepare(this.sql).run(...this.values);
-    return { success: true, meta: { changes: Number(result.changes) } };
+    return this.runSync();
+  }
+
+  runSync() {
+    const prepared = this.database.prepare(this.sql);
+    if (prepared.columns().length) {
+      const results = prepared.all(...this.values);
+      return {success:true, results, meta:{changes:/^\s*SELECT\b/i.test(this.sql)?0:results.length}};
+    }
+    const result = prepared.run(...this.values);
+    return { success: true, results:[], meta: { changes: Number(result.changes) } };
   }
 }
 
@@ -41,7 +50,12 @@ class D1Database {
   }
 
   async batch(statements) {
-    return Promise.all(statements.map((statement) => statement.run()));
+    this.database.exec('SAVEPOINT fixture_d1_batch');
+    try {
+      const results=statements.map(statement=>statement.runSync());
+      this.database.exec('RELEASE fixture_d1_batch');
+      return results;
+    } catch(error) { this.database.exec('ROLLBACK TO fixture_d1_batch; RELEASE fixture_d1_batch'); throw error; }
   }
 }
 

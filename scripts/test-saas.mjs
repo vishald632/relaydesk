@@ -22,7 +22,7 @@ class Statement {
  async first(){return sqlite.prepare(this.sql).get(...this.values)||null;}
  async all(){return {results:sqlite.prepare(this.sql).all(...this.values)};}
  async run(){return this.runSync();}
- runSync(){return {success:true,meta:{changes:Number(sqlite.prepare(this.sql).run(...this.values).changes)}};}
+ runSync(){const prepared=sqlite.prepare(this.sql);if(prepared.columns().length){const results=prepared.all(...this.values);return {success:true,results,meta:{changes:/^\s*SELECT\b/i.test(this.sql)?0:results.length}};}return {success:true,results:[],meta:{changes:Number(prepared.run(...this.values).changes)}};}
 }
 const DB={prepare:sql=>new Statement(sql),async batch(statements){sqlite.exec('BEGIN');try{const results=statements.map(statement=>statement.runSync());sqlite.exec('COMMIT');return results;}catch(error){sqlite.exec('ROLLBACK');throw error;}}};
 const objects=new Map();

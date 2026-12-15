@@ -260,6 +260,12 @@ async function dbWriteBatch(env,operations){
   try{return await database(env).batch(operations.map(op=>database(env).prepare(op.sql).bind(...op.values)))}finally{recordDatabaseTiming(env,"db_write",started,operations.length)}
 }
 
+async function dbReadBatch(env, operations) {
+  const started = performance.now();
+  try { return await database(env).batch(operations.map(op => database(env).prepare(op.sql).bind(...op.values))); }
+  finally { recordDatabaseTiming(env, "db_read", started, operations.length); }
+}
+
 async function notifySignalHub(env, deviceId, message) {
   if (!env?.SIGNAL_HUB?.idFromName) return false;
   try {
@@ -1675,13 +1681,26 @@ async function readOwnedDevice(env, user, deviceId, includeRevoked = false, capa
   if (user.nativeDeviceId && user.nativeDeviceId !== deviceId) throw new HttpError(403, "This native viewer session is bound to another device.");
   const workspaceId = user.workspaceId || (await dbFirst(env, "SELECT workspace_id FROM technicians WHERE id = ?", user.technicianId))?.workspace_id;
   if (!workspaceId) throw new HttpError(403, "This account has no company workspace.");
-  const row = await dbFirst(env, `SELECT * FROM devices WHERE id = ? AND workspace_id = ?${includeRevoked ? "" : " AND revoked_at IS NULL"}`, deviceId, workspaceId);
-  if (!row) throw new HttpError(404, "Device not found.");
+  // Reuse a device/permission snapshot only inside this HTTP request. A later
+  // request must read revocation, workspace and permission changes again.
+  const key = JSON.stringify([user.technicianId, workspaceId, user.role, deviceId, includeRevoked]);
+  const reads = env._ownedDeviceRows;
+  let pending = reads?.get(key);
+  if (!pending) {
+    pending = (async () => {
+      const administrator = user.role === "administrator";
+      const permissions = administrator ? "" : `, (EXISTS (SELECT 1 FROM device_permissions dp WHERE dp.technician_id = ? AND dp.device_id = devices.id AND dp.can_view = 1) OR EXISTS (SELECT 1 FROM group_permissions gp JOIN device_group_members gm ON gm.group_id = gp.group_id WHERE gp.technician_id = ? AND gm.device_id = devices.id AND gp.can_view = 1)) AS startup_can_view, (EXISTS (SELECT 1 FROM device_permissions dp WHERE dp.technician_id = ? AND dp.device_id = devices.id AND dp.can_control = 1) OR EXISTS (SELECT 1 FROM group_permissions gp JOIN device_group_members gm ON gm.group_id = gp.group_id WHERE gp.technician_id = ? AND gm.device_id = devices.id AND gp.can_control = 1)) AS startup_can_control`;
+      const result = await dbFirst(env, `SELECT *${permissions} FROM devices WHERE id = ? AND workspace_id = ?${includeRevoked ? "" : " AND revoked_at IS NULL"}`, ...(administrator ? [] : [user.technicianId, user.technicianId, user.technicianId, user.technicianId]), deviceId, workspaceId);
+      if (!result) throw new HttpError(404, "Device not found.");
+      const {startup_can_view, startup_can_control, ...device} = result;
+      return {device, canView: Boolean(startup_can_view), canControl: Boolean(startup_can_control)};
+    })();
+    reads?.set(key, pending);
+  }
+  const {device: row, canView, canControl} = await pending;
   if (user.role === "administrator" || (capability === "view" && user.nativeViewOnly && user.nativeAccessRole === "administrator")) return row;
   if (capability === "control" && user.role === "viewer") throw new HttpError(403, "View-only technicians cannot control devices.");
-  const column = capability === "control" ? "can_control" : "can_view";
-  const permission = await dbFirst(env, `SELECT 1 AS allowed FROM device_permissions WHERE technician_id = ? AND device_id = ? AND ${column} = 1 UNION SELECT 1 AS allowed FROM group_permissions gp JOIN device_group_members gm ON gm.group_id = gp.group_id WHERE gp.technician_id = ? AND gm.device_id = ? AND gp.${column} = 1 LIMIT 1`, user.technicianId, deviceId, user.technicianId, deviceId);
-  if (!permission) throw new HttpError(403, "You do not have permission to access this device.");
+  if (!(capability === "control" ? canControl : canView)) throw new HttpError(403, "You do not have permission to access this device.");
   return row;
 }
 
@@ -1852,8 +1871,12 @@ async function requireControlLease(env, user, deviceId) {
   await dbRun(env, "UPDATE device_control_leases SET last_seen_at = ?, expires_at = ? WHERE device_id = ? AND session_id = ?", Date.now(), Date.now() + CONTROL_LEASE_MS, deviceId, user.securitySessionId);
 }
 
-async function pruneRealtimeViewers(env, deviceId) {
-  const expired = await dbAll(env, "SELECT v.* FROM realtime_viewer_leases v LEFT JOIN security_sessions s ON s.id = v.security_session_id LEFT JOIN native_launch_sessions n ON n.id = substr(v.security_session_id, 8) WHERE v.device_id = ? AND (v.expires_at <= ? OR (v.security_session_id NOT LIKE 'native:%' AND (s.id IS NULL OR s.revoked_at IS NOT NULL OR s.expires_at <= ?)) OR (v.security_session_id LIKE 'native:%' AND (n.id IS NULL OR n.revoked_at IS NOT NULL OR n.session_expires_at <= ?)))", deviceId, Date.now(), Date.now(), Date.now());
+function expiredRealtimeViewersQuery(deviceId) {
+  return { sql: "SELECT v.* FROM realtime_viewer_leases v LEFT JOIN security_sessions s ON s.id = v.security_session_id LEFT JOIN native_launch_sessions n ON n.id = substr(v.security_session_id, 8) WHERE v.device_id = ? AND (v.expires_at <= ? OR (v.security_session_id NOT LIKE 'native:%' AND (s.id IS NULL OR s.revoked_at IS NOT NULL OR s.expires_at <= ?)) OR (v.security_session_id LIKE 'native:%' AND (n.id IS NULL OR n.revoked_at IS NOT NULL OR n.session_expires_at <= ?)))", values: [deviceId, Date.now(), Date.now(), Date.now()] };
+}
+async function pruneRealtimeViewers(env, deviceId, knownExpired) {
+  const query = expiredRealtimeViewersQuery(deviceId);
+  const expired = knownExpired ?? await dbAll(env, query.sql, ...query.values);
   for (const viewer of expired) {
     if (viewer.subscriber_session_id) await dbRun(env, "UPDATE realtime_tracks SET close_pending = 1, updated_at = ? WHERE session_id = ? AND role = 'viewer'", Date.now(), viewer.subscriber_session_id);
     await dbRun(env, "DELETE FROM realtime_viewer_leases WHERE id = ?", viewer.id);
@@ -1865,20 +1888,22 @@ async function pruneRealtimeViewers(env, deviceId) {
       if (released.meta?.changes) await queueSafetyRelease(env, { deviceId, deviceName: "Remote device", actorId: "system", actorType: "system", reason: "viewer_session_expired" });
     }
   }
+  return expired.length > 0;
 }
 
 function realtimeViewerLimit(accounts) { return Math.min(100, Math.max(4, Number(accounts) * 2)); }
 
 async function registerRealtimeViewer(env, user, deviceId, row, requestedId) {
   const viewerId = cleanText(requestedId, 100) || randomToken("view", 16);
-  // One read returns ownership and capacity. The INSERT still enforces both atomically.
-  const capacity = await dbFirst(env, "SELECT v.id, v.device_id, v.owner_user_id, v.security_session_id, (SELECT COUNT(*) FROM realtime_viewer_leases WHERE device_id = ? AND expires_at > ?) AS viewer_count, (SELECT COUNT(*) FROM technicians WHERE workspace_id = ? AND status = 'active') AS accounts FROM (SELECT 1) seed LEFT JOIN realtime_viewer_leases v ON v.id = ?", deviceId, Date.now(), user.workspaceId, viewerId);
-  const existing = capacity.id ? capacity : null;
-  if (existing && (existing.device_id !== deviceId || existing.owner_user_id !== user.id || existing.security_session_id !== user.securitySessionId)) throw new HttpError(403, "This viewer belongs to another browser session.");
-  const viewerLimit = realtimeViewerLimit(capacity.accounts);
-  if (!existing && Number(capacity.viewer_count) >= viewerLimit) throw new HttpError(409, "Close another viewer before opening more connections.");
-  const registered = await dbRun(env, "INSERT INTO realtime_viewer_leases (id, device_id, owner_user_id, security_session_id, generation, expires_at, updated_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM realtime_viewer_leases WHERE device_id = ? AND expires_at > ?) < ? OR EXISTS (SELECT 1 FROM realtime_viewer_leases WHERE id = ?) ON CONFLICT(id) DO UPDATE SET generation = excluded.generation, expires_at = excluded.expires_at, updated_at = excluded.updated_at WHERE realtime_viewer_leases.device_id = excluded.device_id AND realtime_viewer_leases.owner_user_id = excluded.owner_user_id AND realtime_viewer_leases.security_session_id = excluded.security_session_id", viewerId, deviceId, user.id, user.securitySessionId, row.generation, Date.now() + REALTIME_LEASE_MS, Date.now(), deviceId, Date.now(), viewerLimit, viewerId);
-  if (!registered.meta?.changes) throw new HttpError(409, "The viewer limit was reached or this viewer belongs to another session.");
+  const now = Date.now();
+  // Capacity and ownership are enforced by this one atomic statement. A failed
+  // registration gets a diagnostic read; successful launches need no preflight.
+  const registered = await dbWriteFirst(env, "INSERT INTO realtime_viewer_leases (id, device_id, owner_user_id, security_session_id, generation, expires_at, updated_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM realtime_viewer_leases WHERE device_id = ? AND expires_at > ?) < MIN(100, MAX(4, (SELECT COUNT(*) FROM technicians WHERE workspace_id = ? AND status = 'active') * 2)) OR EXISTS (SELECT 1 FROM realtime_viewer_leases WHERE id = ?) ON CONFLICT(id) DO UPDATE SET generation = excluded.generation, expires_at = excluded.expires_at, updated_at = excluded.updated_at WHERE realtime_viewer_leases.device_id = excluded.device_id AND realtime_viewer_leases.owner_user_id = excluded.owner_user_id AND realtime_viewer_leases.security_session_id = excluded.security_session_id RETURNING id", viewerId, deviceId, user.id, user.securitySessionId, row.generation, now + REALTIME_LEASE_MS, now, deviceId, now, user.workspaceId, viewerId);
+  if (!registered) {
+    const existing = await dbFirst(env, "SELECT device_id, owner_user_id, security_session_id FROM realtime_viewer_leases WHERE id = ?", viewerId);
+    if (existing && (existing.device_id !== deviceId || existing.owner_user_id !== user.id || existing.security_session_id !== user.securitySessionId)) throw new HttpError(403, "This viewer belongs to another browser session.");
+    throw new HttpError(409, "The viewer limit was reached or this viewer belongs to another session.");
+  }
   return viewerId;
 }
 
@@ -1896,8 +1921,10 @@ async function startRealtime(request, env, user, deviceId, ctx) {
   const body = await parseBody(request);
   const viewOnly = user.role === "viewer" || body.viewOnly === true;
   if (viewOnly && body.restartPublisher) throw new HttpError(403, "Acquire control before restarting video.");
-  await pruneRealtimeViewers(env, deviceId);
-  const initialControl = await currentControlLease(env, deviceId);
+  const startupReads = await dbReadBatch(env, [expiredRealtimeViewersQuery(deviceId), {sql: "SELECT * FROM device_control_leases WHERE device_id = ? AND expires_at > ?", values: [deviceId, Date.now()]}]);
+  const pruned = await pruneRealtimeViewers(env, deviceId, startupReads[0].results || []);
+  // Pruning may release control. Never use the earlier snapshot in that case.
+  const initialControl = pruned ? await currentControlLease(env, deviceId) : startupReads[1].results?.[0] || null;
   let control = controlLeaseJson(initialControl, user);
   if (!viewOnly) {
     try { control = await acquireControlLease(env, user, deviceId, Boolean(body.forceControl), initialControl); }
@@ -1928,18 +1955,12 @@ async function startRealtime(request, env, user, deviceId, ctx) {
     await deactivateRealtime(env, deviceId, previous.generation, ctx, body.restartPublisher === true);
     previous = await ensureRealtimeRow(env, deviceId);
   }
-  const changed = await dbRun(
-    env,
-    "UPDATE realtime_streams SET desired_active = 1, generation = generation + 1, target_fps = ?, max_width = ?, monitor_id = ?, publisher_session_id = NULL, publisher_mid = NULL, publisher_connected_at = NULL, last_error = NULL, updated_at = ?, lease_until = ? WHERE device_id = ? AND generation = ? AND desired_active = 0",
-    targetFps,
-    maxWidth,
-    monitorId,
-    Date.now(),
-    Date.now() + REALTIME_LEASE_MS,
-    deviceId,
-    previous.generation,
-  );
-  const row = await dbFirst(env, "SELECT * FROM realtime_streams WHERE device_id = ?", deviceId);
+  const startupTime = Date.now();
+  const [changed, streamResult] = await dbWriteBatch(env, [
+    {sql: "UPDATE realtime_streams SET desired_active = 1, generation = generation + 1, target_fps = ?, max_width = ?, monitor_id = ?, publisher_session_id = NULL, publisher_mid = NULL, publisher_connected_at = NULL, last_error = NULL, updated_at = ?, lease_until = ? WHERE device_id = ? AND generation = ? AND desired_active = 0", values: [targetFps, maxWidth, monitorId, startupTime, startupTime + REALTIME_LEASE_MS, deviceId, previous.generation]},
+    {sql: "SELECT * FROM realtime_streams WHERE device_id = ?", values: [deviceId]},
+  ]);
+  const row = streamResult.results?.[0];
   if (!realtimeActive(row)) throw new HttpError(409, "The stream changed while connecting. Reopen the viewer.");
   const viewerId = await registerRealtimeViewer(env, user, deviceId, row, body.viewerId);
   if (body.restartPublisher === true && changed.meta?.changes) await dbRun(env, "UPDATE realtime_viewer_leases SET generation = ? WHERE device_id = ?", row.generation, deviceId);
@@ -4043,7 +4064,7 @@ export default {
   },
   async fetch(request, env, ctx) {
     const timed = /\/(realtime\/(start|state|subscribe|answer|ice|keepalive)|viewer-bootstrap)$/.test(new URL(request.url).pathname);
-    const localEnv = Object.assign(Object.create(env || null), { _timings: timed ? {} : null, _startupLicenseReads: timed ? new Map() : null, _ownedDeviceReads: timed ? new Map() : null, _dbProfile:timed?{roundTrips:0,statements:0,maxMs:0}:null });
+    const localEnv = Object.assign(Object.create(env || null), { _timings: timed ? {} : null, _startupLicenseReads: timed ? new Map() : null, _ownedDeviceReads: timed ? new Map() : null, _ownedDeviceRows: timed ? new Map() : null, _dbProfile:timed?{roundTrips:0,statements:0,maxMs:0}:null });
     const started = performance.now();
     try {
       const response = await router(request, localEnv, ctx);
