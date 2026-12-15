@@ -22,10 +22,13 @@ Initial paired samples, 12 requests per path per run:
 | Smart, initial | 80 ms | 413 ms | local-LAX |
 | Smart, follow-up | 81 ms | 417 ms | local-LAX |
 | Smart, content/cache verification | 77 ms | 425 ms | local-LAX |
+| Smart, final after the 15-minute analysis window | 80 ms | 415 ms | local-LAX |
 
-Every request above returned HTTP 200. The verification sample returned `cache-control: no-store`, no cache-hit status, and stable response body hashes. These sequential public-page samples are a narrow routing check, not a matched authenticated startup benchmark and not proof that Smart Placement will never improve this application. The analysis-window result is recorded in the operations JSON when available.
+Every request above returned HTTP 200. The verification sample returned `cache-control: no-store`, no cache-hit status, and stable response body hashes. These sequential public-page samples are a narrow routing check, not a matched authenticated startup benchmark and not proof that Smart Placement will never improve this application. The final sample completed more than 15 minutes after Smart was saved and still did not relocate. Across all recorded runs, 280 public requests returned HTTP 200. Spaced warmup runs are included in the operations JSON; their connection-idle effects are not used as the baseline speed comparison.
 
 ## Decision and rollback
+
+**Result: no meaningful benefit demonstrated; production remains Default.** The comparable final database-backed median was 415 ms versus 420 ms before, with ordinary-page medians 80 ms versus 79 ms. These differences are consistent with the variation in earlier samples.
 
 Do not promote placement to production until requests actually demonstrate a repeatable benefit. Smart Placement can require up to 15 minutes and traffic from multiple locations. The cloud test traffic observed here enters at LAX; the user's normal network is a separate test location. Smart only considers locations where the Worker has previously run. Insufficient invocations or regional coverage is a possible limitation, not a confirmed API status in this investigation.
 
