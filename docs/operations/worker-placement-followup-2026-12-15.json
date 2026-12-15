@@ -1,0 +1,428 @@
+{
+  "productionChanged": false,
+  "productionPlacement": "Default",
+  "previewPlacementBeforeFollowup": "Smart",
+  "previewPlacementAfterFollowup": "Default",
+  "userStep": "User reported completing normal-browser preview visits; no local browser timing report or location headers supplied.",
+  "finding": "24 fresh cloud requests still executed at local-LAX. Pricing median 445 ms versus the original 420 ms and previous Smart 415 ms; no repeatable benefit demonstrated. Do not infer the user browser route or latency from these cloud samples.",
+  "action": "Restored only the named review preview placement to Default; retained source, bindings, data and secrets. No production change.",
+  "rollback": {
+    "status": "Ready",
+    "versionPrefix": "9d21762f",
+    "deployedAtUtc": "2026-12-15T08:32:26Z",
+    "settingVerified": "Default, enabled control, no unsaved changes",
+    "verification": "Six additional public GETs returned HTTP 200, without a cf-placement header. Too few rollback samples for a speed comparison."
+  },
+  "smartFollowup": {
+    "startedAt": "2026-12-15T08:31:15.308Z",
+    "recordedAt": "2026-12-15T08:31:29.279Z",
+    "phase": "smart",
+    "origin": "https://review-relaydesk-preview-3c7bd3fb.vishald632.workers.dev",
+    "gapMs": 0,
+    "method": "Paired public GET requests; first requests reported separately; repeat percentiles exclude sample 0; no authentication, private data, writes, media, or production requests",
+    "summary": {
+      "/join": {
+        "samples": 12,
+        "successful": 12,
+        "firstRequestMs": 7524,
+        "repeatP50Ms": 78,
+        "repeatP95Ms": 127
+      },
+      "/pricing": {
+        "samples": 12,
+        "successful": 12,
+        "firstRequestMs": 480,
+        "repeatP50Ms": 445,
+        "repeatP95Ms": 506
+      }
+    },
+    "requests": [
+      {
+        "sample": 0,
+        "path": "/join",
+        "status": 200,
+        "elapsedMs": 7524,
+        "cfRay": "a6a4177659e47ebf-LAX",
+        "cfPlacement": "local-LAX",
+        "cfCacheStatus": null,
+        "cacheControl": "no-store",
+        "bodySha256": "96d7ee1522c4b88a9dfb3571357cd5512b0c1ab74708dffa37b71d84a9e08ee9",
+        "serverTiming": null
+      },
+      {
+        "sample": 0,
+        "path": "/pricing",
+        "status": 200,
+        "elapsedMs": 480,
+        "cfRay": "a6a41777ff1e7ebf-LAX",
+        "cfPlacement": "local-LAX",
+        "cfCacheStatus": null,
+        "cacheControl": "no-store",
+        "bodySha256": "161c757e3e0ace871ecae185164171b346477bdcfb6a039b46fc9c46a5b344ae",
+        "serverTiming": null
+      },
+      {
+        "sample": 1,
+        "path": "/pricing",
+        "status": 200,
+        "elapsedMs": 476,
+        "cfRay": "a6a4177acff67ebf-LAX",
+        "cfPlacement": "local-LAX",
+        "cfCacheStatus": null,
+        "cacheControl": "no-store",
+        "bodySha256": "161c757e3e0ace871ecae185164171b346477bdcfb6a039b46fc9c46a5b344ae",
+        "serverTiming": null
+      },
+      {
+        "sample": 1,
+        "path": "/join",
+        "status": 200,
+        "elapsedMs": 111,
+        "cfRay": "a6a4177dc90f7ebf-LAX",
+        "cfPlacement": "local-LAX",
+        "cfCacheStatus": null,
+        "cacheControl": "no-store",
+        "bodySha256": "96d7ee1522c4b88a9dfb3571357cd5512b0c1ab74708dffa37b71d84a9e08ee9",
+        "serverTiming": null
+      },
+      {
+        "sample": 2,
+        "path": "/join",
+        "status": 200,
+        "elapsedMs": 85,
+        "cfRay": "a6a4177e7b7b7ebf-LAX",
+        "cfPlacement": "local-LAX",
+        "cfCacheStatus": null,
+        "cacheControl": "no-store",
+        "bodySha256": "96d7ee1522c4b88a9dfb3571357cd5512b0c1ab74708dffa37b71d84a9e08ee9",
+        "serverTiming": null
+      },
+      {
+        "sample": 2,
+        "path": "/pricing",
+        "status": 200,
+        "elapsedMs": 405,
+        "cfRay": "a6a4177efd2b7ebf-LAX",
+        "cfPlacement": "local-LAX",
+        "cfCacheStatus": null,
+        "cacheControl": "no-store",
+        "bodySha256": "161c757e3e0ace871ecae185164171b346477bdcfb6a039b46fc9c46a5b344ae",
+        "serverTiming": null
+      },
+      {
+        "sample": 3,
+        "path": "/pricing",
+        "status": 200,
+        "elapsedMs": 506,
+        "cfRay": "a6a417818d827ebf-LAX",
+        "cfPlacement": "local-LAX",
+        "cfCacheStatus": null,
+        "cacheControl": "no-store",
+        "bodySha256": "161c757e3e0ace871ecae185164171b346477bdcfb6a039b46fc9c46a5b344ae",
+        "serverTiming": null
+      },
+      {
+        "sample": 3,
+        "path": "/join",
+        "status": 200,
+        "elapsedMs": 127,
+        "cfRay": "a6a41784af987ebf-LAX",
+        "cfPlacement": "local-LAX",
+        "cfCacheStatus": null,
+        "cacheControl": "no-store",
+        "bodySha256": "96d7ee1522c4b88a9dfb3571357cd5512b0c1ab74708dffa37b71d84a9e08ee9",
+        "serverTiming": null
+      },
+      {
+        "sample": 4,
+        "path": "/join",
+        "status": 200,
+        "elapsedMs": 124,
+        "cfRay": "a6a417858a687ebf-LAX",
+        "cfPlacement": "local-LAX",
+        "cfCacheStatus": null,
+        "cacheControl": "no-store",
+        "bodySha256": "96d7ee1522c4b88a9dfb3571357cd5512b0c1ab74708dffa37b71d84a9e08ee9",
+        "serverTiming": null
+      },
+      {
+        "sample": 4,
+        "path": "/pricing",
+        "status": 200,
+        "elapsedMs": 445,
+        "cfRay": "a6a417864ca97ebf-LAX",
+        "cfPlacement": "local-LAX",
+        "cfCacheStatus": null,
+        "cacheControl": "no-store",
+        "bodySha256": "161c757e3e0ace871ecae185164171b346477bdcfb6a039b46fc9c46a5b344ae",
+        "serverTiming": null
+      },
+      {
+        "sample": 5,
+        "path": "/pricing",
+        "status": 200,
+        "elapsedMs": 426,
+        "cfRay": "a6a417890d3a7ebf-LAX",
+        "cfPlacement": "local-LAX",
+        "cfCacheStatus": null,
+        "cacheControl": "no-store",
+        "bodySha256": "161c757e3e0ace871ecae185164171b346477bdcfb6a039b46fc9c46a5b344ae",
+        "serverTiming": null
+      },
+      {
+        "sample": 5,
+        "path": "/join",
+        "status": 200,
+        "elapsedMs": 73,
+        "cfRay": "a6a4178bbe817ebf-LAX",
+        "cfPlacement": "local-LAX",
+        "cfCacheStatus": null,
+        "cacheControl": "no-store",
+        "bodySha256": "96d7ee1522c4b88a9dfb3571357cd5512b0c1ab74708dffa37b71d84a9e08ee9",
+        "serverTiming": null
+      },
+      {
+        "sample": 6,
+        "path": "/join",
+        "status": 200,
+        "elapsedMs": 78,
+        "cfRay": "a6a4178c28407ebf-LAX",
+        "cfPlacement": "local-LAX",
+        "cfCacheStatus": null,
+        "cacheControl": "no-store",
+        "bodySha256": "96d7ee1522c4b88a9dfb3571357cd5512b0c1ab74708dffa37b71d84a9e08ee9",
+        "serverTiming": null
+      },
+      {
+        "sample": 6,
+        "path": "/pricing",
+        "status": 200,
+        "elapsedMs": 467,
+        "cfRay": "a6a4178ca9f57ebf-LAX",
+        "cfPlacement": "local-LAX",
+        "cfCacheStatus": null,
+        "cacheControl": "no-store",
+        "bodySha256": "161c757e3e0ace871ecae185164171b346477bdcfb6a039b46fc9c46a5b344ae",
+        "serverTiming": null
+      },
+      {
+        "sample": 7,
+        "path": "/pricing",
+        "status": 200,
+        "elapsedMs": 411,
+        "cfRay": "a6a4178f9b467ebf-LAX",
+        "cfPlacement": "local-LAX",
+        "cfCacheStatus": null,
+        "cacheControl": "no-store",
+        "bodySha256": "161c757e3e0ace871ecae185164171b346477bdcfb6a039b46fc9c46a5b344ae",
+        "serverTiming": null
+      },
+      {
+        "sample": 7,
+        "path": "/join",
+        "status": 200,
+        "elapsedMs": 76,
+        "cfRay": "a6a417922c3a7ebf-LAX",
+        "cfPlacement": "local-LAX",
+        "cfCacheStatus": null,
+        "cacheControl": "no-store",
+        "bodySha256": "96d7ee1522c4b88a9dfb3571357cd5512b0c1ab74708dffa37b71d84a9e08ee9",
+        "serverTiming": null
+      },
+      {
+        "sample": 8,
+        "path": "/join",
+        "status": 200,
+        "elapsedMs": 76,
+        "cfRay": "a6a417929e027ebf-LAX",
+        "cfPlacement": "local-LAX",
+        "cfCacheStatus": null,
+        "cacheControl": "no-store",
+        "bodySha256": "96d7ee1522c4b88a9dfb3571357cd5512b0c1ab74708dffa37b71d84a9e08ee9",
+        "serverTiming": null
+      },
+      {
+        "sample": 8,
+        "path": "/pricing",
+        "status": 200,
+        "elapsedMs": 500,
+        "cfRay": "a6a417931f9c7ebf-LAX",
+        "cfPlacement": "local-LAX",
+        "cfCacheStatus": null,
+        "cacheControl": "no-store",
+        "bodySha256": "161c757e3e0ace871ecae185164171b346477bdcfb6a039b46fc9c46a5b344ae",
+        "serverTiming": null
+      },
+      {
+        "sample": 9,
+        "path": "/pricing",
+        "status": 200,
+        "elapsedMs": 428,
+        "cfRay": "a6a4179639c37ebf-LAX",
+        "cfPlacement": "local-LAX",
+        "cfCacheStatus": null,
+        "cacheControl": "no-store",
+        "bodySha256": "161c757e3e0ace871ecae185164171b346477bdcfb6a039b46fc9c46a5b344ae",
+        "serverTiming": null
+      },
+      {
+        "sample": 9,
+        "path": "/join",
+        "status": 200,
+        "elapsedMs": 71,
+        "cfRay": "a6a41798da2b7ebf-LAX",
+        "cfPlacement": "local-LAX",
+        "cfCacheStatus": null,
+        "cacheControl": "no-store",
+        "bodySha256": "96d7ee1522c4b88a9dfb3571357cd5512b0c1ab74708dffa37b71d84a9e08ee9",
+        "serverTiming": null
+      },
+      {
+        "sample": 10,
+        "path": "/join",
+        "status": 200,
+        "elapsedMs": 78,
+        "cfRay": "a6a417995b917ebf-LAX",
+        "cfPlacement": "local-LAX",
+        "cfCacheStatus": null,
+        "cacheControl": "no-store",
+        "bodySha256": "96d7ee1522c4b88a9dfb3571357cd5512b0c1ab74708dffa37b71d84a9e08ee9",
+        "serverTiming": null
+      },
+      {
+        "sample": 10,
+        "path": "/pricing",
+        "status": 200,
+        "elapsedMs": 428,
+        "cfRay": "a6a41799dd2f7ebf-LAX",
+        "cfPlacement": "local-LAX",
+        "cfCacheStatus": null,
+        "cacheControl": "no-store",
+        "bodySha256": "161c757e3e0ace871ecae185164171b346477bdcfb6a039b46fc9c46a5b344ae",
+        "serverTiming": null
+      },
+      {
+        "sample": 11,
+        "path": "/pricing",
+        "status": 200,
+        "elapsedMs": 477,
+        "cfRay": "a6a4179c7d967ebf-LAX",
+        "cfPlacement": "local-LAX",
+        "cfCacheStatus": null,
+        "cacheControl": "no-store",
+        "bodySha256": "161c757e3e0ace871ecae185164171b346477bdcfb6a039b46fc9c46a5b344ae",
+        "serverTiming": null
+      },
+      {
+        "sample": 11,
+        "path": "/join",
+        "status": 200,
+        "elapsedMs": 93,
+        "cfRay": "a6a4179f7fb47ebf-LAX",
+        "cfPlacement": "local-LAX",
+        "cfCacheStatus": null,
+        "cacheControl": "no-store",
+        "bodySha256": "96d7ee1522c4b88a9dfb3571357cd5512b0c1ab74708dffa37b71d84a9e08ee9",
+        "serverTiming": null
+      }
+    ]
+  },
+  "rollbackSmoke": {
+    "startedAt": "2026-12-15T08:32:52.793Z",
+    "recordedAt": "2026-12-15T08:33:02.572Z",
+    "phase": "restored",
+    "origin": "https://review-relaydesk-preview-3c7bd3fb.vishald632.workers.dev",
+    "gapMs": 0,
+    "method": "Paired public GET requests; first requests reported separately; repeat percentiles exclude sample 0; no authentication, private data, writes, media, or production requests",
+    "summary": {
+      "/join": {
+        "samples": 3,
+        "successful": 3,
+        "firstRequestMs": 8076,
+        "repeatP50Ms": 82,
+        "repeatP95Ms": 100
+      },
+      "/pricing": {
+        "samples": 3,
+        "successful": 3,
+        "firstRequestMs": 563,
+        "repeatP50Ms": 471,
+        "repeatP95Ms": 483
+      }
+    },
+    "requests": [
+      {
+        "sample": 0,
+        "path": "/join",
+        "status": 200,
+        "elapsedMs": 8076,
+        "cfRay": "a6a419d988a5d183-LAX",
+        "cfPlacement": null,
+        "cfCacheStatus": null,
+        "cacheControl": "no-store",
+        "bodySha256": "96d7ee1522c4b88a9dfb3571357cd5512b0c1ab74708dffa37b71d84a9e08ee9",
+        "serverTiming": null
+      },
+      {
+        "sample": 0,
+        "path": "/pricing",
+        "status": 200,
+        "elapsedMs": 563,
+        "cfRay": "a6a419dc88c1d183-LAX",
+        "cfPlacement": null,
+        "cfCacheStatus": null,
+        "cacheControl": "no-store",
+        "bodySha256": "161c757e3e0ace871ecae185164171b346477bdcfb6a039b46fc9c46a5b344ae",
+        "serverTiming": null
+      },
+      {
+        "sample": 1,
+        "path": "/pricing",
+        "status": 200,
+        "elapsedMs": 483,
+        "cfRay": "a6a419e00cb7d183-LAX",
+        "cfPlacement": null,
+        "cfCacheStatus": null,
+        "cacheControl": "no-store",
+        "bodySha256": "161c757e3e0ace871ecae185164171b346477bdcfb6a039b46fc9c46a5b344ae",
+        "serverTiming": null
+      },
+      {
+        "sample": 1,
+        "path": "/join",
+        "status": 200,
+        "elapsedMs": 100,
+        "cfRay": "a6a419e30dadd183-LAX",
+        "cfPlacement": null,
+        "cfCacheStatus": null,
+        "cacheControl": "no-store",
+        "bodySha256": "96d7ee1522c4b88a9dfb3571357cd5512b0c1ab74708dffa37b71d84a9e08ee9",
+        "serverTiming": null
+      },
+      {
+        "sample": 2,
+        "path": "/join",
+        "status": 200,
+        "elapsedMs": 82,
+        "cfRay": "a6a419e3bfccd183-LAX",
+        "cfPlacement": null,
+        "cfCacheStatus": null,
+        "cacheControl": "no-store",
+        "bodySha256": "96d7ee1522c4b88a9dfb3571357cd5512b0c1ab74708dffa37b71d84a9e08ee9",
+        "serverTiming": null
+      },
+      {
+        "sample": 2,
+        "path": "/pricing",
+        "status": 200,
+        "elapsedMs": 471,
+        "cfRay": "a6a419e42968d183-LAX",
+        "cfPlacement": null,
+        "cfCacheStatus": null,
+        "cacheControl": "no-store",
+        "bodySha256": "161c757e3e0ace871ecae185164171b346477bdcfb6a039b46fc9c46a5b344ae",
+        "serverTiming": null
+      }
+    ]
+  }
+}
