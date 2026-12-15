@@ -50,20 +50,27 @@ try{
   await measure('active attach','realtime/start',{viewerId:viewerId+'-attached',monitorId:'display-0',fps:30,maxWidth:1920},202);
   await invoke('realtime/close',{viewerId:viewerId+'-attached'});
   sqlite.prepare("UPDATE realtime_streams SET publisher_session_id='fixture-publisher',publisher_connected_at=?,quality_profile='ultra' WHERE device_id=?").run(Date.now(),device.agentId);
-  const prepared=await (await invoke('realtime/subscribe',{viewerId,prepareOnly:true,transport:true})).json();
-  await invoke('realtime/answer',{viewerId,subscriberSessionId:prepared.preparedSessionId,transportOnly:true,sessionDescription:{type:'answer',sdp:'transport-answer'}});
+  const prepared=await (await measure('cold transport prepare','realtime/subscribe',{viewerId,prepareOnly:true,transport:true})).json();
+  await measure('cold transport answer','realtime/answer',{viewerId,subscriberSessionId:prepared.preparedSessionId,transportOnly:true,sessionDescription:{type:'answer',sdp:'transport-answer'}});
   const state=await (await measure('startup state','realtime/state?startup=1')).json();
   assert.equal(state.publisherReady,true);assert.equal(state.control.mode,'controller');
-  const subscription=await (await measure('subscribe','realtime/subscribe',{viewerId,preparedSessionId:prepared.preparedSessionId})).json();
+  const subscription=await (await measure('cold subscribe','realtime/subscribe',{viewerId,preparedSessionId:prepared.preparedSessionId})).json();
   await measure('answer','realtime/answer',{viewerId,subscriberSessionId:subscription.subscriberSessionId,sessionDescription:{type:'answer',sdp:'media-answer'}});
   const keepalive=await (await measure('keepalive','realtime/keepalive',{viewerId,generation:state.generation,summaryOnly:true})).json();
   assert.equal(keepalive.publisherSessionId,'fixture-publisher');assert.equal(keepalive.control.mode,'controller');
+  const repeatViewer=viewerId+'-repeat';
+  await invoke('realtime/start',{viewerId:repeatViewer},202);
+  const repeat=await (await measure('repeat transport prepare','realtime/subscribe',{viewerId:repeatViewer,prepareOnly:true,transport:true})).json();
+  await invoke('realtime/answer',{viewerId:repeatViewer,subscriberSessionId:repeat.preparedSessionId,transportOnly:true,sessionDescription:{type:'answer',sdp:'repeat-transport-answer'}});
+  const repeated=await (await measure('repeat subscribe','realtime/subscribe',{viewerId:repeatViewer,preparedSessionId:repeat.preparedSessionId})).json();
+  await invoke('realtime/answer',{viewerId:repeatViewer,subscriberSessionId:repeated.subscriberSessionId,sessionDescription:{type:'answer',sdp:'repeat-answer'}});
+  await invoke('realtime/close',{viewerId:repeatViewer,subscriberSessionId:repeated.subscriberSessionId});
   await invoke('realtime/close',{viewerId,subscriberSessionId:subscription.subscriberSessionId});
  }
  const optimized=results.filter(row=>row.version==='optimized');
- const budgets={'cold start':15,'active attach':12,'startup state':3,subscribe:8,answer:3,keepalive:6};
+ const budgets={'cold start':15,'active attach':12,'startup state':3,'cold transport prepare':8,'cold transport answer':5,'cold subscribe':6,'repeat transport prepare':8,'repeat subscribe':6,answer:3,keepalive:6};
  for(const row of optimized)assert.ok(row.roundTrips<=budgets[row.route],row.route+' exceeded its round-trip budget: '+row.roundTrips);
- if(baseline)for(const row of optimized){const before=results.find(r=>r.version==='baseline'&&r.route===row.route);assert.ok(row.roundTrips<=before.roundTrips,'No measured route may increase binding round trips');if(['cold start','active attach'].includes(row.route))assert.ok(row.roundTrips<before.roundTrips,'Start and attach must reduce actual binding round trips')}
+ if(baseline)for(const row of optimized){const before=results.find(r=>r.version==='baseline'&&r.route===row.route);assert.ok(row.roundTrips<=before.roundTrips,'No measured route may increase binding round trips');if(['cold transport prepare','cold subscribe','repeat transport prepare','repeat subscribe'].includes(row.route))assert.ok(row.roundTrips<before.roundTrips,'Video preparation and subscription must reduce actual binding round trips')}
  // Expired control is ignored by a read-only state request, without taking or deleting another lease.
  sqlite.prepare('UPDATE device_control_leases SET expires_at=? WHERE device_id=?').run(Date.now()-1,device.agentId);
  const state=await request(root+'/realtime/state?startup=1',{cookie:owner});assert.equal(state.status,200);assert.equal((await state.json()).control.mode,'available');
