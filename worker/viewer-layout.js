@@ -1,4 +1,15 @@
 export const viewerLayoutStyle=String.raw`
+body.viewer-window.viewer-layout-ready .viewer.stats-hidden .monitor-strip,body.viewer-window.viewer-layout-ready .viewer.stats-compact .monitor-strip{display:flex}
+body.viewer-window.viewer-layout-ready .monitor-strip{gap:.35rem;max-width:calc(100% - 1rem);padding:.3rem}
+body.viewer-window.viewer-layout-ready .monitor-tile{min-width:0;max-width:13rem;flex:0 0 auto;grid-template-columns:1.8rem minmax(0,1fr);min-height:2.75rem;padding:.35rem .5rem}
+body.viewer-window.viewer-layout-ready .monitor-tile>span:last-child{min-width:0}
+body.viewer-window.viewer-layout-ready .monitor-thumb{width:1.8rem;min-width:0;max-width:100%;height:auto;aspect-ratio:16/10;object-fit:cover}
+body.viewer-window.viewer-layout-ready .monitor-tile strong{overflow:hidden;text-overflow:ellipsis}
+body.viewer-window.viewer-layout-ready .monitor-tile:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+body.viewer-window.viewer-layout-ready .monitor-strip[aria-busy="true"] .monitor-tile.active{border-style:dashed}
+body.viewer-window.viewer-layout-ready #monitorSwitchStatus{margin:0;font-size:.78rem;line-height:1.5}
+html[data-theme="light"] body.viewer-window.viewer-layout-ready .monitor-strip,html[data-theme="light"] body.viewer-window.viewer-layout-ready .monitor-tile{background:var(--panel);color:var(--text);border-color:var(--line)}
+html[data-theme="light"] body.viewer-window.viewer-layout-ready .monitor-tile.active{border-color:var(--accent);background:var(--panel2)}
 body.viewer-window.viewer-layout-ready .viewer-head{min-height:3.1rem;margin:0;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:.5rem .9rem;display:flex;align-items:center;gap:.6rem;box-shadow:none}
 body.viewer-window.viewer-layout-ready .viewer-head>div:first-child{min-width:0;flex:1}
 body.viewer-window.viewer-layout-ready .viewer-head h2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -88,9 +99,9 @@ export const viewerLayoutScript=String.raw`
     var obsolete=cardFor("rotateSecret").querySelector('a[href="/downloads/repair-relaydesk-realtime.ps1"]');if(obsolete)obsolete.hidden=true;
     var privacyCard=cardFor("privacyButton"),privacyNote=privacyCard.querySelector(".privacy-note");if(privacyNote)privacy.appendChild(privacyNote);privacyCard.hidden=true;
     cardFor("typeText").hidden=true;
-    display.prepend($("applyQuality"));display.prepend($("monitorSelect").closest("label"));$("toolbarMonitorSelect").closest("label").hidden=true;
+    $("applyQuality").hidden=true;display.prepend($("monitorSwitchStatus"));display.prepend($("monitorSelect").closest("label"));$("toolbarMonitorSelect").closest("label").hidden=true;
     var actions=document.createElement("div");actions.className="viewer-display-actions";actions.setAttribute("role","group");actions.setAttribute("aria-label","Display actions");
-    ["applyQuality","saveFrame"].forEach(function(id){actions.appendChild($(id))});
+    ["saveFrame"].forEach(function(id){actions.appendChild($(id))});
     var zoom=document.createElement("div");zoom.className="viewer-zoom-controls";zoom.setAttribute("role","group");zoom.setAttribute("aria-label","Zoom");
     ["zoomOut","zoomLevel","zoomIn","actualSize"].forEach(function(id){zoom.appendChild($(id))});actions.appendChild(zoom);
     $("monitorSelect").closest("label").after(actions);

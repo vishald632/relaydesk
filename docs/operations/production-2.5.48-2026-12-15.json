@@ -1,0 +1,64 @@
+{
+  "version": "2.5.48",
+  "nativeAgentVersion": "2.6.15",
+  "deployedAt": "2026-12-15T09:01:27.344Z",
+  "origin": "https://support.printnexas.com",
+  "worker": "relaydesk-production",
+  "status": "Ready",
+  "trafficPercent": 100,
+  "workerVersionId": "7fe384ea-3ac9-4923-9a6b-2cd24144a42a",
+  "previousWorkerVersionId": "e23fe80f-3b7d-4fdb-ad9f-ee10fbe90c18",
+  "bundleSha256": "93d634398dec472301a8adb0e30ff55e0ded94153735606a5b65506acffa1eee",
+  "previousBundleSha256": "ba53ee6cd7c42b3f728d1d61dba6a9c47e5360088627a134a11f358a2731bd92",
+  "applicationCommit": "8a68bc92286f365ee77d69c5b7f589dc92f9d662",
+  "packagingCommit": "9569956047b592f4daef21d2326e3273f0acbf33",
+  "pullRequest": "https://github.com/vishald632/relaydesk/pull/53",
+  "deploymentMethod": "Existing Worker code-only deployment through Cloudflare Quick Edit; previous source backed up and editor content independently verified against the tested bundle SHA-256 before publication",
+  "databaseRestoreBookmark": "000022d2-000146ce-00005142-f02dbe883ec72f4edb5af5d11907a948",
+  "countsBefore": {
+    "users": 6,
+    "devices": 14,
+    "workspaces": 5,
+    "migrations": 28
+  },
+  "countsAfter": {
+    "users": 6,
+    "devices": 14,
+    "workspaces": 5,
+    "migrations": 28
+  },
+  "migrationsApplied": false,
+  "installerPublished": false,
+  "preserved": [
+    "production variables and secrets",
+    "D1, R2 and Durable Object bindings",
+    "schedules",
+    "Default Worker placement",
+    "account and device data",
+    "browser transport and ICE behavior",
+    "native capture and agent version",
+    "backend authorization and exclusive control"
+  ],
+  "fixes": [
+    "Visible Screen selector applies immediately",
+    "Multi-screen controls remain visible independently of compact/hidden statistics",
+    "Single-screen strip hidden and thumbnail dimensions bounded",
+    "Queued latest monitor choice supports returning to the initial screen while a switch is pending",
+    "Only accepted selections persist; failures restore prior selection",
+    "Late results cannot overwrite a different device/connection",
+    "Snapshot quality updates remain supported"
+  ],
+  "validation": {
+    "fullNpmRunCheck": "passed before final CSS thumbnail-size adjustment",
+    "finalBuild": "passed",
+    "finalFocusedMonitorApiDashboardViewerChecks": "passed after final thumbnail-size adjustment",
+    "sourcePinAndReviewRunner": "passed",
+    "wranglerDryRun": "passed",
+    "publishedHomepage": "HTTP 200",
+    "publishedJsCssAssets": "10 exact SHA-256 matches"
+  },
+  "limitations": [
+    "Automated tests exercise shipped selection handlers and real SQLite-backed Worker APIs; physical Windows dual-monitor capture/input switching remains for the real host.",
+    "Cloud browser could not reach the local fixture server; no physical mobile/desktop browser layout verification is claimed."
+  ]
+}
