@@ -1,4 +1,5 @@
-import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { sql } from "drizzle-orm";
+import { check, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 export const devices = sqliteTable(
   "devices",
@@ -15,6 +16,8 @@ export const devices = sqliteTable(
     agentVersion: text("agent_version"),
     monitorsJson: text("monitors_json").notNull().default("[]"),
     selectedMonitorId: text("selected_monitor_id"),
+    wolMac: text("wol_mac"),
+    wolBroadcast: text("wol_broadcast"),
     streamQuality: integer("stream_quality").notNull().default(72),
     streamWidth: integer("stream_width").notNull().default(1280),
     lastSeenAt: integer("last_seen_at"),
@@ -157,6 +160,7 @@ export const realtimeStreams = sqliteTable(
     qualityProfile: text("quality_profile"),
     transportPath: text("transport_path"),
     telemetryAt: integer("telemetry_at"),
+    monitorReadyRevision: integer("monitor_ready_revision"),
     updatedAt: integer("updated_at").notNull(),
   },
   (table) => [index("idx_realtime_streams_active_updated").on(table.desiredActive, table.updatedAt)],
@@ -170,6 +174,8 @@ export const realtimeTracks = sqliteTable("realtime_tracks", {
   role: text("role").notNull(),
   mid: text("mid").notNull(),
   closePending: integer("close_pending").notNull().default(0),
+  transportChannelId: integer("transport_channel_id"),
+  transportState: integer("transport_state").notNull().default(0),
   updatedAt: integer("updated_at").notNull(),
 }, (table) => [index("idx_realtime_tracks_device_pending").on(table.deviceId, table.closePending)]);
 
@@ -197,6 +203,12 @@ export const technicians = sqliteTable("technicians", {
   status: text("status").notNull().default("active"),
   totpSecretEncrypted: text("totp_secret_encrypted"),
   totpEnabled: integer("totp_enabled").notNull().default(0),
+  emailVerifiedAt: integer("email_verified_at"),
+  mfaVersion: integer("mfa_version").notNull().default(0),
+  totpPendingEncrypted: text("totp_pending_encrypted"),
+  totpPendingExpiresAt: integer("totp_pending_expires_at"),
+  totpLastStep: integer("totp_last_step").notNull().default(-1),
+  mfaLastUse: text("mfa_last_use"),
   createdAt: integer("created_at").notNull(),
   lastLoginAt: integer("last_login_at"),
   lastActivityAt: integer("last_activity_at"),
@@ -356,3 +368,185 @@ export const subscriptionReminderPolicies=sqliteTable("subscription_reminder_pol
 export const subscriptionReminders=sqliteTable("subscription_reminders",{id:text("id").primaryKey(),workspaceId:text("workspace_id").notNull().references(()=>workspaces.id),subscriptionRevision:integer("subscription_revision").notNull(),subscriptionStatus:text("subscription_status").notNull(),subscriptionExpiresAt:integer("subscription_expires_at").notNull(),stage:integer("stage").notNull(),recipientId:text("recipient_id").notNull().references(()=>technicians.id),outboxId:text("outbox_id").notNull().unique(),createdAt:integer("created_at").notNull()},table=>[uniqueIndex("idx_subscription_reminder_cycle").on(table.workspaceId,table.subscriptionRevision,table.stage),index("idx_subscription_reminders_workspace").on(table.workspaceId,table.createdAt)]);
 
 export const productEnquiries=sqliteTable("product_enquiries",{id:text("id").primaryKey(),requestHash:text("request_hash").notNull().unique(),contentHash:text("content_hash").notNull(),emailHash:text("email_hash").notNull(),ipHash:text("ip_hash").notNull(),payloadEncrypted:text("payload_encrypted").notNull(),status:text("status").notNull().default("new"),revision:integer("revision").notNull().default(1),outboxId:text("outbox_id").notNull().unique(),createdAt:integer("created_at").notNull(),updatedAt:integer("updated_at").notNull(),updatedBy:text("updated_by")},table=>[index("idx_enquiries_created").on(table.createdAt,table.id),index("idx_enquiries_email").on(table.emailHash,table.createdAt),index("idx_enquiries_ip").on(table.ipHash,table.createdAt)]);
+
+export const accountEmailAttempts = sqliteTable("account_email_attempts", {
+  id: text("id").primaryKey().notNull(),
+  emailHash: text("email_hash").notNull(),
+  ipHash: text("ip_hash").notNull(),
+  createdAt: integer("created_at").notNull(),
+}, (table) => [
+  index("idx_account_email_rate").on(table.createdAt, table.emailHash, table.ipHash),
+]);
+
+export const accountEmailOutbox = sqliteTable("account_email_outbox", {
+  id: text("id").primaryKey().notNull(),
+  kind: text("kind").notNull(),
+  recipient: text("recipient").notNull(),
+  payloadEncrypted: text("payload_encrypted"),
+  tokenHash: text("token_hash"),
+  tokenKind: text("token_kind"),
+  createdAt: integer("created_at").notNull(),
+  expiresAt: integer("expires_at").notNull(),
+  status: text("status").notNull().default('pending'),
+  attempts: integer("attempts").notNull().default(0),
+  nextAttemptAt: integer("next_attempt_at").notNull(),
+  leaseUntil: integer("lease_until").notNull().default(0),
+  providerId: text("provider_id"),
+  errorCode: text("error_code"),
+}, (table) => [
+  index("idx_email_outbox_invitation").on(table.tokenHash, table.tokenKind, table.createdAt, table.id),
+  index("idx_email_outbox_provider").on(table.providerId),
+  index("idx_email_outbox_due").on(table.status, table.nextAttemptAt, table.leaseUntil),
+  check("account_email_status", sql`${table.status} IN ('pending','sending','sent','failed','cancelled')`),
+]);
+
+export const accountSignupRequests = sqliteTable("account_signup_requests", {
+  tokenHash: text("token_hash").primaryKey().notNull(),
+  email: text("email").notNull(),
+  name: text("name").notNull(),
+  companyName: text("company_name").notNull(),
+  planId: text("plan_id").notNull(),
+  createdAt: integer("created_at").notNull(),
+  expiresAt: integer("expires_at").notNull(),
+  usedBy: text("used_by"),
+}, (table) => [
+  index("idx_signup_email").on(table.email, table.createdAt),
+]);
+
+export const mfaLoginChallenges = sqliteTable("mfa_login_challenges", {
+  tokenHash: text("token_hash").primaryKey().notNull(),
+  bindingHash: text("binding_hash").notNull(),
+  technicianId: text("technician_id").notNull(),
+  passwordHash: text("password_hash").notNull(),
+  mfaVersion: integer("mfa_version").notNull(),
+  ipHash: text("ip_hash").notNull(),
+  createdAt: integer("created_at").notNull(),
+  expiresAt: integer("expires_at").notNull(),
+  attempts: integer("attempts").notNull().default(0),
+  usedBy: text("used_by"),
+}, (table) => [
+  index("idx_mfa_challenge_expiry").on(table.expiresAt),
+]);
+
+export const mfaRecoveryCodes = sqliteTable("mfa_recovery_codes", {
+  technicianId: text("technician_id").notNull(),
+  codeHash: text("code_hash").notNull(),
+  createdAt: integer("created_at").notNull(),
+  usedBy: text("used_by"),
+}, (table) => [
+  primaryKey({ columns: [table.technicianId, table.codeHash] }),
+]);
+
+export const nativeLaunchSessions = sqliteTable("native_launch_sessions", {
+  id: text("id").primaryKey().notNull(),
+  ticketHash: text("ticket_hash").notNull(),
+  sessionHash: text("session_hash"),
+  deviceId: text("device_id").notNull().references(() => devices.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull(),
+  technicianId: text("technician_id").notNull(),
+  role: text("role").notNull(),
+  ipHash: text("ip_hash").notNull(),
+  createdAt: integer("created_at").notNull(),
+  ticketExpiresAt: integer("ticket_expires_at").notNull(),
+  sessionExpiresAt: integer("session_expires_at").notNull(),
+  redeemedAt: integer("redeemed_at"),
+  revokedAt: integer("revoked_at"),
+  parentSessionId: text("parent_session_id"),
+  viewOnly: integer("view_only").notNull().default(0),
+  lastSeenAt: integer("last_seen_at"),
+}, (table) => [
+  index("idx_native_launch_parent").on(table.parentSessionId),
+  index("idx_native_launch_expiry").on(table.sessionExpiresAt),
+  uniqueIndex("idx_native_launch_session").on(table.sessionHash),
+  uniqueIndex("idx_native_launch_ticket").on(table.ticketHash),
+]);
+
+export const operationJobs = sqliteTable("operation_jobs", {
+  id: text("id").primaryKey().notNull(),
+  deviceId: text("device_id").notNull().references(() => devices.id, { onDelete: "cascade" }),
+  actorUserId: text("actor_user_id").notNull(),
+  operationType: text("operation_type").notNull(),
+  status: text("status").notNull().default('pending'),
+  requestJson: text("request_json").notNull().default('{}'),
+  resultJson: text("result_json"),
+  createdAt: integer("created_at").notNull(),
+  startedAt: integer("started_at"),
+  completedAt: integer("completed_at"),
+  expiresAt: integer("expires_at").notNull(),
+}, (table) => [
+  index("idx_operation_jobs_device_created").on(table.deviceId, table.createdAt),
+]);
+
+export const recordingPolicies = sqliteTable("recording_policies", {
+  id: text("id").primaryKey().notNull(),
+  enabled: integer("enabled").notNull().default(0),
+  retentionDays: integer("retention_days").notNull().default(7),
+  requireReason: integer("require_reason").notNull().default(1),
+  allowDownload: integer("allow_download").notNull().default(0),
+  maxDurationMinutes: integer("max_duration_minutes").notNull().default(30),
+  updatedBy: text("updated_by"),
+  updatedAt: integer("updated_at").notNull(),
+});
+
+export const sessionRecordings = sqliteTable("session_recordings", {
+  id: text("id").primaryKey().notNull(),
+  deviceId: text("device_id").notNull().references(() => devices.id, { onDelete: "cascade" }),
+  actorUserId: text("actor_user_id").notNull(),
+  reason: text("reason"),
+  status: text("status").notNull().default('recording'),
+  objectKey: text("object_key"),
+  mimeType: text("mime_type"),
+  sizeBytes: integer("size_bytes").notNull().default(0),
+  startedAt: integer("started_at").notNull(),
+  completedAt: integer("completed_at"),
+  expiresAt: integer("expires_at").notNull(),
+  errorMessage: text("error_message"),
+}, (table) => [
+  index("idx_session_recordings_expiry").on(table.expiresAt),
+  index("idx_session_recordings_device_started").on(table.deviceId, table.startedAt),
+]);
+
+export const wakeAttempts = sqliteTable("wake_attempts", {
+  id: text("id").primaryKey().notNull(),
+  targetDeviceId: text("target_device_id").notNull().references(() => devices.id, { onDelete: "cascade" }),
+  relayDeviceId: text("relay_device_id").notNull().references(() => devices.id, { onDelete: "cascade" }),
+  actorUserId: text("actor_user_id").notNull(),
+  macAddress: text("mac_address").notNull(),
+  status: text("status").notNull().default('pending'),
+  resultJson: text("result_json"),
+  createdAt: integer("created_at").notNull(),
+  completedAt: integer("completed_at"),
+}, (table) => [
+  index("idx_wake_attempts_target_created").on(table.targetDeviceId, table.createdAt),
+]);
+
+export const testBillingSubscriptions = sqliteTable("test_billing_subscriptions", {
+  id: text("id").primaryKey().notNull(),
+  workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  providerPlanId: text("provider_plan_id").notNull(),
+  planId: text("plan_id").notNull(),
+  amountMinor: integer("amount_minor").notNull(),
+  currency: text("currency").notNull(),
+  billingInterval: text("billing_interval").notNull(),
+  providerId: text("provider_id").unique(),
+  checkoutUrl: text("checkout_url"),
+  status: text("status").notNull(),
+  providerUpdatedAt: integer("provider_updated_at").notNull().default(0),
+  createdAt: integer("created_at").notNull(),
+}, (table) => [
+  check("test_billing_positive_amount", sql`${table.amountMinor} > 0`),
+  uniqueIndex("idx_test_billing_open_workspace").on(table.workspaceId).where(sql`${table.status} NOT IN ('cancelled','completed','expired','failed')`),
+]);
+
+export const testBillingEvents = sqliteTable("test_billing_events", {
+  id: text("id").primaryKey().notNull(),
+  accountId: text("account_id").notNull(),
+  eventType: text("event_type").notNull(),
+  providerSubscriptionId: text("provider_subscription_id"),
+  providerPaymentId: text("provider_payment_id"),
+  amountMinor: integer("amount_minor"),
+  eventAt: integer("event_at").notNull(),
+}, (table) => [
+  index("idx_test_billing_event_subscription").on(table.providerSubscriptionId,table.eventAt),
+  index("idx_test_billing_event_payment").on(table.providerPaymentId,table.eventAt),
+]);

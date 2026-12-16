@@ -22,6 +22,7 @@ export const viewerControlScript = String.raw`
     $("takeControl").textContent="Take control";$("takeControl").disabled=state.controlPending||!(state.security&&state.security.current&&state.security.current.role==="administrator");
     document.querySelectorAll('[data-key],#toolbarSendText,#toolbarSetClipboard,#toggleClipboardSync,#sendLocalClipboard,#copyRemoteClipboard,#secureAttention,#privacyButton,#toolbarPrivacy,#blockInputButton,#toolbarInputPause,#runOperation').forEach(function(element){element.disabled=state.controlMode!=="controller"});
     syncViewerMode();syncCapabilities();
+    if(typeof syncMonitorConfirmation==="function")syncMonitorConfirmation();
   }
   async function takeControl(force,automatic){
     if(!state.selected||state.controlPending||automatic&&state.wantsControl===false)return;

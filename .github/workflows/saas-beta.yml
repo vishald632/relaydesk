@@ -1,9 +1,8 @@
 name: Subscription release checks
 on:
   push:
-    branches: [release/dashboard-review, architecture/event-history, architecture/security-policy-sessions, architecture/device-access, architecture/company-users, architecture/platform-settings, design/admin-foundation, release/consolidation-audit, release/isolated-previews, feature/automatic-viewer-control, feature/direct-msi-viewer, feature/public-enquiries, feature/self-service-trial-onboarding, feature/trial-subscription-management,feature/saas-customer-setup-email,feature/saas-email-delivery,feature/saas-team-invitations,feature/saas-onboarding-stage-b,fix/mobile-direct-video, feature/saas-console-stage-a, feature/saas-beta, feature/subscription-release, feature/ui-critical-fixes, feature/live-input, feature/product-website, feature/faster-startup, feature/verified-repair, feature/viewer-cleanup, feature/compact-controls, feature/file-transfer-fix, feature/input-transfer-navigation, feature/clipboard-input-stability, feature/live-input-recovery, feature/native-input-status, feature/mobile-viewer-gestures, feature/saas-account-email, fix/account-email-worker-runtime, feature/mfa-account-security, feature/dashboard-cleanup, feature/stability-release, feature/premium-dashboard, feature/fast-connect, feature/parallel-connect, feature/connection-db-latency]
+    branches: [main, "release/**", "upgrade/**"]
   pull_request:
-    branches: [release/dashboard-review, architecture/event-history, architecture/security-policy-sessions, architecture/device-access, architecture/company-users, architecture/platform-settings, design/admin-foundation, release/consolidation-audit, release/isolated-previews, feature/automatic-viewer-control, feature/direct-msi-viewer, feature/public-enquiries, feature/self-service-trial-onboarding, feature/trial-subscription-management,feature/saas-customer-setup-email,feature/saas-email-delivery,feature/saas-team-invitations,feature/saas-onboarding-stage-b,fix/mobile-direct-video, feature/saas-console-stage-a, main, feature/native-viewer, feature/saas-beta, feature/subscription-release, feature/ui-critical-fixes, feature/live-input, feature/product-website, feature/faster-startup, feature/verified-repair, feature/viewer-cleanup, feature/compact-controls, feature/file-transfer-fix, feature/input-transfer-navigation, feature/clipboard-input-stability, feature/live-input-recovery, feature/native-input-status, feature/mobile-viewer-gestures, feature/saas-account-email, fix/account-email-worker-runtime, feature/mfa-account-security, feature/dashboard-cleanup, feature/stability-release, feature/premium-dashboard, feature/fast-connect, feature/parallel-connect, feature/connection-db-latency]
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,6 +17,8 @@ jobs:
       CI: 'true'
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -28,10 +29,9 @@ jobs:
       - name: Check staging isolation guards
         run: node scripts/test-staging-config.mjs
       - name: Validate migration in local Cloudflare D1
-        run: npx --yes wrangler@4.150.0 d1 migrations apply DB --local
+        run: npm exec --offline -- wrangler d1 migrations apply DB --local
       - name: Check account email and MFA in the Workers runtime
         run: |
-          npm install --no-save --package-lock=false wrangler@4.150.0
           node scripts/test-account-email-runtime.mjs
           node scripts/test-mfa-runtime.mjs
           node scripts/test-team-invitations-runtime.mjs

@@ -90,7 +90,7 @@ class R2Bucket {
 }
 
 const sqlite = new DatabaseSync(":memory:");
-for (const filename of ["0000_relaydesk_core.sql", "0001_durable_signaling.sql", "0002_one_file_install.sql", "0003_realtime_streaming.sql", "0004_reliability_center.sql", "0005_security_center.sql", "0006_device_operations.sql", "0007_native_host_viewer.sql", "0008_connectivity_operations_recording_wol.sql", "0009_session_control_and_automation.sql", "0010_native_media_pipeline.sql", "0011_viewer_lifecycle.sql", "0012_connection_events.sql", "0013_email_password_login.sql", "0014_native_update_rollout.sql", "0015_device_access_readiness.sql", "0016_native_viewer_sessions.sql", "0017_saas_beta.sql", "0018_subscription_features.sql", "0019_account_email.sql", "0020_mfa_security.sql", "0021_parallel_viewer_transport.sql", "0022_workspace_onboarding.sql", "0023_team_invitations.sql"]) {
+for (const filename of (await readdir(new URL("../drizzle/", import.meta.url))).filter(name => name.endsWith(".sql")).sort()) {
   const migration = await readFile(new URL(`../drizzle/${filename}`, import.meta.url), "utf8");
   sqlite.exec(migration.replaceAll("--> statement-breakpoint", ""));
 }

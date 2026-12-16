@@ -131,6 +131,7 @@ export const viewerLifecycleScript = String.raw`
     try{
       var status=await realtimePost(ctx,"keepalive",{generation:ctx.generation,summaryOnly:true});
       checkRealtime(ctx);ctx.leaseFailures=0;updateControlState(status.control);
+      if(status.monitorCapture&&typeof monitorCaptureReady==="function")monitorCaptureReady(ctx,status.monitorCapture);
       if(status.control&&status.control.mode==="available"&&state.wantsControl!==false&&(state.wantsControl===true||ctx.hadControl))await acquireControlAfterVideo(ctx);
       if(status.publisherSessionId&&ctx.publisherSessionId&&status.publisherSessionId!==ctx.publisherSessionId)reconnectRealtime(ctx);
     }catch(error){

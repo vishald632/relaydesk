@@ -310,4 +310,6 @@ await checkEnquiries(browser,browserName);
 
 import {checkViewerPopup} from './viewer-popup-browser-check.mjs';
 await checkViewerPopup(browser,browserName);
+const {checkQuickSupport}=await import("./quick-support-browser-check.mjs");
+await checkQuickSupport(browser,browserName);
 await browser.close();

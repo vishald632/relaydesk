@@ -240,7 +240,6 @@ internal sealed partial class CloudflareRealtimePublisher : IAsyncDisposable
         if (peer is null) return;
         SetIdle(state.Idle, state.LeaseUntil);
         var profile = ProfileFor(state.TargetFps, state.MaxWidth);
-        _monitorRevision = state.MonitorRevision;
         if (!string.Equals(MonitorId, state.MonitorId, StringComparison.Ordinal))
         {
             _capture.Start(state.MonitorId, profile.FramesPerSecond, profile.MaxWidth);
@@ -248,6 +247,7 @@ internal sealed partial class CloudflareRealtimePublisher : IAsyncDisposable
             MonitorId = state.MonitorId;
             _log($"Native capture switched to {MonitorId}; the WebRTC peer is unchanged.");
         }
+        _monitorRevision = state.MonitorRevision;
         if (_profile == profile) return;
         _profile = profile;
         QualityProfile = profile.Name;

@@ -14,7 +14,7 @@ param(
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\PackagingTools.ps1"
 & "$PSScriptRoot\Test-Packaging.ps1"
-$version = "2.6.16"
+$version = "2.6.17"
 $releaseRoot = [IO.Path]::GetFullPath((Join-Path $OutputDirectory "RelayDesk-Native-$version-$Runtime"))
 $payloadOutput = Join-Path $releaseRoot "payload"
 $serviceOutput = Join-Path $releaseRoot "service"

@@ -1,4 +1,4 @@
-import {HistoryWorkspace} from './history/HistoryWorkspace';
+
 import {dashboardVersion} from "./generated/release-version";
 import { useModalFocus } from "./useModalFocus";
 import { permissionReason } from "./permissions";
@@ -10,14 +10,21 @@ import type { DashboardController, DashboardSnapshot, View } from "./types";
 import { Button, ConsoleBoundary, FeatureSurface, Icon } from "./ui";
 import { FleetWorkspace } from "./FleetWorkspace";
 import { DeviceDrawer } from "./DeviceDrawer";
-import { DiagnosticsWorkspace } from "./DiagnosticsWorkspace";
-import { RecordingsWorkspace } from "./RecordingsWorkspace";
-import { StartupDiagnostics } from "./StartupDiagnostics";
-import {TeamAccessWorkspace} from "./team/TeamAccessWorkspace";
-import {ThemePicker} from "./ThemePicker";
-import { BillingWorkspace } from "./BillingWorkspace";
-import { ConnectionTimeline } from "./ConnectionTimeline";
 
+
+
+
+import {ThemePicker} from "./ThemePicker";
+
+
+
+const DiagnosticsWorkspace=lazy(()=>import("./DiagnosticsWorkspace").then(module=>({default:module.DiagnosticsWorkspace})));
+import { RecordingsWorkspace } from "./RecordingsWorkspace";
+const BillingWorkspace=lazy(()=>import("./BillingWorkspace").then(module=>({default:module.BillingWorkspace})));
+import { TeamAccessWorkspace } from "./team/TeamAccessWorkspace";
+import { HistoryWorkspace } from "./history/HistoryWorkspace";
+import { StartupDiagnostics } from "./StartupDiagnostics";
+import { ConnectionTimeline } from "./ConnectionTimeline";
 const EnquiriesWorkspace=lazy(()=>import("./owner/EnquiriesWorkspace").then(module=>({default:module.EnquiriesWorkspace})));
 const OwnerOverview=lazy(()=>import("./owner/OwnerOverview").then(module=>({default:module.OwnerOverview})));
 const CustomersWorkspace=lazy(()=>import("./owner/CustomersWorkspace").then(module=>({default:module.CustomersWorkspace})));
@@ -85,17 +92,17 @@ export function App({ popup = false, initialSnapshot = initial }: { popup?: bool
           <TeamAccessWorkspace devices={[...snapshot.devices,...snapshot.disabledDevices]} controller={controller} active={snapshot.currentView==='security'&&snapshot.ready&&snapshot.role==='administrator'} workspaceId={snapshot.workspace?.id} node={featureTree.sections.find(node=>node.attrs.id==='securityView')!}/>
           <section id="auditView" hidden={snapshot.currentView!=='audit'}>{snapshot.role==='administrator'&&<HistoryWorkspace controller={controller} active={snapshot.ready&&snapshot.currentView==='audit'} workspaceId={snapshot.workspace?.id} mode="audit"/>}</section>
           {featureTree.sections.filter(node=>node.attrs.id!=='securityView').map((node) => <FeatureSurface node={node} key={String(node.attrs.id)}/>)}
-          <section id="billingView" hidden={snapshot.currentView!=="billing"}>{snapshot.currentView==="billing"&&<BillingWorkspace key={snapshot.consoleMode} mode={companyMode?"company":"legacy"} controller={controller} active={snapshot.ready}/>}</section>
+          <section id="billingView" hidden={snapshot.currentView!=="billing"}>{snapshot.currentView==="billing"&&<ConsoleBoundary><Suspense fallback={<p role="status">Loading subscriptions…</p>}><BillingWorkspace key={snapshot.consoleMode} mode={companyMode?"company":"legacy"} controller={controller} active={snapshot.ready}/></Suspense></ConsoleBoundary>}</section>
           {isOwner&&<>
             <section id="enquiriesView" hidden={snapshot.currentView!=="enquiries"}>{snapshot.currentView==="enquiries"&&<ConsoleBoundary><Suspense fallback={<p role="status">Loading enquiries…</p>}><EnquiriesWorkspace controller={controller}/></Suspense></ConsoleBoundary>}</section>
             <section id="owner-overviewView" hidden={snapshot.currentView!=="owner-overview"}>{snapshot.currentView==="owner-overview"&&<ConsoleBoundary><Suspense fallback={<p role="status">Loading platform overview…</p>}><OwnerOverview controller={controller} active={snapshot.ready}/></Suspense></ConsoleBoundary>}</section>
             <section id="customersView" hidden={snapshot.currentView!=="customers"}>{snapshot.currentView==="customers"&&<ConsoleBoundary><Suspense fallback={<p role="status">Loading customers…</p>}><CustomersWorkspace controller={controller} active={snapshot.ready}/></Suspense></ConsoleBoundary>}</section>
-            {(["plans","subscriptions"] as const).map(mode=><section key={mode} id={mode+"View"} hidden={snapshot.currentView!==mode}>{snapshot.currentView===mode&&<BillingWorkspace mode={mode} controller={controller} active={snapshot.ready}/>}</section>)}
+            {(["plans","subscriptions"] as const).map(mode=><section key={mode} id={mode+"View"} hidden={snapshot.currentView!==mode}>{snapshot.currentView===mode&&<ConsoleBoundary><Suspense fallback={<p role="status">Loading subscriptions…</p>}><BillingWorkspace mode={mode} controller={controller} active={snapshot.ready}/></Suspense></ConsoleBoundary>}</section>)}
             {(["settings","email","operations"] as const).map(mode=><section key={mode} id={mode+"View"} hidden={snapshot.currentView!==mode}>{snapshot.currentView===mode&&<ConsoleBoundary><Suspense fallback={<p role="status">Loading platform settings…</p>}><PlatformSettingsWorkspace mode={mode} controller={controller} active={snapshot.ready}/></Suspense></ConsoleBoundary>}</section>)}
           </>}
           <section id="company-settingsView" hidden={snapshot.currentView!=="company-settings"}>{snapshot.role==="administrator"&&snapshot.currentView==="company-settings"&&<ConsoleBoundary><Suspense fallback={<p role="status">Loading company settings…</p>}><CompanySettingsWorkspace controller={controller} snapshot={snapshot} active={snapshot.ready}/></Suspense></ConsoleBoundary>}</section>
           <section id="company-overviewView" hidden={snapshot.currentView!=="company-overview"}>{snapshot.role==="administrator"&&snapshot.currentView==="company-overview"&&<ConsoleBoundary><Suspense fallback={<p role="status">Loading company overview…</p>}><CompanyOverview controller={controller} snapshot={snapshot} active={snapshot.ready}/></Suspense></ConsoleBoundary>}</section>
-          <section id="diagnosticsView" hidden={snapshot.currentView !== "diagnostics"}><DiagnosticsWorkspace devices={snapshot.devices} controller={controller} active={snapshot.ready && snapshot.currentView === "diagnostics"}/></section>
+          <section id="diagnosticsView" hidden={snapshot.currentView !== "diagnostics"}>{snapshot.currentView==="diagnostics"&&<ConsoleBoundary><Suspense fallback={<p role="status">Loading diagnostics…</p>}><DiagnosticsWorkspace devices={snapshot.devices} controller={controller} active={snapshot.ready}/></Suspense></ConsoleBoundary>}</section>
           <section id="recordingsView" hidden={snapshot.currentView !== "recordings"}><RecordingsWorkspace controller={controller} role={snapshot.role} active={snapshot.ready && snapshot.currentView === "recordings"}/></section>
         </div>
       </main>

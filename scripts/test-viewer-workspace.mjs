@@ -26,7 +26,7 @@ class Surface {
 const surface=new Surface(),win=new Surface(),doc=new Surface(),commands=[],timers=new Map();let id=0;
 const scroll={scrollLeft:100,scrollTop:100};
 const state={controlMode:'controller',inputMode:'trackpad',pointerButton:'left',remotePointer:{x:.5,y:.5},mobileModifiers:{},pointerSensitivity:1,scrollSensitivity:1};
-const context={state,window:win,document:Object.assign(doc,{querySelectorAll:()=>[],hidden:false}),navigator:{},Map,Set,Math,Date,Array,
+const context={state,monitorInputPaused:()=>!!state.screenSwitchPending,window:win,document:Object.assign(doc,{querySelectorAll:()=>[],hidden:false}),navigator:{},Map,Set,Math,Date,Array,
  setTimeout(fn){timers.set(++id,fn);return id;},clearTimeout(id){timers.delete(id);},
  boundedPoint:x=>Math.min(1,Math.max(0,x)),surfacePoint:(_s,x,y)=>({x:x/1000,y:y/600}),isMobileViewer:()=>true,
  sendPointerAt:(point,button,action)=>commands.push({point,button,action}),command:async(type,payload)=>commands.push({type,...payload}),toast(){},updateTouchCursor(){},revealRemotePointer(){},zoomViewerAt(){},setViewerZoom(){},
@@ -72,7 +72,12 @@ commands.length=0;state.streaming=true;surface.fire('pointerdown',{pointerType:'
 // the exact modifier even if sync is disabled before keyup.
 const keyboardSurface=new Surface();context.navigator.platform='MacIntel';state.clipboardEnabled=true;let pasteCount=0;context.pasteLocalClipboardToRemote=()=>{pasteCount++};
 vm.runInContext(adminUiDefinition.controller.split('\n').find(line=>line.startsWith('  function installKeyboardCapture(')),context);context.installKeyboardCapture(keyboardSurface);
-commands.length=0;keyboardSurface.fire('keydown',{key:'Meta',code:'MetaLeft',metaKey:true});assert.equal(commands[0].key,'CTRL');
+commands.length=0;
+state.screenSwitchPending=true;
+keyboardSurface.fire('keydown',{key:'a',code:'KeyA'});
+assert.equal(commands.length,0,'A keydown during a screen transition must not reach the input channel');
+state.screenSwitchPending=false;
+keyboardSurface.fire('keydown',{key:'Meta',code:'MetaLeft',metaKey:true});assert.equal(commands[0].key,'CTRL');
 keyboardSurface.fire('keydown',{key:'v',code:'KeyV',metaKey:true});assert.equal(pasteCount,1);assert.equal(commands.length,1);
 state.clipboardEnabled=false;keyboardSurface.fire('keyup',{key:'Meta',code:'MetaLeft'});assert.equal(commands.at(-1).key,'CTRL');assert.equal(commands.at(-1).pressed,false);
 keyboardSurface.fire('keydown',{key:'Meta',code:'MetaLeft',metaKey:true});assert.equal(commands.at(-1).key,'WIN');keyboardSurface.fire('keyup',{key:'Meta',code:'MetaLeft'});

@@ -20,6 +20,10 @@ internal sealed class ViewerWindow : Window
     private readonly TextBlock _stats=new(){Margin=new Thickness(12,4,12,8)};
     private readonly TextBlock _safetyStatus=new(){Margin=new Thickness(12,4,12,8),Text="Privacy: Off · Local input: Allowed"};
     private readonly ComboBox _monitors=new(){MinWidth=160,Margin=new Thickness(4)};
+    private readonly Button _resumeDisplayInput=new(){Content="Resume input on this screen",Margin=new Thickness(4),Visibility=Visibility.Collapsed};
+    private bool _displaySwitching;
+    private bool _displayNeedsConfirmation;
+    private bool _displayCanConfirm;
     private readonly ComboBox _quality=new(){MinWidth=140,Margin=new Thickness(4)};
     private readonly CheckBox _relayOnly=new(){Content="Force TURN on reconnect (test)",Margin=new Thickness(8)};
     private readonly CheckBox _software=new(){Content="Software decode on reconnect (test)",Margin=new Thickness(8)};
@@ -54,7 +58,19 @@ internal sealed class ViewerWindow : Window
         AddButton(toolbar,"Reconnect",()=>ReconnectAsync());
         AddButton(toolbar,"Full screen",()=>{if(WindowStyle==WindowStyle.None){WindowStyle=_oldStyle;WindowState=_oldState;}else{_oldStyle=WindowStyle;_oldState=WindowState;WindowStyle=WindowStyle.None;WindowState=WindowState.Maximized;}return Task.CompletedTask;});
         toolbar.Children.Add(_control);_control.Click+=async(_,_)=>await ActionAsync(AcquireControlAsync);
-        toolbar.Children.Add(_monitors);_monitors.SelectionChanged+=async(_,_)=>{if(!_loadingMonitors&&_monitors.SelectedItem is MonitorItem item&&_session.HasControl)await ActionAsync(async()=>{_video.ReleaseHeld();await _input.Drained;await _session.CallAsync(_session.DevicePath+"/realtime/switch",new{monitorId=item.Id},_lifetime.Token);_media?.RequestKeyframe();});};
+        toolbar.Children.Add(_monitors);
+        _monitors.SelectionChanged+=async(_,_)=>{
+            if(!_loadingMonitors&&_monitors.SelectedItem is MonitorItem item&&_session.HasControl)
+                await ActionAsync(()=>SwitchDisplayAsync(item));
+        };
+        toolbar.Children.Add(_resumeDisplayInput);
+        _resumeDisplayInput.Click+=(_,_)=>{
+            if(!_displayCanConfirm||!_session.HasControl)return;
+            _displayNeedsConfirmation=false;
+            _displayCanConfirm=false;
+            _status.Text="Remote input active on the selected screen.";
+            SetControls();
+        };
         _quality.ItemsSource=new[]{"Auto HD · 60 FPS","Balanced · 30 FPS","Low bandwidth"};_quality.SelectedIndex=0;toolbar.Children.Add(_quality);
         _quality.SelectionChanged+=async(_,_)=>{if(_connected&&_session.HasControl)await ActionAsync(UpdateQualityAsync);};
         AddButton(toolbar,"Privacy on/off",()=>ToggleSafetyAsync(true),true);
@@ -220,20 +236,61 @@ internal sealed class ViewerWindow : Window
     {
         await _teardownGate.WaitAsync();
         try {
-        _connected=false;_video.ControlEnabled=false;_input.Clear();_privacy=false;_blocked=false;
+        _connected=false;_displayNeedsConfirmation=false;_displayCanConfirm=false;_video.ControlEnabled=false;_input.Clear();_privacy=false;_blocked=false;
         _connection?.Cancel();var keep=_keepAlive;_keepAlive=null;if(keep is not null)try{await keep;}catch(OperationCanceledException){}
         var media=_media;_media=null;if(media is not null)await Task.Run(media.Dispose);
         if(_session.DeviceId!="")await _session.StopAsync(end);
         _connection?.Dispose();_connection=null;
         } finally{_teardownGate.Release();}
     }
+    private async Task SwitchDisplayAsync(MonitorItem item)
+    {
+        if(_displaySwitching||!_connected||_connection is null)return;
+        var token=_connection.Token;
+        _displaySwitching=true;
+        _displayNeedsConfirmation=true;
+        _displayCanConfirm=false;
+        _input.Clear();
+        _video.ReleaseHeld();
+        SetControls();
+        _status.Text="Switching screen. Remote input is paused.";
+        try
+        {
+            await _input.Drained;
+            token.ThrowIfCancellationRequested();
+            var changed=await _session.CallAsync(_session.DevicePath+"/realtime/switch",new {monitorId=item.Id},token);
+            if(changed.TryGetProperty("captureConfirmation",out var supported)&&supported.GetBoolean())
+            {
+                var revision=changed.GetProperty("monitorRevision").GetInt64();
+                using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);
+                deadline.CancelAfter(TimeSpan.FromSeconds(8));
+                while(true)
+                {
+                    var state=await _session.CallAsync(_session.DevicePath+"/realtime/state?startup=1",null,deadline.Token);
+                    if(state.GetProperty("generation").GetInt64()!=_session.Generation)
+                        throw new InvalidOperationException("The video session changed. Reconnect and choose a screen.");
+                    if(state.TryGetProperty("monitorCapture",out var ready)&&ready.ValueKind==JsonValueKind.Object&&
+                        ready.GetProperty("monitorRevision").GetInt64()==revision&&ready.GetProperty("monitorId").GetString()==item.Id)break;
+                    await Task.Delay(400,deadline.Token);
+                }
+            }
+            _media?.RequestKeyframe();
+            _displayCanConfirm=true;
+            _status.Text="Resume input when you see the selected screen.";
+        }
+        catch(OperationCanceledException)when(token.IsCancellationRequested){}
+        catch(OperationCanceledException){_status.Text="Screen confirmation timed out. Select a different screen or reconnect.";}
+        finally{_displaySwitching=false;SetControls();}
+    }
     private void SetControls()
     {
         bool control=_connected&&_firstFrame&&_session.HasControl&&!_lostControl&&!_closing;
-        _video.ControlEnabled=control;foreach(var button in _controlButtons)button.IsEnabled=control;
+        _video.ControlEnabled=control&&!_displayNeedsConfirmation;
+        foreach(var button in _controlButtons)button.IsEnabled=control;
+        _resumeDisplayInput.Visibility=control&&_displayCanConfirm?Visibility.Visible:Visibility.Collapsed;
         _control.IsEnabled=_connected&&!_session.ViewOnly&&!_session.HasControl;
         _control.Content=_session.ViewOnly?"View-only session":_session.HasControl?"Control active":"Acquire control";
-        _monitors.IsEnabled=control;_quality.IsEnabled=control;
+        _monitors.IsEnabled=control&&!_displaySwitching;_quality.IsEnabled=control;
         _relayOnly.IsEnabled=!_connecting&&!_closing;_software.IsEnabled=!_connecting&&!_closing;
         _safetyStatus.Text=$"Privacy: {(_privacy?"On (leased)":"Off")} · Local input: {(_blocked?"Blocked (leased)":"Allowed")}";
     }
@@ -244,7 +301,10 @@ internal sealed class ViewerWindow : Window
         using var wrapped=JsonDocument.Parse("{\"control\":"+control.GetRawText()+"}");_session.UpdateControl(wrapped.RootElement);SetControls();
         _status.Text=_session.HasControl?"Control acquired.":"Another technician currently has control. This session remains view only.";
     }
-    private async Task ConfirmedAsync(string type,object payload){await _session.ConfirmedCommandAsync(type,payload,_lifetime.Token);_status.Text="Command completed.";}
+    private async Task ConfirmedAsync(string type,object payload){
+        if(_displayNeedsConfirmation&&(type is "input" or "secure-attention"))
+            throw new InvalidOperationException("Confirm the visible screen before sending input.");
+        await _session.ConfirmedCommandAsync(type,payload,_lifetime.Token);_status.Text="Command completed.";}
     private async Task ToggleSafetyAsync(bool privacy)
     {
         bool enable=privacy?!_privacy:!_blocked;
