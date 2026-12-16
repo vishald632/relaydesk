@@ -14,7 +14,7 @@ param(
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\PackagingTools.ps1"
 & "$PSScriptRoot\Test-Packaging.ps1"
-$version = "2.6.11"
+$version = "2.6.15"
 $releaseRoot = [IO.Path]::GetFullPath((Join-Path $OutputDirectory "RelayDesk-Native-$version-$Runtime"))
 $payloadOutput = Join-Path $releaseRoot "payload"
 $serviceOutput = Join-Path $releaseRoot "service"
@@ -78,7 +78,7 @@ $publishOptions = @(
 
 # Each app uses a loose private runtime. Merge identical dependencies once; keep setup/viewer standalone.
 $sharedPublishOptions = @( $publishOptions | Where-Object { $_ -notmatch "PublishSingleFile|IncludeNativeLibrariesForSelfExtract" } ) + @("-p:PublishSingleFile=false", "-p:PublishTrimmed=false", "-p:PublishReadyToRun=false")
-& dotnet.exe publish "$PSScriptRoot\RelayDesk.Agent.Desktop\RelayDesk.Agent.Desktop.csproj" @sharedPublishOptions -o $payloadOutput
+& dotnet.exe publish "$PSScriptRoot\RelayDesk.Agent.Desktop\RelayDesk.Agent.Desktop.csproj" @sharedPublishOptions "-p:RelayDeskServerUrl=$ServerUrl" -o $payloadOutput
 if ($LASTEXITCODE -ne 0) { throw "Desktop agent publishing failed." }
 & dotnet.exe publish "$PSScriptRoot\RelayDesk.Host.Viewer\RelayDesk.Host.Viewer.csproj" @publishOptions -o $viewerOutput
 if ($LASTEXITCODE -ne 0) { throw "Native Host Viewer publishing failed." }
@@ -107,6 +107,7 @@ if (-not $webRtcDll) {
 Copy-Item $webRtcDll.FullName (Join-Path $payloadOutput "mrwebrtc.dll") -Force
 Write-Host "Included native WebRTC runtime: $($webRtcDll.FullName)"
 
+Copy-Item "$PSScriptRoot\Install-RelayDeskMsi.ps1" $payloadOutput
 $packaging = Merge-RelayDeskPayloads -Sources @($payloadOutput, $serviceOutput, $watchdogOutput) -Destination $msiPayloadOutput
 Assert-RelayDeskSharedPayload -Directory $msiPayloadOutput
 
@@ -175,6 +176,7 @@ $releaseMetadata = [ordered]@{
   sha256 = $setupHash
   signed = -not [string]::IsNullOrWhiteSpace($CertificateThumbprint)
   signingProfile = $signingProfile
+  qualificationGates = $releaseGates
   productionEligible = $signingProfile -eq "user-supplied" -and $BuildMsi -and $allProductionGatesPassed
   publisherThumbprint = $publisherThumbprint
   builtAt = (Get-Date).ToUniversalTime().ToString("O")
@@ -185,6 +187,8 @@ if ($BuildMsi) {
     file = Split-Path $msiOutput -Leaf
     sha256 = (Get-FileHash $msiOutput -Algorithm SHA256).Hash.ToLowerInvariant()
     signed = $true
+    size = (Get-Item $msiOutput).Length
+    standaloneEnrollment = $true
   }
 } else {
   $releaseMetadata["msi"] = $null

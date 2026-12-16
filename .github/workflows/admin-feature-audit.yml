@@ -1,0 +1,41 @@
+name: Admin feature audit across browser engines
+on:
+  push:
+    branches: [release/dashboard-review, architecture/event-history, architecture/security-policy-sessions, architecture/device-access, architecture/company-users, architecture/platform-settings, design/admin-foundation, release/consolidation-audit, release/isolated-previews, feature/automatic-viewer-control, feature/direct-msi-viewer, feature/public-enquiries, feature/self-service-trial-onboarding, feature/trial-subscription-management,feature/saas-customer-setup-email,feature/saas-email-delivery,feature/saas-team-invitations,feature/saas-onboarding-stage-b,main, fix/mobile-direct-video, feature/saas-console-stage-a, review/admin-feature-audit, feature/faster-startup, feature/verified-repair, feature/viewer-cleanup, feature/compact-controls, feature/file-transfer-fix, feature/input-transfer-navigation, feature/clipboard-input-stability, feature/live-input-recovery, feature/native-input-status, feature/mobile-viewer-gestures, feature/saas-account-email, fix/account-email-worker-runtime, feature/mfa-account-security, feature/dashboard-cleanup, feature/stability-release, feature/premium-dashboard, feature/fast-connect, feature/parallel-connect, feature/connection-db-latency]
+  pull_request:
+    branches: [release/dashboard-review, architecture/event-history, architecture/security-policy-sessions, architecture/device-access, architecture/company-users, architecture/platform-settings, design/admin-foundation, release/consolidation-audit, release/isolated-previews, feature/automatic-viewer-control, feature/direct-msi-viewer, feature/public-enquiries, feature/self-service-trial-onboarding, feature/trial-subscription-management,feature/saas-customer-setup-email,feature/saas-email-delivery,feature/saas-team-invitations,feature/saas-onboarding-stage-b,main, fix/mobile-direct-video, feature/saas-console-stage-a, feature/product-website, feature/faster-startup, feature/verified-repair, feature/viewer-cleanup, feature/compact-controls, feature/file-transfer-fix, feature/input-transfer-navigation, feature/clipboard-input-stability, feature/live-input-recovery, feature/native-input-status, feature/mobile-viewer-gestures, feature/saas-account-email, fix/account-email-worker-runtime, feature/mfa-account-security, feature/dashboard-cleanup, feature/stability-release, feature/premium-dashboard, feature/fast-connect, feature/parallel-connect, feature/connection-db-latency]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm install --no-save --package-lock=false playwright@1.62.1
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Test fixture flows, navigation and responsive compatibility
+        env:
+          RELAYDESK_TEST_BROWSER: ${{ matrix.browser }}
+        run: |
+          node scripts/saas-browser-server.mjs > /tmp/admin-audit-server.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          node scripts/saas-browser-test.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Admin-audit-${{ matrix.browser }}
+          path: test-results/*.png
+          retention-days: 7

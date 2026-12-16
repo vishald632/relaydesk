@@ -1,5 +1,40 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="RelayDesk Remote Support" Manufacturer="RelayDesk" Version="2.6.11" UpgradeCode="52A791B7-71F6-4D4A-A326-542729A670C2" Scope="perMachine">
+  <Package Name="RelayDesk Remote Support" Manufacturer="RelayDesk" Version="2.6.15" UpgradeCode="52A791B7-71F6-4D4A-A326-542729A670C2" Scope="perMachine">
+    <Property Id="DefaultUIFont" Value="RelayDeskFont" />
+    <Property Id="RELAYDESK_ENROLL_AFTER_INSTALL" Value="1" />
+    <CustomAction Id="LaunchRelayDeskEnrollment" FileRef="DesktopExe" ExeCommand="--enroll" Execute="immediate" Return="asyncNoWait" Impersonate="yes" />
+    <UI>
+      <TextStyle Id="RelayDeskFont" FaceName="Segoe UI" Size="9" />
+      <Dialog Id="RelayDeskWelcome" Width="370" Height="220" Title="RelayDesk setup">
+        <Control Id="Title" Type="Text" X="20" Y="20" Width="330" Height="25" Text="Install RelayDesk Remote Support" />
+        <Control Id="Description" Type="Text" X="20" Y="55" Width="330" Height="90" Text="This MSI contains the complete Windows agent and runtime. After installation, enter your company installation code to connect this computer. Internet access is used for enrollment and remote support; setup does not download another installer." />
+        <Control Id="Install" Type="PushButton" X="200" Y="180" Width="70" Height="20" Default="yes" Text="Install"><Publish Event="EndDialog" Value="Return" /></Control>
+        <Control Id="Cancel" Type="PushButton" X="280" Y="180" Width="70" Height="20" Cancel="yes" Text="Cancel"><Publish Event="EndDialog" Value="Exit" /></Control>
+      </Dialog>
+      <Dialog Id="RelayDeskProgress" Width="370" Height="150" Title="Installing RelayDesk" Modeless="yes">
+        <Control Id="Description" Type="Text" TabSkip="no" X="20" Y="30" Width="330" Height="40" Text="Installing the agent and its included components. Please wait." />
+        <Control Id="Progress" Type="ProgressBar" X="20" Y="90" Width="330" Height="15" ProgressBlocks="yes"><Subscribe Event="SetProgress" Attribute="Progress" /></Control>
+      </Dialog>
+      <Dialog Id="RelayDeskComplete" Width="370" Height="220" Title="RelayDesk installed">
+        <Control Id="Description" Type="Text" X="20" Y="25" Width="330" Height="70" Text="RelayDesk is installed. Connect this computer using the eight-character code from your company dashboard. Windows may ask for administrator approval to configure persistent access." />
+        <Control Id="Enroll" Type="CheckBox" X="20" Y="110" Width="330" Height="25" Property="RELAYDESK_ENROLL_AFTER_INSTALL" CheckBoxValue="1" Text="Connect this computer now" />
+        <Control Id="Finish" Type="PushButton" X="280" Y="180" Width="70" Height="20" Default="yes" Cancel="yes" Text="Finish"><Publish Event="DoAction" Value="LaunchRelayDeskEnrollment" Condition="RELAYDESK_ENROLL_AFTER_INSTALL = 1 AND NOT Installed" Order="1" /><Publish Event="EndDialog" Value="Return" Order="2" /></Control>
+      </Dialog>
+    </UI>
+    <InstallUISequence>
+      <Show Dialog="RelayDeskWelcome" After="CostFinalize" Condition="NOT Installed" />
+      <Show Dialog="RelayDeskProgress" Before="ExecuteAction" Condition="NOT Installed" />
+      <Show Dialog="RelayDeskComplete" OnExit="success" Condition="NOT Installed" />
+    </InstallUISequence>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="RelayDeskMenu" Name="RelayDesk">
+        <Component Id="EnrollmentShortcut" Guid="*">
+          <Shortcut Id="EnrollShortcut" Name="Connect this computer to RelayDesk" Target="[#DesktopExe]" Arguments="--enroll" WorkingDirectory="INSTALLFOLDER" />
+          <RemoveFolder Id="RemoveRelayDeskMenu" On="uninstall" />
+          <RegistryValue Root="HKLM" Key="Software\RelayDesk\Installer" Name="EnrollmentShortcut" Type="integer" Value="1" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
     <MajorUpgrade AllowDowngrades="yes" />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
     <StandardDirectory Id="ProgramFiles64Folder">
@@ -22,6 +57,7 @@
     </StandardDirectory>
     <Feature Id="MainFeature" Title="RelayDesk Remote Support" Level="1">
       <ComponentRef Id="DesktopComponent" />
+      <ComponentRef Id="EnrollmentShortcut" />
       <ComponentRef Id="WatchdogComponent" />
       <ComponentRef Id="NativeWebRtcComponent" />
       <ComponentRef Id="ServiceComponent" />

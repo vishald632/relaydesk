@@ -1,0 +1,92 @@
+{
+  "version": "2.5.47",
+  "nativeAgentVersion": "2.6.15",
+  "deployedAt": "2026-12-15T06:48:20.117Z",
+  "origin": "https://support.printnexas.com",
+  "worker": "relaydesk-production",
+  "status": "Ready",
+  "trafficPercent": 100,
+  "workerVersionId": "e23fe80f-3b7d-4fdb-ad9f-ee10fbe90c18",
+  "previousWorkerVersionId": "73c99437-ed44-4fb4-aa21-87a1ff969e19",
+  "bundleSha256": "ba53ee6cd7c42b3f728d1d61dba6a9c47e5360088627a134a11f358a2731bd92",
+  "previousBundleSha256": "7bd707b4242e80a1efcff040ad9202b9655b56dd01fc62d50770fc79d42ede95",
+  "applicationCommit": "9b742d79fc92fd25b1b6e0cf5f17531253d25b78",
+  "packagingCommit": "d95b72c285e997d34990a009a62777014b0d848e",
+  "pullRequest": "https://github.com/vishald632/relaydesk/pull/51",
+  "deploymentMethod": "Existing production Worker code-only update through Cloudflare Quick Edit; previous code backed up and both editor bundles verified by SHA-256",
+  "databaseRestoreBookmark": "000022d2-00005e75-00005142-d7d8701b3b180efb1ed09c7bdadd680f",
+  "countsBefore": {
+    "users": 6,
+    "devices": 14,
+    "workspaces": 5,
+    "migrations": 28
+  },
+  "countsAfter": {
+    "users": 6,
+    "devices": 14,
+    "workspaces": 5,
+    "migrations": 28
+  },
+  "preserved": [
+    "production runtime variables and secrets",
+    "DB, BUCKET, SIGNAL_HUB bindings",
+    "schedules",
+    "browser transport preparation and ICE behavior",
+    "account/device data",
+    "subscription and permission checks",
+    "viewer ownership and capacity",
+    "durable audit and compatibility writes"
+  ],
+  "migrationsApplied": false,
+  "installerPublished": false,
+  "verification": {
+    "fullNpmRunCheck": "passed",
+    "finalSourcePinReview": "passed",
+    "workerApiIntegration": "passed",
+    "startupBatchingRegression": "passed",
+    "beforeAfterBindingCallBenchmark": "passed",
+    "wranglerDryRun": "passed",
+    "homepageHttpStatus": 200,
+    "jsCssAssetHashesVerified": 10
+  },
+  "benchmark": {
+    "baseline": "2.5.46",
+    "method": "SQLite-backed Worker fixture with artificial 20ms delay per database binding call; same cold, active attach and warm resume flows",
+    "coldBootstrap": {
+      "beforeTrips": 5,
+      "afterTrips": 4,
+      "beforeMs": 109,
+      "afterMs": 84
+    },
+    "coldStart": {
+      "beforeTrips": 15,
+      "afterTrips": 11,
+      "beforeMs": 315,
+      "afterMs": 233
+    },
+    "repeatBootstrap": {
+      "beforeTrips": 5,
+      "afterTrips": 4,
+      "beforeMs": 104,
+      "afterMs": 84
+    },
+    "repeatStart": {
+      "beforeTrips": 12,
+      "afterTrips": 9,
+      "beforeMs": 249,
+      "afterMs": 189
+    },
+    "warmResumeStart": {
+      "beforeTrips": 12,
+      "afterTrips": 9,
+      "beforeMs": 249,
+      "afterMs": 188
+    },
+    "limitation": "Controlled request timings are not physical first-frame measurements; cleanup/activity throttles and network conditions can change production counts."
+  },
+  "physicalChrome": {
+    "baselineVersion": "2.5.46",
+    "baselineWarmResumeFirstFrameMs": 10391,
+    "afterDeployment": "Pending fresh cold and repeat speed reports. No physical first-frame improvement is claimed."
+  }
+}

@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0-windows10.0.19041.0</TargetFramework><UseWPF>true</UseWPF><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><TreatWarningsAsErrors>true</TreatWarningsAsErrors></PropertyGroup>
+<ItemGroup><Compile Include="../RelayDesk.Viewer/LaunchRequest.cs" Link="LaunchRequest.cs"/><Compile Include="../RelayDesk.Viewer/VideoHost.cs" Link="VideoHost.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../RelayDesk.Viewer/TurnTlsBridge.cs" Link="TurnTlsBridge.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../RelayDesk.Viewer/SessionClient.cs" Link="SessionClient.cs"/><Compile Include="../RelayDesk.Viewer/StartupRecovery.cs" Link="StartupRecovery.cs"/><Compile Include="../RelayDesk.Viewer/SdpSummary.cs" Link="SdpSummary.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../RelayDesk.Viewer/LiveInputChannel.cs" Link="LiveInputChannel.cs"/></ItemGroup></Project>

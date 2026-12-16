@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {build} from 'vite';
+await build({configFile:false,logLevel:'error',build:{ssr:'frontend/admin/src/settings/api.ts',outDir:'dist/settings-tests',emptyOutDir:true,rollupOptions:{output:{entryFileNames:'api.js'}}}});
+const {parseEmailStatus,parseReleaseReadiness,loadEmailStatus,loadReleaseReadiness}=await import('../dist/settings-tests/api.js');
+const email={configured:true,signupEnabled:false,queue:{pending:2,sent:4},trialSignup:{requested:false,emailConfigured:true,ready:true,enabled:false,plan:{planId:'starter',planName:'Starter',trialDays:14,devices:10,technicians:2}},RESEND_API_KEY:'must-not-be-projected'};
+assert.equal(parseEmailStatus(email).queue.pending,2);assert.equal(parseEmailStatus(email).RESEND_API_KEY,undefined);
+assert.equal(parseEmailStatus({...email,trialSignup:{...email.trialSignup,plan:null}}).trialSignup.plan,null);
+for(const raw of [null,[],{...email,configured:'true'},{...email,queue:{sent:-1}},{...email,queue:{sent:'2'}},{...email,trialSignup:{...email.trialSignup,enabled:'true'}}])assert.throws(()=>parseEmailStatus(raw));
+const keys=['windowsGraphicsCapture','hardwareH264Encoding','signedMsi','windows10Vm','windows11Vm','durableObjectBinding','nativeRealtimeTransport'];
+const release={expectedAgentVersion:'2.6.15',publishedVersion:null,productionSigned:false,productionEligible:false,qualificationGates:Object.fromEntries(keys.map(k=>[k,false])),signatureVerification:'unverified',installerPublicationMode:'controlled-test',bootstrapReady:false,realtimeConfigured:true,durableSignaling:true};
+assert.equal(parseReleaseReadiness(release).productionEligible,false);assert.equal(Object.values(parseReleaseReadiness(release).qualificationGates).some(Boolean),false);
+for(const raw of [null,{...release,productionSigned:'false'},{...release,productionEligible:undefined},{...release,qualificationGates:{}},{...release,expectedAgentVersion:3}])assert.throws(()=>parseReleaseReadiness(raw));
+const abort=new AbortController(),calls=[];const controller={request:async(path,options)=>{calls.push({path,signal:options.signal});return path.endsWith('email-status')?email:release}};
+await loadEmailStatus(controller,abort.signal);await loadReleaseReadiness(controller,abort.signal);
+assert.deepEqual(calls.map(x=>x.path),['/api/admin/saas/email-status','/api/admin/release-readiness']);assert.ok(calls.every(x=>x.signal===abort.signal));
+await assert.rejects(()=>loadEmailStatus({request:async()=>{throw Error('Permission denied')}}),/Permission denied/);
+console.log('Settings modules passed: typed projections omit unexpected credentials, invalid flags/counts and incomplete evidence rejected, exact independent read-only endpoints, abort propagation and permission failure preserved.');

@@ -1,0 +1,15 @@
+# Event history — Dashboard 2.5.42
+
+Company security events and audit history use a typed read-only workspace with explicit search/filter application, relative periods, a focus-managed event drawer with Escape and focus restoration, pagination and recovery states. Existing canonical routes remain `/app/security?section=team-events` and `/app/activity`. Operation report access is preserved through the retained report viewer.
+
+`worker/event-history.js` handles database filtering before LIMIT, instead of searching a sampled recent window. Ordering by created_at then ID and a keyset cursor prevents duplicate records across timestamp ties. Cursors are validated, not authorization tokens; every page independently applies company and existing technician/device restrictions. There is no immutable snapshot guarantee across concurrent inserts/deletions. Refresh restarts the result at the first page. Counts describe the current page, not an expensive total-count estimate.
+
+Audit search includes actor type/current actor name, action, target and the selected summary. Current administrator names are resolved within the event's workspace; these are not historical identity snapshots. SQL JSON access guards invalid/truncated stored JSON. Search escapes SQL wildcard characters as literals. Database case-folding semantics apply. Page size is bounded to 1,000 and the UI requests 50.
+
+Security history requires company administrator access and includes an explicit attention marker for failed/denied/blocked/rate-limited/recovery events. It is a review aid, not a security-incident verdict or a record-resolution workflow. Internal password.attempt rate-limit bookkeeping is excluded; actual recorded authentication/security events remain. IP hashes, raw details and unexpected credential fields are not returned by the new endpoint. Only selected scalar metadata is projected. Existing legacy overview compatibility is retained.
+
+CSV uses the same applied audit filters and existing role scope, starts from the newest result regardless of table cursor and exports at most 1,000 matches. Every CSV field uses the shared formula-protected formatter. It is not an unlimited export. No security-event CSV or event deletion is introduced.
+
+Tests cover matches beyond the previous 2,000-record window, literal wildcard searches, tied cursor pagination, date/actor filters, malformed filters/cursors, tenant and technician scope, internal bookkeeping exclusion, credential projection, export cap and formula protection. Browser CI uses synthetic fixture records to exercise both pages, filters, pagination, details, filtered exports, empty states and both themes at 320/390/768/1440 widths in Chromium, Firefox and WebKit. The fixture seed route exists only in scripts/saas-browser-server.mjs and is not imported by the production Worker.
+
+Stacks on architecture/security-policy-sessions (PR44). No migrations, installer or agent changes, event writes or production deployment. Dashboard 2.5.42; Agent 2.6.15.

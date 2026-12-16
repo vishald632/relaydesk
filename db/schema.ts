@@ -4,6 +4,7 @@ export const devices = sqliteTable(
   "devices",
   {
     id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().default("global"),
     ownerUserId: text("owner_user_id").notNull(),
     name: text("name").notNull(),
     secretHash: text("secret_hash").notNull(),
@@ -57,6 +58,7 @@ export const supportSessions = sqliteTable(
   "support_sessions",
   {
     id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().default("global"),
     code: text("code").notNull(),
     adminUserId: text("admin_user_id").notNull(),
     adminTokenHash: text("admin_token_hash").notNull(),
@@ -95,6 +97,7 @@ export const installInvites = sqliteTable(
   "install_invites",
   {
     id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().default("global"),
     ownerUserId: text("owner_user_id").notNull(),
     codeHash: text("code_hash").notNull(),
     deviceName: text("device_name").notNull(),
@@ -116,6 +119,7 @@ export const auditEvents = sqliteTable(
   "audit_events",
   {
     id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().default("global"),
     actorType: text("actor_type").notNull(),
     actorId: text("actor_id"),
     action: text("action").notNull(),
@@ -184,6 +188,8 @@ export const technicians = sqliteTable("technicians", {
   passwordHash: text("password_hash"),
   passwordUpdatedAt: integer("password_updated_at"),
   id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().default("global"),
+    platformAdmin: integer("platform_admin").notNull().default(0),
   userId: text("user_id"),
   email: text("email").notNull(),
   name: text("name").notNull(),
@@ -206,7 +212,8 @@ export const securitySettings = sqliteTable("security_settings", {
 });
 
 export const deviceGroups = sqliteTable("device_groups", {
-  id: text("id").primaryKey(), name: text("name").notNull(), createdBy: text("created_by").notNull(), createdAt: integer("created_at").notNull(),
+  id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().default("global"), name: text("name").notNull(), createdBy: text("created_by").notNull(), createdAt: integer("created_at").notNull(),
 });
 
 export const deviceGroupMembers = sqliteTable("device_group_members", {
@@ -222,7 +229,8 @@ export const groupPermissions = sqliteTable("group_permissions", {
 }, (table) => [primaryKey({ columns: [table.technicianId, table.groupId] })]);
 
 export const securityEvents = sqliteTable("security_events", {
-  id: text("id").primaryKey(), userId: text("user_id"), email: text("email"), eventType: text("event_type").notNull(), ipHash: text("ip_hash"), detailJson: text("detail_json").notNull().default("{}"), createdAt: integer("created_at").notNull(),
+  id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().default("global"), userId: text("user_id"), email: text("email"), eventType: text("event_type").notNull(), ipHash: text("ip_hash"), detailJson: text("detail_json").notNull().default("{}"), createdAt: integer("created_at").notNull(),
 }, (table) => [index("idx_security_events_created").on(table.createdAt)]);
 
 export const fileTransfers = sqliteTable("file_transfers", {
@@ -268,6 +276,7 @@ export const connectionEvents = sqliteTable("connection_events", {
 
 export const automationJobs = sqliteTable("automation_jobs", {
   id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().default("global"),
   name: text("name").notNull(),
   operationType: text("operation_type").notNull(),
   deviceIdsJson: text("device_ids_json").notNull().default("[]"),
@@ -329,3 +338,21 @@ export const agentUpdateAttempts = sqliteTable("agent_update_attempts", {
   startedAt: integer("started_at"),
   completedAt: integer("completed_at"),
 }, (table) => [uniqueIndex("idx_agent_update_attempt_device_target").on(table.deviceId, table.targetVersion), index("idx_agent_update_attempt_status_time").on(table.status, table.offeredAt)]);
+
+export const workspaces = sqliteTable("workspaces", { id:text("id").primaryKey(),name:text("name").notNull(),status:text("status").notNull().default("active"),createdAt:integer("created_at").notNull(),updatedAt:integer("updated_at").notNull() });
+export const subscriptionPlans = sqliteTable("subscription_plans", {id:text("id").primaryKey(),name:text("name").notNull(),deviceLimit:integer("device_limit").notNull(),technicianLimit:integer("technician_limit").notNull(),trialDays:integer("trial_days").notNull(),featuresJson:text("features_json").notNull().default("{}"),priceMinor:integer("price_minor"),currency:text("currency").notNull().default("INR"),billingInterval:text("billing_interval").notNull().default("month"),public:integer("public").notNull().default(1),updatedAt:integer("updated_at").notNull()});
+export const workspaceSubscriptions = sqliteTable("workspace_subscriptions", {workspaceId:text("workspace_id").primaryKey().references(()=>workspaces.id),planId:text("plan_id").notNull().references(()=>subscriptionPlans.id),status:text("status").notNull(),expiresAt:integer("expires_at").notNull(),billingMode:text("billing_mode").notNull().default("manual"),revision:integer("revision").notNull().default(1),updatedAt:integer("updated_at").notNull(),updatedBy:text("updated_by"),changeId:text("change_id")});
+export const subscriptionEvents = sqliteTable("subscription_events", {id:text("id").primaryKey(),workspaceId:text("workspace_id").notNull().references(()=>workspaces.id),actorUserId:text("actor_user_id").notNull(),action:text("action").notNull(),detailJson:text("detail_json").notNull().default("{}"),createdAt:integer("created_at").notNull()});
+
+export const workspaceOnboarding = sqliteTable("workspace_onboarding", {workspaceId:text("workspace_id").primaryKey().references(()=>workspaces.id,{onDelete:"cascade"}),firstVideoAt:integer("first_video_at").notNull()});
+
+export const teamInvitations = sqliteTable("team_invitations", {id:text("id").primaryKey(),workspaceId:text("workspace_id").notNull().references(()=>workspaces.id),email:text("email").notNull(),name:text("name").notNull(),role:text("role").notNull(),tokenHash:text("token_hash").notNull().unique(),status:text("status").notNull().default("pending"),createdBy:text("created_by").notNull().references(()=>technicians.id),createdAt:integer("created_at").notNull(),expiresAt:integer("expires_at").notNull(),lastSentAt:integer("last_sent_at").notNull(),revision:integer("revision").notNull().default(1),acceptedAt:integer("accepted_at"),acceptedTechnicianId:text("accepted_technician_id")});
+
+export const accountEmailDeliveryEvents = sqliteTable("account_email_delivery_events", {id:text("id").primaryKey(),providerId:text("provider_id").notNull(),status:text("status").notNull(),priority:integer("priority").notNull(),occurredAt:integer("occurred_at").notNull(),receivedAt:integer("received_at").notNull()},table=>[index("idx_email_delivery_provider").on(table.providerId,table.priority,table.occurredAt,table.id),index("idx_email_delivery_retention").on(table.receivedAt)]);
+
+export const companySetupInvitations = sqliteTable("company_setup_invitations",{workspaceId:text("workspace_id").primaryKey().references(()=>workspaces.id),technicianId:text("technician_id").notNull().references(()=>technicians.id),email:text("email").notNull(),tokenHash:text("token_hash").notNull().unique(),issuedBy:text("issued_by").notNull().references(()=>technicians.id),status:text("status").notNull().default("pending"),revision:integer("revision").notNull().default(1),createdAt:integer("created_at").notNull(),lastSentAt:integer("last_sent_at").notNull(),expiresAt:integer("expires_at").notNull(),acceptedAt:integer("accepted_at")});
+
+export const subscriptionReminderPolicies=sqliteTable("subscription_reminder_policies",{workspaceId:text("workspace_id").primaryKey().references(()=>workspaces.id),enabled:integer("enabled").notNull().default(0),recipientId:text("recipient_id").references(()=>technicians.id),stagesJson:text("stages_json").notNull().default("[7,3,1,0]"),revision:integer("revision").notNull().default(1),updatedAt:integer("updated_at").notNull(),updatedBy:text("updated_by").notNull(),changeId:text("change_id").notNull()});
+export const subscriptionReminders=sqliteTable("subscription_reminders",{id:text("id").primaryKey(),workspaceId:text("workspace_id").notNull().references(()=>workspaces.id),subscriptionRevision:integer("subscription_revision").notNull(),subscriptionStatus:text("subscription_status").notNull(),subscriptionExpiresAt:integer("subscription_expires_at").notNull(),stage:integer("stage").notNull(),recipientId:text("recipient_id").notNull().references(()=>technicians.id),outboxId:text("outbox_id").notNull().unique(),createdAt:integer("created_at").notNull()},table=>[uniqueIndex("idx_subscription_reminder_cycle").on(table.workspaceId,table.subscriptionRevision,table.stage),index("idx_subscription_reminders_workspace").on(table.workspaceId,table.createdAt)]);
+
+export const productEnquiries=sqliteTable("product_enquiries",{id:text("id").primaryKey(),requestHash:text("request_hash").notNull().unique(),contentHash:text("content_hash").notNull(),emailHash:text("email_hash").notNull(),ipHash:text("ip_hash").notNull(),payloadEncrypted:text("payload_encrypted").notNull(),status:text("status").notNull().default("new"),revision:integer("revision").notNull().default(1),outboxId:text("outbox_id").notNull().unique(),createdAt:integer("created_at").notNull(),updatedAt:integer("updated_at").notNull(),updatedBy:text("updated_by")},table=>[index("idx_enquiries_created").on(table.createdAt,table.id),index("idx_enquiries_email").on(table.emailHash,table.createdAt),index("idx_enquiries_ip").on(table.ipHash,table.createdAt)]);

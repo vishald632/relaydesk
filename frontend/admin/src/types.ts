@@ -24,6 +24,7 @@ export type Device = {
   inventory?: Record<string, unknown>;
   health?: Record<string, unknown>;
   capabilities?: { reported?: boolean; commands: string[] | null; operations: string[] | null; networkAdapters?: Array<{name: string; address: string; mask: string; broadcast: string; macAddress: string}> };
+  permissions?: {canControl: boolean};
   accessPolicy?: { clipboardMode: "approval" | "unattended" | "disabled"; fileMode: "approval" | "unattended" | "disabled" };
   readiness?: { serviceOnline: boolean; desktopOnline: boolean; desktopState: string; privilegedReady: boolean; videoState: string; videoDetail: string; serviceVersion: string };
   wakeOnLan?: { macAddress?: string; broadcastAddress?: string };
@@ -45,18 +46,18 @@ export type Overview = {
   };
 };
 
-export type View = "devices" | "sessions" | "recordings" | "diagnostics" | "automation" | "security" | "audit";
+export type View = "company-settings" | "settings" | "enquiries" | "owner-overview" | "customers" | "plans" | "subscriptions" | "email" | "operations" | "company-overview" | "devices" | "recordings" | "diagnostics" | "automation" | "security" | "audit" | "billing";
 export type FeatureNode = { tag: string; attrs: Record<string, string | boolean>; children: Array<FeatureNode | string> };
 export type DashboardSnapshot = {
   devices: Device[]; disabledDevices: Device[]; selectedId: string; currentView: View;
-  overview: Overview | null; loading: boolean; error: string; role: string; ready: boolean;
+  consoleMode?:"owner"|"company"|"legacy"; workspace?:{id:string;name:string}; platformAdmin?: boolean; features?: Record<string,boolean>; overview: Overview | null; loading: boolean; error: string; role: string; ready: boolean;
 };
 export type DashboardController = {
   request: (url: string, options?: RequestInit) => Promise<unknown>;
-  refresh: () => Promise<void>; select: (id: string) => void; navigate: (view: View) => void;
+  refresh: () => Promise<void>; refreshSecurity?: () => Promise<void>; endOwnSession?: () => void; openAuditReport?: (event:{targetId:string;operationId:string}) => Promise<void>; select: (id: string) => void; navigate: (view: View) => void;
   openViewer: (id: string, viewOnly?: boolean) => void; notify: (message: string, error?: boolean) => void;
-  repair: () => Promise<void>; restore: (id: string) => Promise<void>; disable: () => Promise<void>;
-  wake: () => Promise<void>; enroll: () => void; createSession: () => Promise<void>;
+  repair: () => Promise<void>; resetVideo?: () => Promise<void>; restore: (id: string) => Promise<void>; disable: () => Promise<void>;
+  wake: () => Promise<void>; enroll: () => void;
   clearSelection: () => void; role: () => string;
 };
 export type ConnectionEvent = {

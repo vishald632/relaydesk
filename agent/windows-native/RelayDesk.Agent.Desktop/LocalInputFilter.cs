@@ -56,6 +56,7 @@ internal sealed class LocalInputFilter
         if (code >= 0)
         {
             var item = Marshal.PtrToStructure<KeyboardData>(data);
+            if (ConsentDialog.Active && (item.Flags & 0x10) != 0 && (item.Flags & 0x80) == 0) return (IntPtr)1;
             if ((item.Flags & 0x10) == 0)
             {
                 // A physical Escape always releases both protections. Remote Escape passes through.
@@ -73,8 +74,13 @@ internal sealed class LocalInputFilter
 
     private IntPtr MouseHook(int code, IntPtr message, IntPtr data)
     {
-        if (code >= 0 && Blocking && (Marshal.PtrToStructure<MouseData>(data).Flags & 1) == 0)
-            return (IntPtr)1;
+        if (code >= 0)
+        {
+            var injected = (Marshal.PtrToStructure<MouseData>(data).Flags & 1) != 0;
+            var buttonUp = message == (IntPtr)0x202 || message == (IntPtr)0x205 || message == (IntPtr)0x208 || message == (IntPtr)0x20C;
+            if (ConsentDialog.Active && injected && !buttonUp) return (IntPtr)1;
+            if (Blocking && !injected) return (IntPtr)1;
+        }
         return CallNextHookEx(IntPtr.Zero, code, message, data);
     }
 

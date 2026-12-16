@@ -26,8 +26,17 @@ class D1Statement {
   }
 
   async run() {
-    const result = this.database.prepare(this.sql).run(...this.values);
-    return { success: true, meta: { changes: Number(result.changes) } };
+    return this.runSync();
+  }
+
+  runSync() {
+    const prepared = this.database.prepare(this.sql);
+    if (prepared.columns().length) {
+      const results = prepared.all(...this.values);
+      return {success:true, results, meta:{changes:/^\s*SELECT\b/i.test(this.sql)?0:results.length}};
+    }
+    const result = prepared.run(...this.values);
+    return { success: true, results:[], meta: { changes: Number(result.changes) } };
   }
 }
 
@@ -41,7 +50,12 @@ class D1Database {
   }
 
   async batch(statements) {
-    return Promise.all(statements.map((statement) => statement.run()));
+    this.database.exec('SAVEPOINT fixture_d1_batch');
+    try {
+      const results=statements.map(statement=>statement.runSync());
+      this.database.exec('RELEASE fixture_d1_batch');
+      return results;
+    } catch(error) { this.database.exec('ROLLBACK TO fixture_d1_batch; RELEASE fixture_d1_batch'); throw error; }
   }
 }
 
@@ -71,7 +85,7 @@ class R2Bucket {
 }
 
 const sqlite = new DatabaseSync(":memory:");
-for (const filename of ["0000_relaydesk_core.sql", "0001_durable_signaling.sql", "0002_one_file_install.sql", "0003_realtime_streaming.sql", "0004_reliability_center.sql", "0005_security_center.sql", "0006_device_operations.sql", "0007_native_host_viewer.sql", "0008_connectivity_operations_recording_wol.sql", "0009_session_control_and_automation.sql", "0010_native_media_pipeline.sql", "0011_viewer_lifecycle.sql", "0012_connection_events.sql", "0013_email_password_login.sql", "0014_native_update_rollout.sql", "0015_device_access_readiness.sql"]) {
+for (const filename of ["0000_relaydesk_core.sql", "0001_durable_signaling.sql", "0002_one_file_install.sql", "0003_realtime_streaming.sql", "0004_reliability_center.sql", "0005_security_center.sql", "0006_device_operations.sql", "0007_native_host_viewer.sql", "0008_connectivity_operations_recording_wol.sql", "0009_session_control_and_automation.sql", "0010_native_media_pipeline.sql", "0011_viewer_lifecycle.sql", "0012_connection_events.sql", "0013_email_password_login.sql", "0014_native_update_rollout.sql", "0015_device_access_readiness.sql", "0016_native_viewer_sessions.sql", "0017_saas_beta.sql", "0018_subscription_features.sql", "0019_account_email.sql", "0020_mfa_security.sql", "0021_parallel_viewer_transport.sql", "0022_workspace_onboarding.sql", "0023_team_invitations.sql"]) {
   const migration = await readFile(new URL(`../drizzle/${filename}`, import.meta.url), "utf8");
   sqlite.exec(migration.replaceAll("--> statement-breakpoint", ""));
 }
@@ -91,7 +105,9 @@ async function request(path, options = {}) {
   return response;
 }
 
+const testRealNow=Date.now;let testTotpClock=testRealNow();
 function currentTotp(secret) {
+  testTotpClock=Math.max(testTotpClock,testRealNow())+31000;Date.now=()=>testTotpClock;
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
   let bits = 0; let value = 0; const bytes = [];
   for (const char of secret) { value = (value << 5) | alphabet.indexOf(char); bits += 5; if (bits >= 8) { bytes.push((value >>> (bits - 8)) & 255); bits -= 8; } }
@@ -178,7 +194,7 @@ console.log('Service command authority, readiness and access policy checks passe
 const nativeLaunchResponse = await request(`/api/admin/devices/${enrollment.agentId}/native-launch`, { admin: true, method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
 assert.equal(nativeLaunchResponse.status, 200);
 const nativeLaunch = await nativeLaunchResponse.json();
-assert.match(nativeLaunch.uri, /^relaydesk:\/\/connect\?/);
+assert.match(nativeLaunch.uri, /^relaydesk-native:\/\/connect\?/);
 const nativeLaunchUrl = new URL(nativeLaunch.uri);
 const nativeTicket = nativeLaunchUrl.searchParams.get("ticket");
 assert.ok(nativeTicket);
@@ -190,10 +206,40 @@ assert.ok(hostRedeem.sessionToken);
 assert.equal((await request("/api/native/launch/redeem", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ticket: nativeTicket }) })).status, 401);
 const nativeViewerCommand = await request(`/api/admin/devices/${enrollment.agentId}/commands`, { method: "POST", headers: { authorization: `RelayDesk-Launch ${hostRedeem.sessionToken}`, "content-type": "application/json" }, body: JSON.stringify({ type: "stream-config", payload: { active: true, monitorId: "display-0", maxWidth: 1920, quality: 80, fps: 8 } }) });
 assert.equal(nativeViewerCommand.status, 202);
+// Native credentials are bound to one device, live technician permissions and the parent login.
+const nativeHeaders = {authorization:`RelayDesk-Launch ${hostRedeem.sessionToken}`, 'content-type':'application/json'};
+assert.equal((await request('/api/admin/security',{headers:nativeHeaders})).status,403);
+assert.equal((await request('/api/admin/agents',{method:'POST',headers:nativeHeaders,body:'{}'})).status,403);
+assert.equal((await request(`/api/admin/devices/not-this-device/viewer-bootstrap`,{headers:nativeHeaders})).status,403);
+assert.equal((await request(`/api/admin/devices/${enrollment.agentId}/native-launch`,{method:'POST',headers:nativeHeaders,body:'{}'})).status,403);
+assert.equal((await request(`/api/admin/devices/${enrollment.agentId}/commands`,{method:'POST',headers:nativeHeaders,body:JSON.stringify({type:'rotate-secret',payload:{}})})).status,403);
+assert.equal((await request(`/api/admin/devices/${enrollment.agentId}/viewer-bootstrap`,{headers:nativeHeaders})).status,200);
+const nativeRow=sqlite.prepare('SELECT * FROM native_launch_sessions WHERE device_id=? ORDER BY created_at DESC LIMIT 1').get(enrollment.agentId);
+// Preserve the last-administrator invariant while testing native credential revocation.
+sqlite.prepare("INSERT INTO technicians(id,email,name,role,status,created_at,workspace_id) VALUES('native-backup-admin','native-backup@example.test','Backup admin','administrator','active',?,?)").run(Date.now(),sqlite.prepare('SELECT workspace_id FROM technicians WHERE id=?').get(nativeRow.technician_id).workspace_id);
+sqlite.prepare("UPDATE technicians SET status='disabled' WHERE id=?").run(nativeRow.technician_id);
+assert.equal((await request(`/api/admin/devices/${enrollment.agentId}/viewer-bootstrap`,{headers:nativeHeaders})).status,401);
+sqlite.prepare("UPDATE technicians SET status='active' WHERE id=?").run(nativeRow.technician_id);
+sqlite.prepare('UPDATE security_sessions SET revoked_at=? WHERE id=?').run(Date.now(),nativeRow.parent_session_id);
+assert.equal((await request(`/api/admin/devices/${enrollment.agentId}/viewer-bootstrap`,{headers:nativeHeaders})).status,401);
+sqlite.prepare('UPDATE security_sessions SET revoked_at=NULL WHERE id=?').run(nativeRow.parent_session_id);
+const readOnlyLaunch=await (await request(`/api/admin/devices/${enrollment.agentId}/native-launch`,{admin:true,method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({viewOnly:true})})).json();
+const readOnlyRedeem=await (await request('/api/native/launch/redeem',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({ticket:new URL(readOnlyLaunch.uri).searchParams.get('ticket')})})).json();
+assert.equal(readOnlyRedeem.viewOnly,true);
+const readOnlyHeaders={authorization:`RelayDesk-Launch ${readOnlyRedeem.sessionToken}`,'content-type':'application/json'};
+assert.equal((await request(`/api/admin/devices/${enrollment.agentId}/control/acquire`,{method:'POST',headers:readOnlyHeaders,body:JSON.stringify({force:true})})).status,403);
+assert.equal((await request(`/api/admin/devices/${enrollment.agentId}/commands`,{method:'POST',headers:readOnlyHeaders,body:JSON.stringify({type:'input',payload:{action:'click',x:.5,y:.5}})})).status,403);
+assert.equal((await request(`/api/admin/devices/${enrollment.agentId}/viewer-bootstrap`,{headers:readOnlyHeaders})).status,200);
+assert.equal((await request(`/api/admin/devices/${enrollment.agentId}/files/transfers`,{headers:readOnlyHeaders})).status,403);
+assert.equal((await request('/api/admin/commands/some-command',{headers:readOnlyHeaders})).status,403);
+assert.equal((await request('/api/native/session/close',{method:'POST',headers:readOnlyHeaders,body:'{}'})).status,200);
+assert.equal((await request(`/api/admin/devices/${enrollment.agentId}/viewer-bootstrap`,{headers:readOnlyHeaders})).status,401);
+console.log('Native viewer checks passed: single use, device scope, read-only enforcement, disabled technician, parent revocation and close.');
+
 
 const healthOverview = await request("/api/admin/overview", { admin: true });
 const overviewBody = await healthOverview.json();
-assert.equal(overviewBody.latestAgentVersion, "2.6.11");
+assert.equal(overviewBody.latestAgentVersion, "2.6.15");
 assert.equal(overviewBody.devices[0].updateAvailable, true);
 assert.equal(overviewBody.devices[0].diagnostics.controller.state, "connected");
 assert.equal(overviewBody.architecture.turnRelay.state, "setup");
@@ -221,14 +267,18 @@ assert.match(String(iceConfig.iceServers[0].urls[0]), /^stun:/);
 const beforeTurnFetch = globalThis.fetch;
 env.REALTIME_TURN_KEY_ID = 'startup-test-key';
 env.REALTIME_TURN_API_TOKEN = 'startup-test-token';
-let credentialCalls = 0, releaseCredentialRequest;
+let credentialCalls = 0, releaseCredentialRequest, markCredentialStarted;
+const credentialStarted = new Promise(resolve => {markCredentialStarted=resolve;});
 globalThis.fetch = async input => {
   assert.match(String(input), /generate-ice-servers$/);
-  credentialCalls++;
+  credentialCalls++;markCredentialStarted();
   await new Promise(resolve => { releaseCredentialRequest = resolve; });
   return Response.json({ iceServers: [{ urls: ['turn:example.test:3478'], username: 'temporary', credential: 'temporary' }] });
 };
 const concurrentIce = [request('/api/admin/realtime/ice', { admin: true }), request('/api/admin/realtime/ice', { admin: true })];
+let credentialDeadline;
+try {await Promise.race([credentialStarted,new Promise((_,reject)=>{credentialDeadline=setTimeout(()=>reject(new Error("TURN credential request did not start")),5000);})]);}
+finally {clearTimeout(credentialDeadline);}
 for (let i=0;i<25;i++) await new Promise(resolve=>setImmediate(resolve));
 assert.equal(credentialCalls, 1, 'Concurrent cold requests share one TURN credential issuance');
 releaseCredentialRequest();
@@ -356,14 +406,27 @@ let rejectCleanup = false;
 let absentCleanup = false;
 let expiredCleanup = false;
 let expiredSubscribe = false;
+let answerFailure = null;
+let transportFailure = null;
+let closedChannels = 0;
+const sfuOperations = [];
 globalThis.fetch = async (input, options = {}) => {
   const url = new URL(typeof input === "string" ? input : input.url);
   if (url.hostname !== "rtc.live.cloudflare.com") return originalFetch(input, options);
   sfuCalls += 1;
+  sfuOperations.push(url.pathname);
   assert.equal(options.headers.authorization, "Bearer test-secret");
   if (url.pathname.endsWith("/sessions/new")) {
     sfuSessionCounter += 1;
     return Response.json({ sessionId: `session-${sfuSessionCounter}` });
+  }
+  if (url.pathname.endsWith("/datachannels/establish")) {
+    assert.deepEqual(JSON.parse(options.body), {dataChannel:{location:"remote",dataChannelName:"server-events"}});
+    return Response.json(transportFailure || {dataChannel:{id:7,dataChannelName:"server-events"},sessionDescription:{type:"offer",sdp:"transport-offer"}});
+  }
+  if (url.pathname.endsWith("/datachannels/close")) {
+    assert.equal(options.method,"PUT");closedChannels++;
+    return Response.json({dataChannels:JSON.parse(options.body).dataChannels});
   }
   if (url.pathname.endsWith("/tracks/new")) {
     if (expiredSubscribe) { expiredSubscribe=false; return Response.json({errorCode:"session_error"},{status:410}); }
@@ -373,7 +436,11 @@ globalThis.fetch = async (input, options = {}) => {
       tracks: [{ mid: "0", trackName: "screen", location: publisher ? "local" : "remote" }],
     });
   }
-  if (url.pathname.endsWith("/renegotiate")) return Response.json({ ok: true });
+  if (url.pathname.endsWith("/renegotiate")) {
+    if (answerFailure?.network) throw new TypeError("secret-network-description");
+    if (answerFailure) return Response.json(answerFailure.body, { status: answerFailure.status });
+    return Response.json({ ok: true });
+  }
   if (url.pathname.endsWith("/tracks/close")) {
     if (rejectCleanup) return Response.json({ errorCode: "temporary" }, { status: 503 });
     if (expiredCleanup) return Response.json({ errorCode: "session_error" }, { status: 410 });
@@ -420,6 +487,20 @@ const realtimeStateBody = await agentRealtimeState.json();
 assert.equal(realtimeStateBody.desiredActive, true);
 assert.equal(realtimeStateBody.targetFps, 60);
 
+// Cold receiver transport is authorized and answered before any publisher exists.
+const transportPrepared = await (await realtimeRequest("subscribe", {prepareOnly:true,transport:true})).json();
+assert.equal(transportPrepared.dataChannelId,7);
+assert.equal(transportPrepared.sessionDescription.type,"offer");
+assert.equal((await realtimeRequest("answer",{subscriberSessionId:transportPrepared.preparedSessionId,sessionDescription:{type:"answer",sdp:"answer"}})).status,409,"Empty transport cannot be answered as a media subscription");
+assert.equal((await realtimeRequest("subscribe",{preparedSessionId:transportPrepared.preparedSessionId})).status,409,"Preparation never bypasses publisher readiness");
+const transportAnswer = {subscriberSessionId:transportPrepared.preparedSessionId,transportOnly:true,sessionDescription:{type:"answer",sdp:"transport-answer"}};
+assert.equal((await realtimeRequest("answer",{...transportAnswer,viewerId:"foreign-viewer"})).status,409);
+assert.equal((await realtimeRequest("answer",transportAnswer)).status,200);
+const callsBeforeDuplicateTransportAnswer=sfuCalls;
+assert.equal((await realtimeRequest("answer",transportAnswer)).status,409);
+assert.equal(sfuCalls,callsBeforeDuplicateTransportAnswer,"Duplicate negotiation is rejected before SFU mutation");
+assert.equal(sqlite.prepare("SELECT transport_state FROM realtime_tracks WHERE session_id=?").get(transportPrepared.preparedSessionId).transport_state,2);
+
 const publishRealtime = await request(`/api/agent/realtime/publish?agentId=${enrollment.agentId}`, {
   method: "POST",
   headers: { authorization: `Bearer ${enrollment.config.secret}`, "content-type": "application/json" },
@@ -452,6 +533,21 @@ assert.deepEqual(adminRealtimeState.nativeTelemetry, {
   fps: 60, width: 1920, height: 1080, bitrateKbps: 12000, qualityProfile: "ultra", transportPath: "Cloudflare SFU", updatedAt: adminRealtimeState.nativeTelemetry.updatedAt,
 });
 
+const sessionsBeforeParallelAttach=sfuSessionCounter;
+const parallelSubscribe=await realtimeRequest("subscribe",{preparedSessionId:transportPrepared.preparedSessionId});
+assert.equal(parallelSubscribe.status,200,await parallelSubscribe.clone().text());
+assert.equal(sfuSessionCounter,sessionsBeforeParallelAttach,"Attaching video reuses the already negotiated browser transport");
+assert.equal((await realtimeRequest("subscribe",{preparedSessionId:transportPrepared.preparedSessionId})).status,409,"A second attach cannot overlap the pending media answer");
+assert.equal((await realtimeRequest("answer",{...transportAnswer,transportOnly:false})).status,200);
+assert.equal((await realtimeRequest("close",{subscriberSessionId:transportPrepared.preparedSessionId})).status,200);
+assert.equal(closedChannels,1,"Closing a parallel viewer closes its reserved SFU channel too");
+assert.equal(sqlite.prepare("SELECT * FROM realtime_tracks WHERE session_id=?").get(transportPrepared.preparedSessionId),undefined);
+// Per-channel errors must fail preparation and clean up, never appear connected.
+transportFailure={dataChannel:{id:8,errorCode:"temporary"},sessionDescription:{type:"offer",sdp:"bad"}};
+assert.equal((await realtimeRequest("subscribe",{prepareOnly:true,transport:true})).status,502);
+transportFailure=null;
+assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM realtime_tracks WHERE role='viewer'").get().n,0);
+
 const preparedResponse = await realtimeRequest("subscribe", {prepareOnly: true});
 assert.equal(preparedResponse.status, 200);
 assert.match(preparedResponse.headers.get("server-timing"), /sfu_session_create;dur=/);
@@ -471,6 +567,40 @@ const answerRealtimeResponse = await request(`/api/admin/devices/${enrollment.ag
   body: JSON.stringify({ viewerId: currentViewerId, subscriberSessionId: subscription.subscriberSessionId, sessionDescription: { type: "answer", sdp: "test-subscriber-answer" } }),
 });
 assert.equal(answerRealtimeResponse.status, 200);
+
+// Rejected answers must carry actionable, bounded metadata without echoing SDP,
+// provider descriptions or identifiers. Failed requests need server timing too.
+const answerBody = { subscriberSessionId: subscription.subscriberSessionId, sessionDescription: { type: "answer", sdp: "test-subscriber-answer" } };
+for (const fixture of [
+  { status: 400, code: "invalid_session_description", retryable: false },
+  { status: 503, code: "retryable_transient_error", retryable: true },
+  { status: 410, code: "session_error", retryable: true },
+  { status: 403, code: "http_error", retryable: false },
+]) {
+  answerFailure = { status: fixture.status, body: { errorCode: fixture.code, errorDescription: "secret-provider-description ice-pwd:do-not-export" } };
+  const response = await realtimeRequest("answer", answerBody);
+  assert.equal(response.status, 502);
+  assert.match(response.headers.get("server-timing"), /sfu_answer;dur=/);
+  const problem = await response.json();
+  assert.deepEqual(problem.sfu, { operation: "renegotiate", status: fixture.status, code: fixture.code, retryable: fixture.retryable });
+  assert.doesNotMatch(JSON.stringify(problem), /secret-provider|ice-pwd|retry automatically/);
+}
+answerFailure = { status: 400, body: { errorCode: "secret-unknown-code", errorDescription: "secret-description" } };
+const unknownProblem = await (await realtimeRequest("answer", answerBody)).json();
+assert.equal(unknownProblem.sfu.code, "http_error");
+assert.doesNotMatch(JSON.stringify(unknownProblem), /secret-/);
+answerFailure = { status: 200, body: { tracks: [{ errorCode: "invalid_session_description", errorDescription: "secret-track-description" }] } };
+assert.equal((await (await realtimeRequest("answer", answerBody)).json()).sfu.code, "invalid_session_description");
+answerFailure = { network: true };
+const networkProblem = await (await realtimeRequest("answer", answerBody)).json();
+assert.equal(networkProblem.sfu.code, "network_error");
+assert.equal(networkProblem.sfu.retryable, true);
+assert.doesNotMatch(JSON.stringify(networkProblem), /secret-network/);
+answerFailure = null;
+const beforeOversizedAnswer = sfuCalls;
+assert.equal((await realtimeRequest("answer", { ...answerBody, sessionDescription: { type: "answer", sdp: "x".repeat(60001) } })).status, 413);
+assert.equal((await realtimeRequest("answer", { ...answerBody, sessionDescription: { type: "answer", sdp: { invalid: true } } })).status, 400);
+assert.equal(sfuCalls, beforeOversizedAnswer, "Invalid/oversized SDP must be rejected before reaching Cloudflare, never truncated");
 
 const beforeForeignAnswer = sfuCalls;
 assert.equal((await realtimeRequest("answer", { subscriberSessionId: "unknown-session", sessionDescription: { type: "answer", sdp: "sdp" } })).status, 403);
@@ -951,6 +1081,12 @@ const auditCsvResponse = await request("/api/admin/audit.csv?q=device", { admin:
 assert.equal(auditCsvResponse.status, 200);
 assert.match(auditCsvResponse.headers.get("content-type") || "", /text\/csv/);
 assert.match(await auditCsvResponse.text(), /"Time","Actor","Action"/);
+// The full stored-agent-message -> summary -> CSV route must preserve a safe text cell.
+sqlite.prepare("INSERT INTO audit_events(id,actor_type,actor_id,action,target_type,target_id,detail_json,created_at,workspace_id) VALUES(?,?,?,?,?,?,?,?,?)").run('csv-formula-fixture','agent',enrollment.agentId,'review.csv','device',enrollment.agentId,JSON.stringify({message:'=1+1'}),Date.now(),'global');
+const formulaCsv=await request('/api/admin/audit.csv?q=review.csv',{admin:true});assert.equal(formulaCsv.status,200);assert.ok((await formulaCsv.text()).includes('"\'=1+1"'));
+const formulaJson=await (await request('/api/admin/audit?q=review.csv',{admin:true})).json();assert.equal(formulaJson.events[0].detailSummary,'=1+1','Only CSV serialization changes, not stored audit text');
+const readiness=await request('/api/admin/release-readiness',{admin:true});assert.equal(readiness.status,200);const readinessBody=await readiness.json();assert.equal(readinessBody.expectedAgentVersion,'2.6.15');assert.equal(typeof readinessBody.productionEligible,'boolean');assert.ok(['publisher-metadata','unverified'].includes(readinessBody.signatureVerification));
+
 
 const technicianResponse = await request("/api/admin/security/technicians", { admin: true, method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Read Only", email: "viewer@example.test", role: "viewer" }) });
 assert.equal(technicianResponse.status, 200);
@@ -1033,7 +1169,7 @@ const outboundBytes = Buffer.from("secure transfer to device");
 const outboundResponse = await request(`/api/admin/devices/${enrollment.agentId}/files/upload`, {
   admin: true,
   method: "POST",
-  headers: { "content-type": "application/octet-stream", "content-length": String(outboundBytes.byteLength), "x-relaydesk-filename": "instructions.txt" },
+  headers: { "content-type": "application/octet-stream", "content-length": String(outboundBytes.byteLength), "x-relaydesk-filename-utf8": encodeURIComponent("निर्देश 📄 instructions.txt") },
   body: outboundBytes,
 });
 assert.equal(outboundResponse.status, 202);
@@ -1041,32 +1177,42 @@ const outbound = await outboundResponse.json();
 const outboundCommands = await (await request(`/api/agent/commands?agentId=${enrollment.agentId}`, { headers: { authorization: `Bearer ${enrollment.config.secret}` } })).json();
 const outboundCommand = outboundCommands.commands.find((command) => command.id === outbound.commandId);
 assert.equal(outboundCommand.type, "file-download");
-assert.equal(outboundCommand.payload.filename, "instructions.txt");
+assert.equal(outboundCommand.payload.filename, "निर्देश 📄 instructions.txt");
 const outboundDownload = await request(`/api/agent/files/download?agentId=${enrollment.agentId}&transferId=${outbound.transfer.id}`, { headers: { authorization: `Bearer ${enrollment.config.secret}` } });
 assert.equal(outboundDownload.status, 200);
+assert.equal(decodeURIComponent(outboundDownload.headers.get("x-relaydesk-filename-utf8")), "निर्देश 📄 instructions.txt");
+assert.match(outboundDownload.headers.get("x-relaydesk-filename"), /^[\x20-\x7e]+$/);
 assert.equal(await outboundDownload.text(), outboundBytes.toString());
-assert.equal((await request(`/api/agent/results?agentId=${enrollment.agentId}`, { method: "POST", headers: { authorization: `Bearer ${enrollment.config.secret}`, "content-type": "application/json" }, body: JSON.stringify({ commandId: outbound.commandId, status: "completed", message: "Saved" }) })).status, 200);
+assert.equal((await request(`/api/agent/results?agentId=${enrollment.agentId}`, { method: "POST", headers: { authorization: `Bearer ${enrollment.config.secret}`, "content-type": "application/json" }, body: JSON.stringify({ commandId: outbound.commandId, status: "completed", message: "Saved", data: {savedPath:"C:\\Users\\Test\\Downloads\\RelayDesk\\"+outbound.transfer.id+"\\"+outbound.transfer.filename} }) })).status, 200);
 
 const inboundRequest = await request(`/api/admin/devices/${enrollment.agentId}/files/request`, {
   admin: true,
   method: "POST",
   headers: { "content-type": "application/json" },
-  body: JSON.stringify({ remotePath: "C:\\Users\\Test\\Documents\\report.txt" }),
+  body: JSON.stringify({ remotePath: '"C:/Users/Test/Documents/रिपोर्ट 📄.txt"' }),
 });
 assert.equal(inboundRequest.status, 202);
 const inbound = await inboundRequest.json();
 const inboundCommands = await (await request(`/api/agent/commands?agentId=${enrollment.agentId}`, { headers: { authorization: `Bearer ${enrollment.config.secret}` } })).json();
 const inboundCommand = inboundCommands.commands.find((command) => command.id === inbound.commandId);
 assert.equal(inboundCommand.type, "file-upload");
+assert.equal(inboundCommand.payload.remotePath, "C:\\Users\\Test\\Documents\\रिपोर्ट 📄.txt");
 assert.equal(inboundCommand.payload.localApprovalRequired, true);
 const inboundBytes = Buffer.from("remote report contents");
 assert.equal((await request(`/api/agent/files/upload?agentId=${enrollment.agentId}`, { method: "POST", headers: { authorization: `Bearer ${enrollment.config.secret}`, "content-type": "application/octet-stream", "content-length": String(inboundBytes.byteLength), "x-relaydesk-transfer-id": inbound.transfer.id }, body: inboundBytes })).status, 200);
 assert.equal((await request(`/api/agent/results?agentId=${enrollment.agentId}`, { method: "POST", headers: { authorization: `Bearer ${enrollment.config.secret}`, "content-type": "application/json" }, body: JSON.stringify({ commandId: inbound.commandId, status: "approved", message: "Approved locally" }) })).status, 200);
 const transferList = await (await request(`/api/admin/devices/${enrollment.agentId}/files/transfers`, { admin: true })).json();
 assert.equal(transferList.transfers.find((transfer) => transfer.id === outbound.transfer.id)?.status, "completed");
+assert.ok(transferList.transfers.find(t=>t.id===outbound.transfer.id).destinationPath.endsWith(outbound.transfer.filename));
+assert.equal(transferList.transfers.find(t=>t.id===inbound.transfer.id).sourcePath,inboundCommand.payload.remotePath);
 assert.equal(transferList.transfers.find((transfer) => transfer.id === inbound.transfer.id)?.downloadable, true);
 const inboundDownload = await request(`/api/admin/transfers/${inbound.transfer.id}/download`, { admin: true });
 assert.equal(inboundDownload.status, 200);
+assert.ok(inboundDownload.headers.get("content-disposition").includes("filename*=UTF-8''"));
+assert.ok(inboundDownload.headers.get("content-disposition").endsWith(encodeURIComponent("रिपोर्ट 📄.txt")));
+for (const remotePath of ["\\\\server\\share\\file.txt", "C:\\test.txt:secret", "relative.txt", "C:\\bad\nname.txt"]) {
+  assert.equal((await request(`/api/admin/devices/${enrollment.agentId}/files/request`, {admin:true,method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({remotePath})})).status,400);
+}
 assert.equal(await inboundDownload.text(), inboundBytes.toString());
 
 const restartResponse = await request(`/api/admin/devices/${enrollment.agentId}/commands`, {
@@ -1171,7 +1317,7 @@ const postAuth=(path,body,cookie='',extra={})=>request(path,{method:'POST',heade
 const setup=await request('/api/admin/security/password',{admin:true,method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({password:pass,code:currentTotp(totpSetup.secret)})});
 assert.equal(setup.status,200,await setup.text());
 assert.equal((await request('/api/admin/overview',{admin:true})).status,401,'Old identity/session cannot bypass the new password');
-assert.equal((await postAuth('/api/auth/login',{email:'owner@example.test',password:pass})).status,401,'Existing MFA remains required');
+assert.equal((await postAuth('/api/auth/login',{email:'owner@example.test',password:pass})).status,202,'Password alone must return only an MFA challenge');
 const login=await postAuth('/api/auth/login',{email:'OWNER@example.test',password:pass,code:currentTotp(totpSetup.secret)});
 assert.equal(login.status,200,await login.text());
 assert.match(login.headers.get('set-cookie'),/HttpOnly; Secure; SameSite=Strict/);

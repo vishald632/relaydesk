@@ -1,4 +1,6 @@
+import "./prepare-release-metadata.mjs";
 import { mkdir, writeFile } from "node:fs/promises";
+import {themeStyle} from "../worker/theme.js";
 import { adminUiDefinition } from "../worker/pages.js";
 
 // Compile the retained feature forms and session controller; no eval, injected
@@ -41,10 +43,12 @@ visit(root);
 const byId = (id) => nodes.find((node) => node.attrs.id === id);
 const payload = {
   viewer: byId("deviceWorkspace"),
-  sections: ["sessionsView", "automationView", "securityView", "auditView"].map(byId),
+  sections: ["automationView", "securityView"].map(byId),
   dialogs: nodes.filter((node) => node.tag === "dialog"),
 };
 if (!payload.viewer || payload.sections.some((node) => !node)) throw new Error("Missing dashboard feature surface");
 await writeFile(new URL("feature-tree.ts", directory), `// Generated from the versioned dashboard forms.\nimport type { FeatureNode } from '../types';\nexport const featureTree = ${JSON.stringify(payload)} as unknown as {viewer:FeatureNode;sections:FeatureNode[];dialogs:FeatureNode[]};\n`);
-await writeFile(new URL("controller.ts", directory), `// Generated session controller. Type-checking remains in its executable regression harness.\n// @ts-nocheck\nexport function initializeController() {\n${adminUiDefinition.controller}\nreturn { request:api, refresh:loadOverview, select:selectDevice, navigate:setView, openViewer:openViewerWindow, notify:toast, repair:diagnoseRepair, restore:function(id){var d=state.disabledDevices.find(function(item){return item.id===id});if(d)return restoreDisabledDevice(d)}, disable:revoke, wake:wakeSelectedDevice, enroll:openEnroll, createSession:createSession, clearSelection:function(){if(!popupMode){state.selected=null;renderSelected();publishDashboard()}}, role:function(){return state.security&&state.security.current&&state.security.current.role||'viewer'} };\n}\n`);
+await writeFile(new URL("controller.ts", directory), `// Generated session controller. Type-checking remains in its executable regression harness.\n// @ts-nocheck\nexport function initializeController() {\n${adminUiDefinition.controller}\nreturn { request:api, refresh:loadOverview, refreshSecurity:loadSecurity, openAuditReport:openAuditOperation, endOwnSession:function(){state.autoConnect=false;closeRealtimeViewer();location.assign("/admin")}, select:selectDevice, navigate:setView, openViewer:openViewerWindow, notify:toast, repair:diagnoseRepair, resetVideo:resetDeviceVideo, restore:function(id){var d=state.disabledDevices.find(function(item){return item.id===id});if(d)return restoreDisabledDevice(d)}, disable:revoke, wake:wakeSelectedDevice, enroll:openEnroll, clearSelection:function(){if(!popupMode){state.selected=null;renderSelected();publishDashboard()}}, role:function(){return state.security&&state.security.current&&state.security.current.role||'viewer'} };\n}\n`);
 await writeFile(new URL("feature-styles.css", directory), adminUiDefinition.styles);
+
+await writeFile(new URL("theme.css",directory),themeStyle);

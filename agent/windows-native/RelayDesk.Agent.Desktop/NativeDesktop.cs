@@ -84,7 +84,7 @@ internal static class NativeDesktop
         var screen = ResolveScreen(monitorId);
         var x = screen.Bounds.Left + (int)Math.Round((screen.Bounds.Width - 1) * Math.Clamp(xRatio, 0, 1));
         var y = screen.Bounds.Top + (int)Math.Round((screen.Bounds.Height - 1) * Math.Clamp(yRatio, 0, 1));
-        if (!SetCursorPos(x, y)) throw new InvalidOperationException("Windows did not accept the pointer position.");
+        if (!SetCursorPos(x, y)) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
         if (action == "move") return;
         var (down, up) = button.ToLowerInvariant() switch
         {
@@ -149,6 +149,7 @@ internal static class NativeDesktop
     {
         var virtualKey = key.ToUpperInvariant() switch
         {
+            "OEM_1" => 0xBA,"OEM_PLUS" => 0xBB,"OEM_COMMA" => 0xBC,"OEM_MINUS" => 0xBD,"OEM_PERIOD" => 0xBE,"OEM_2" => 0xBF,"OEM_3" => 0xC0,"OEM_4" => 0xDB,"OEM_5" => 0xDC,"OEM_6" => 0xDD,"OEM_7" => 0xDE,
             "CTRL" => 0x11,
             "ALT" => 0x12,
             "SHIFT" => 0x10,

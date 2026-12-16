@@ -1,3 +1,27 @@
+import {readBoundedBody,readBoundedJson} from './request-body.js';
+import {eventHistory} from './event-history.js';
+import {validateSecurityPolicy} from './security-policy.js';
+import {productEnquiries,enquiryPublicAddress} from './product-enquiries.js';
+import {subscriptionReminders} from './subscription-reminders.js';
+import {companySetup} from './company-setup.js';
+import {emailDelivery} from './email-delivery.js';
+import {teamInvitations} from './team-invitations.js';
+import {invitationPage} from './invitation-page.js';
+import {publicTrialOffer} from './account-email.js';
+import {workspaceOnboarding} from './onboarding.js';
+import {ownerConsole} from "./owner-console.js";
+import {consoleLanding,consoleView} from "./console-routing.js";
+import {createTurnIceLoader} from "./turn-credentials.js";
+import {cleanupExpiredPayloads} from "./retention-cleanup.js";
+import {csvCell} from "./csv-export.js";
+import {releaseQualification,installerPublicationMode} from "./release-qualification.js";
+import {CURRENT_NATIVE_AGENT_VERSION} from "./release-metadata.js";
+import {mfaService} from "./mfa.js";
+import {mfaAccountPage} from "./mfa-pages.js";
+import {accountEmailService} from "./account-email.js";
+import {accountEntryPage} from "./account-pages.js";
+import { transferFilenameHeader, asciiTransferFilename, encodedTransferFilename, transferDisposition } from "./transfer-filenames.js";
+import {liveInputAuthority} from "./live-input.js";
 import { hashPassword, verifyPassword, validPassword } from "./password-hash.js";
 import { bootstrapPage } from "./bootstrap-page.js";
 import { passwordPage } from "./auth-pages.js";
@@ -6,6 +30,11 @@ import { activeInstaller, installerAdmin, installerDownload } from "./installer-
 import { forbiddenPage, installPage, joinPage, notFoundPage, signInPage } from "./pages.js";
 import { agentReadme, agentScript, configExample, installScript, realtimeMain, realtimePackage, realtimePreload, realtimeRenderer } from "./agent-assets.js";
 import { adminUiAssets } from "./admin-ui-assets.js";
+import { describeSfuFailure } from "./sfu-errors.js";
+import {themeScript} from "./theme.js";
+import {commandFeature,planFeatures} from "./plan-features.js";
+import { saasService } from "./saas.js";
+import { productPage, productPaths, publicProductPlans, productSitemap } from "./product-site.js";
 export { DeviceSignalHub } from "./signal-hub.js";
 
 const joinAttempts = new Map();
@@ -14,18 +43,15 @@ const MAX_JSON_BYTES = 64 * 1024;
 const MAX_FRAME_BYTES = 4 * 1024 * 1024;
 const AGENT_ONLINE_MS = 30_000;
 const CURRENT_AGENT_VERSION = "1.9.0";
-const CURRENT_NATIVE_AGENT_VERSION = "2.6.11";
 const SESSION_TTL_MS = 30 * 60 * 1000;
 const INSTALL_INVITE_TTL_MS = 20 * 60 * 1000;
 const FILE_TRANSFER_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
 const MAX_RECORDING_BYTES = 75 * 1024 * 1024;
 const CONTROL_LEASE_MS = 45_000;
-const TURN_CREDENTIAL_TTL_SECONDS = 60 * 60;
 const INSTALL_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const securityAttempts = new Map();
-const turnCredentialCache = new Map();
-const turnCredentialPending = new Map();
+const loadTurnIce = createTurnIceLoader();
 const relayDeskIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#071019"/><path d="M94 142h324v214H282v54h78v38H152v-38h78v-54H94z" fill="#63f5ce"/><path d="M140 190h232v118H140z" fill="#10283a"/><circle cx="350" cy="214" r="17" fill="#78aaff"/></svg>`;
 const relayDeskManifest = {
   id: "/console",
@@ -147,33 +173,10 @@ function turnConfig(env) {
 }
 
 async function turnIceConfiguration(env) {
-  const fallback = { iceServers: [{ urls: ["stun:stun.cloudflare.com:3478"] }], configured: false, expiresAt: null };
-  const config = turnConfig(env);
-  if (!config.configured) return fallback;
-  const cacheKey = config.keyId;
-  const cached = turnCredentialCache.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now() + 5 * 60_000) return cached;
-  const inFlight = turnCredentialPending.get(cacheKey);
-  if (inFlight) return inFlight;
-  const generating = (async () => {
-  const response = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(config.keyId)}/credentials/generate-ice-servers`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${config.token}`, "content-type": "application/json" },
-    body: JSON.stringify({ ttl: TURN_CREDENTIAL_TTL_SECONDS }),
-    signal: AbortSignal.timeout(12_000),
-  });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok || !Array.isArray(body.iceServers) || !body.iceServers.length) {
-    console.warn("Cloudflare TURN credential request failed", { status: response.status });
-    throw new HttpError(502, "Cloudflare TURN credentials are temporarily unavailable. RelayDesk will retry with the standard SFU path.");
-  }
-  const value = { iceServers: body.iceServers, configured: true, expiresAt: Date.now() + TURN_CREDENTIAL_TTL_SECONDS * 1000 };
-  turnCredentialCache.set(cacheKey, value);
-  return value;
-  })();
-  turnCredentialPending.set(cacheKey, generating);
-  try { return await generating; }
-  finally { if (turnCredentialPending.get(cacheKey) === generating) turnCredentialPending.delete(cacheKey); }
+  const started = performance.now();
+  try { return await loadTurnIce(env); }
+  catch { throw new HttpError(502, "Cloudflare TURN credentials are temporarily unavailable. RelayDesk will retry with the standard SFU path."); }
+  finally { addTiming(env, "turn_credentials", performance.now() - started); }
 }
 
 async function adminIceConfiguration(env, user) {
@@ -185,42 +188,82 @@ async function sfuRequest(env, pathname, options = {}) {
   const started = performance.now();
   const config = realtimeConfig(env);
   if (!config.configured) throw new HttpError(503, "Cloudflare Realtime is not configured yet.");
-  const response = await fetch(`https://rtc.live.cloudflare.com/v1/apps/${encodeURIComponent(config.appId)}${pathname}`, {
+  let response, data;
+  try {
+  response = await fetch(`https://rtc.live.cloudflare.com/v1/apps/${encodeURIComponent(config.appId)}${pathname}`, {
     method: options.method || "POST",
     headers: { authorization: `Bearer ${config.token}`, ...(options.body ? { "content-type": "application/json" } : {}) },
     body: options.body ? JSON.stringify(options.body) : undefined,
     signal: AbortSignal.timeout(12_000),
   });
-  addTiming(env, pathname.endsWith("/sessions/new") ? "sfu_session_create" : pathname.endsWith("/tracks/new") ? "sfu_track_create" : pathname.endsWith("/renegotiate") ? "sfu_answer" : "sfu_other", performance.now() - started);
-  const data = await response.json().catch(() => ({}));
-  const closing = pathname.endsWith("/tracks/close");
+  data = await response.json().catch(() => ({ errorCode: "invalid_response" }));
+  } catch (error) {
+    throw sfuFailure(pathname, 0, ["AbortError", "TimeoutError"].includes(error?.name) ? "request_timeout" : "network_error");
+  } finally {
+    addTiming(env, pathname.endsWith("/sessions/new") ? "sfu_session_create" : pathname.endsWith("/tracks/new") ? "sfu_track_create" : pathname.endsWith("/renegotiate") ? "sfu_answer" : "sfu_other", performance.now() - started);
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) data = { errorCode: "invalid_response" };
+  const tracks = Array.isArray(data.tracks) ? data.tracks : [];
+  const closingChannels = pathname.endsWith("/datachannels/close");
+  const closing = pathname.endsWith("/tracks/close") || closingChannels;
   if (closing && response.status === 410 && data.errorCode === "session_error") return { expired: true };
-  const failedTracks = (data.tracks || []).filter((track) => track.errorCode && !(closing && track.errorCode === "close_track_error"));
-  const missingCloseResult = closing && response.ok && (options.body?.tracks || []).some((requested) => !(data.tracks || []).some((track) => String(track.mid) === String(requested.mid)));
-  if (!response.ok || data.errorCode || failedTracks.length || missingCloseResult) {
-    console.warn("SFU request failed", { operation: pathname.split("/").slice(-2).join("/"), status: response.status, code: data.errorCode || failedTracks[0]?.errorCode || "http_error" });
-    const failure = new HttpError(502, response.status === 401 || response.status === 403
-      ? "Cloudflare rejected the SFU credentials. Check the App ID and app token in Site settings."
-      : "Cloudflare could not complete the video connection. RelayDesk will retry automatically.");
-    failure.sfuStatus = response.status; failure.sfuCode = data.errorCode; throw failure;
+  const failedTracks = tracks.filter((track) => track?.errorCode && !(closing && track.errorCode === "close_track_error"));
+  const missingCloseResult = closing && response.ok && (options.body?.tracks || []).some((requested) => !tracks.some((track) => String(track?.mid) === String(requested.mid)));
+  const channels = data.dataChannels || (data.dataChannel ? [data.dataChannel] : []);
+  const failedChannel = Array.isArray(channels) ? channels.find(channel => channel?.errorCode) : null;
+  const missingChannel = closingChannels && response.ok && (options.body?.dataChannels || []).some(requested => !Array.isArray(channels) || !channels.some(channel => channel?.id === requested.id));
+  if (!response.ok || data.errorCode || failedTracks.length || missingCloseResult || failedChannel || missingChannel) {
+    throw sfuFailure(pathname, response.status, data.errorCode || failedTracks[0]?.errorCode || failedChannel?.errorCode || "http_error");
   }
   return data;
 }
 
+function sfuFailure(pathname, status, code) {
+  const detail = describeSfuFailure(pathname, status, code);
+  console.warn("SFU request failed", detail.sfu);
+  const failure = new HttpError(502, detail.message);
+  failure.sfu = detail.sfu;
+  failure.sfuStatus = detail.sfu.status;
+  failure.sfuCode = detail.sfu.code;
+  return failure;
+}
+
 function addTiming(env, name, ms) { if (env._timings) env._timings[name] = (env._timings[name] || 0) + ms; }
+function recordDatabaseTiming(env,kind,started,statements=1){
+  const elapsed=performance.now()-started;addTiming(env,kind,elapsed);
+  if(env._dbProfile){env._dbProfile.roundTrips++;env._dbProfile.statements+=statements;env._dbProfile.maxMs=Math.max(env._dbProfile.maxMs,elapsed)}
+}
+function timingHeader(env){
+  const metrics=Object.entries(env._timings).map(([name,ms])=>`${name};dur=${ms.toFixed(1)}`);
+  const p=env._dbProfile;
+  if(p)metrics.push(`db_roundtrips;desc="${p.roundTrips}"`,`db_statements;desc="${p.statements}"`,`db_slowest;dur=${p.maxMs.toFixed(1)}`);
+  return metrics.join(", ");
+}
 async function dbFirst(env, sql, ...values) {
   const started = performance.now();
-  try { return await database(env).prepare(sql).bind(...values).first(); } finally { addTiming(env, "db_read", performance.now() - started); }
+  try { return await database(env).prepare(sql).bind(...values).first(); } finally { recordDatabaseTiming(env,"db_read",started); }
 }
-
 async function dbAll(env, sql, ...values) {
-  const result = await database(env).prepare(sql).bind(...values).all();
-  return result.results || [];
+  const started=performance.now();
+  try{return (await database(env).prepare(sql).bind(...values).all()).results||[]}finally{recordDatabaseTiming(env,"db_read",started)}
 }
-
 async function dbRun(env, sql, ...values) {
   const started = performance.now();
-  try { return await database(env).prepare(sql).bind(...values).run(); } finally { addTiming(env, "db_write", performance.now() - started); }
+  try { return await database(env).prepare(sql).bind(...values).run(); } finally { recordDatabaseTiming(env,"db_write",started); }
+}
+async function dbWriteFirst(env, sql, ...values) {
+  const started = performance.now();
+  try { return await database(env).prepare(sql).bind(...values).first(); } finally { recordDatabaseTiming(env, "db_write", started); }
+}
+async function dbWriteBatch(env,operations){
+  const started=performance.now();
+  try{return await database(env).batch(operations.map(op=>database(env).prepare(op.sql).bind(...op.values)))}finally{recordDatabaseTiming(env,"db_write",started,operations.length)}
+}
+
+async function dbReadBatch(env, operations) {
+  const started = performance.now();
+  try { return await database(env).batch(operations.map(op => database(env).prepare(op.sql).bind(...op.values))); }
+  finally { recordDatabaseTiming(env, "db_read", started, operations.length); }
 }
 
 async function notifySignalHub(env, deviceId, message) {
@@ -248,6 +291,12 @@ async function openLiveSignal(request, env, deviceId, role) {
   return stub.fetch(new Request("https://signal.internal/connect", { headers: { upgrade: "websocket", "x-relaydesk-role": role } }));
 }
 
+async function openLiveInput(request,env,identity) {
+  if(request.headers.get('upgrade')?.toLowerCase()!=='websocket')throw new HttpError(400,'WebSocket upgrade required.');
+  const origin=request.headers.get('origin');if(origin&&origin!==new URL(request.url).origin)throw new HttpError(403,'Cross-origin input denied.');
+  if(!env.SIGNAL_HUB?.idFromName)throw new HttpError(503,'Live input unavailable.');
+  return env.SIGNAL_HUB.get(env.SIGNAL_HUB.idFromName(identity.deviceId)).fetch(new Request('https://signal.internal/input/connect',{headers:{upgrade:'websocket','x-relaydesk-input-identity':JSON.stringify(identity)}}));
+}
 function parseCsv(value) {
   return String(value || "")
     .split(",")
@@ -289,17 +338,21 @@ async function securityCryptoKey(env) {
 }
 async function encryptSecuritySecret(env, value) { const iv = crypto.getRandomValues(new Uint8Array(12)); const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await securityCryptoKey(env), encoder.encode(value)); return `${bytesToBase64Url(iv)}.${bytesToBase64Url(new Uint8Array(ciphertext))}`; }
 async function decryptSecuritySecret(env, value) { const [iv, ciphertext] = String(value || "").split("."); if (!iv || !ciphertext) throw new Error("Invalid encrypted secret."); const plaintext = await crypto.subtle.decrypt({ name: "AES-GCM", iv: base64UrlToBytes(iv) }, await securityCryptoKey(env), base64UrlToBytes(ciphertext)); return new TextDecoder().decode(plaintext); }
-async function verifyTotp(secret, code, now = Date.now()) {
-  const normalized = String(code || "").replace(/\D/g, ""); if (normalized.length !== 6) return false;
-  const key = await crypto.subtle.importKey("raw", base32Decode(secret), { name: "HMAC", hash: "SHA-1" }, false, ["sign"]);
-  for (let offset = -1; offset <= 1; offset += 1) { let counter = BigInt(Math.floor(now / 30_000) + offset); const bytes = new Uint8Array(8); for (let index = 7; index >= 0; index -= 1) { bytes[index] = Number(counter & 255n); counter >>= 8n; } const digest = new Uint8Array(await crypto.subtle.sign("HMAC", key, bytes)); const start = digest[digest.length - 1] & 15; const number = ((digest[start] & 127) << 24) | (digest[start + 1] << 16) | (digest[start + 2] << 8) | digest[start + 3]; if (String(number % 1_000_000).padStart(6, "0") === normalized) return true; }
-  return false;
+async function totpStep(secret, code, now = Date.now()) {
+  const normalized=String(code||'').trim();if(!/^[0-9]{6}$/.test(normalized))return null;
+  const key=await crypto.subtle.importKey('raw',base32Decode(secret),{name:'HMAC',hash:'SHA-1'},false,['sign']);
+  for(const offset of [0,-1,1]){const step=Math.floor(now/30000)+offset;let counter=BigInt(step);const bytes=new Uint8Array(8);for(let i=7;i>=0;i--){bytes[i]=Number(counter&255n);counter>>=8n;}const digest=new Uint8Array(await crypto.subtle.sign('HMAC',key,bytes)),start=digest[digest.length-1]&15,number=((digest[start]&127)<<24)|(digest[start+1]<<16)|(digest[start+2]<<8)|digest[start+3];if(String(number%1000000).padStart(6,'0')===normalized)return step;}
+  return null;
 }
+async function verifyTotp(secret,code,now=Date.now()){return (await totpStep(secret,code,now))!==null;}
 
-async function securitySettings(env) { return (await dbFirst(env, "SELECT * FROM security_settings WHERE id = 'global'")) || { session_timeout_minutes: 30, sensitive_reauth_minutes: 5, ip_allowlist: "" }; }
+async function securitySettings(env, workspaceId = env._workspaceId || "global") { return (await dbFirst(env, "SELECT * FROM security_settings WHERE id = ?", workspaceId)) || { session_timeout_minutes: 30, sensitive_reauth_minutes: 5, ip_allowlist: "" }; }
 function ipv4Number(value) { const parts = String(value).split(".").map(Number); return parts.length === 4 && parts.every((part) => Number.isInteger(part) && part >= 0 && part <= 255) ? (((parts[0] << 24) >>> 0) + (parts[1] << 16) + (parts[2] << 8) + parts[3]) >>> 0 : null; }
 function ipAllowed(ip, allowlist) { const entries = String(allowlist || "").split(/[\s,]+/).filter(Boolean); if (!entries.length) return true; return entries.some((entry) => { if (!entry.includes("/")) return entry === ip; const [network, bitsText] = entry.split("/"); const value = ipv4Number(ip); const base = ipv4Number(network); const bits = Number(bitsText); if (value === null || base === null || !Number.isInteger(bits) || bits < 0 || bits > 32) return false; const mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0; return (value & mask) === (base & mask); }); }
-async function securityEvent(env, principal, request, eventType, detail = {}) { await dbRun(env, "INSERT INTO security_events (id, user_id, email, event_type, ip_hash, detail_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)", randomToken("sec", 10), principal?.id || null, principal?.email || null, eventType, await hashToken(requestIp(request)), JSON.stringify(detail).slice(0, 4000), Date.now()); }
+async function securityEvent(env,principal,request,eventType,detail={}) {
+  const workspaceId=principal?.workspaceId||principal?.technician?.workspace_id||(principal?.email?(await dbFirst(env,"SELECT workspace_id FROM technicians WHERE lower(email)=lower(?)",principal.email))?.workspace_id:null)||env._workspaceId||"global";
+  await dbRun(env,"INSERT INTO security_events(id,user_id,email,event_type,ip_hash,detail_json,created_at,workspace_id) VALUES(?,?,?,?,?,?,?,?)",randomToken("sec",10),principal?.id||null,principal?.email||null,eventType,await hashToken(requestIp(request)),JSON.stringify(detail).slice(0,4000),Date.now(),workspaceId);
+}
 
 async function identityAccess(request, env) {
   // Platform identity is allowed only inside the explicitly configured Sites gateway.
@@ -307,19 +360,43 @@ async function identityAccess(request, env) {
   const identity = currentUser(request); if (!identity) return { user: null, allowed: false };
   const owner = parseCsv(env?.ADMIN_USER_IDS).includes(identity.id.toLowerCase()) || parseCsv(env?.ADMIN_EMAILS).includes(identity.email.toLowerCase());
   let technician = await dbFirst(env, "SELECT * FROM technicians WHERE user_id = ? OR lower(email) = lower(?) ORDER BY CASE WHEN user_id = ? THEN 0 ELSE 1 END LIMIT 1", identity.id, identity.email, identity.id);
-  if (owner && !technician) { const id = randomToken("tech", 10); await dbRun(env, "INSERT INTO technicians (id, user_id, email, name, role, status, created_at) VALUES (?, ?, ?, ?, 'administrator', 'active', ?)", id, identity.id, identity.email.toLowerCase(), identity.name, Date.now()); technician = await dbFirst(env, "SELECT * FROM technicians WHERE id = ?", id); }
+  if (owner && !technician) { const id = randomToken("tech", 10); await dbRun(env, "INSERT INTO technicians (id, user_id, email, name, role, status, created_at, platform_admin) SELECT ?, ?, ?, ?, 'administrator', 'active', ?, CASE WHEN NOT EXISTS(SELECT 1 FROM technicians) THEN 1 ELSE 0 END", id, identity.id, identity.email.toLowerCase(), identity.name, Date.now()); technician = await dbFirst(env, "SELECT * FROM technicians WHERE id = ?", id); }
   if (technician && !technician.user_id) { await dbRun(env, "UPDATE technicians SET user_id = ?, name = ? WHERE id = ? AND user_id IS NULL", identity.id, identity.name, technician.id); technician.user_id = identity.id; }
   if (!technician || technician.status !== "active") return { user: identity, allowed: false };
-  return { user: { ...identity, technicianId: technician.id, role: owner ? "administrator" : technician.role, totpEnabled: Boolean(technician.totp_enabled), technician }, allowed: true };
+  return { user: { ...identity, technicianId: technician.id, workspaceId: technician.workspace_id, platformAdmin: Boolean(technician.platform_admin), role: owner ? "administrator" : technician.role, totpEnabled: Boolean(technician.totp_enabled), technician }, allowed: true };
 }
 
-async function requireAdmin(request, env) {
+async function authenticateAdministrator(request, env) {
   const nativeToken = (request.headers.get("authorization") || "").match(/^RelayDesk-Launch\s+(.+)$/i)?.[1];
   if (nativeToken) {
     const now = Date.now();
     const launch = await dbFirst(env, "SELECT * FROM native_launch_sessions WHERE session_hash = ? AND redeemed_at IS NOT NULL AND revoked_at IS NULL AND session_expires_at > ?", await hashToken(nativeToken), now);
-    if (!launch || launch.ip_hash !== await hashToken(requestIp(request))) throw new HttpError(401, "The native viewer session is invalid or expired.");
-    return { id: launch.user_id, technicianId: launch.technician_id, role: launch.role, securitySessionId: `native:${launch.id}`, nativeDeviceId: launch.device_id, nativeLaunchId: launch.id, reauthUntil: 0 };
+    if (!launch || launch.ip_hash !== await hashToken(requestIp(request))) throw new HttpError(401, "The native viewer session is invalid or expired. Reopen it from the dashboard.");
+    const parent = await dbFirst(env, "SELECT * FROM security_sessions WHERE id = ? AND user_id = ? AND revoked_at IS NULL AND expires_at > ?", launch.parent_session_id || "", launch.user_id, now);
+    const technician = await dbFirst(env, "SELECT * FROM technicians WHERE id = ? AND user_id = ? AND status = 'active'", launch.technician_id, launch.user_id);
+    if (!parent || !technician) throw new HttpError(401, "The technician login was revoked, expired or disabled.");
+    const settings = await securitySettings(env, technician.workspace_id);
+    if (!ipAllowed(requestIp(request), settings.ip_allowlist)) throw new HttpError(403, "This network is not allowed by the RelayDesk IP policy.");
+    const path = new URL(request.url).pathname;
+    const devicePath = `/api/admin/devices/${encodeURIComponent(launch.device_id)}/`;
+    const action = path.startsWith(devicePath) ? path.slice(devicePath.length) : "";
+    const allowed = (request.method === "GET" && (path === "/api/admin/realtime/ice" || /^(viewer-bootstrap|input-socket|frame|diagnostics|access-policy|realtime\/state|control\/state|files\/transfers)$/.test(action) || /^\/api\/admin\/commands\/[^/]+$/.test(path) || /^\/api\/admin\/transfers\/[^/]+\/download$/.test(path))) ||
+      (request.method === "POST" && (path === "/api/native/session/close" || /^(commands|realtime\/(start|subscribe|answer|keepalive|stop|close|switch)|control\/(acquire|keepalive|release)|files\/(upload|request))$/.test(action)));
+    if (!allowed) throw new HttpError(403, "Native viewer tokens can only access their device session.");
+    const viewOnly = Boolean(launch.view_only) || technician.role === "viewer";
+    if (viewOnly && (/^files\//.test(action) || /^\/api\/admin\/transfers\//.test(path))) throw new HttpError(403, "File transfers are not available in a view-only native session.");
+    if (viewOnly && /^\/api\/admin\/commands\//.test(path)) throw new HttpError(403, "Command results are not available in a view-only native session.");
+    if (viewOnly && request.method !== "GET" && /^(commands|control\/(acquire|keepalive)|files\/)/.test(action)) throw new HttpError(403, "This native session is view only.");
+    if (request.headers.get("x-relaydesk-user-active") === "1" && now - Number(launch.last_seen_at || 0) >= 5000) {
+      const expiry = now + Math.round(clamp(settings.session_timeout_minutes, 5, 720, 30)) * 60000;
+      await dbRun(env, "UPDATE native_launch_sessions SET last_seen_at = ?, session_expires_at = ? WHERE id = ?", now, expiry, launch.id);
+      await dbRun(env, "UPDATE security_sessions SET last_seen_at = ?, expires_at = ? WHERE id = ? AND revoked_at IS NULL", now, expiry, parent.id);
+    }
+    const accessRole = launch.role === "technician" && technician.role === "administrator" ? "technician" : technician.role;
+    const role = viewOnly ? "viewer" : accessRole;
+    const principal = { id: launch.user_id, technicianId: launch.technician_id, role, name: technician.name, securitySessionId: `native:${launch.id}`, nativeDeviceId: launch.device_id, nativeLaunchId: launch.id, nativeViewOnly: viewOnly, nativeAccessRole: accessRole, totpEnabled:Boolean(technician.totp_enabled), reauthUntil: 0 };
+    await ownedDevice(env, principal, launch.device_id);
+    return principal;
   }
   const local = await localPasswordSession(request, env);
   if (local) {
@@ -332,7 +409,7 @@ async function requireAdmin(request, env) {
   if (access.user?.technician?.password_hash) throw new HttpError(401, "Sign in with your RelayDesk email and password.");
   if (!access.user) throw new HttpError(401, "Administrator sign-in is required.");
   if (!access.allowed) throw new HttpError(403, "This account is not authorized to administer RelayDesk.");
-  const settings = await securitySettings(env); if (!ipAllowed(requestIp(request), settings.ip_allowlist)) { await securityEvent(env, access.user, request, "ip.blocked"); throw new HttpError(403, "This network address is not allowed by the RelayDesk IP policy."); }
+  const settings = await securitySettings(env, access.user.technician.workspace_id); if (!ipAllowed(requestIp(request), settings.ip_allowlist)) { await securityEvent(env, access.user, request, "ip.blocked"); throw new HttpError(403, "This network address is not allowed by the RelayDesk IP policy."); }
   const token = cookieValue(request, "rd_session"); if (!token) throw new HttpError(401, "RelayDesk security session required.");
   const now = Date.now(); const session = await dbFirst(env, "SELECT * FROM security_sessions WHERE token_hash = ? AND user_id = ? AND revoked_at IS NULL AND expires_at > ?", await hashToken(token), access.user.id, now);
   if (!session) throw new HttpError(401, "Your RelayDesk security session expired. Verify your identity again.");
@@ -343,21 +420,66 @@ async function requireAdmin(request, env) {
   return { ...access.user, securitySessionId: session.id, reauthUntil: Number(session.reauth_until || 0) };
 }
 
+function mfa(env,ctx){return mfaService(env,{HttpError,json,parseBody,cleanText,randomToken,hashToken,requestIp,cookieValue,verifyPassword,passwordAttempt,securitySettings,ipAllowed,securityEvent,passwordPrincipal,base32Encode,totpStep,requireReauth,dummyHash:DUMMY_PASSWORD_HASH,encrypt:value=>encryptSecuritySecret(env,value),decrypt:value=>decryptSecuritySecret(env,value),notify:(kind,email)=>accountMail(env).notify(kind,email,ctx)});}
+function accountMail(env){return accountEmailService(env,{HttpError,json,parseBody,cleanText,randomToken,hashToken,requestIp,validPassword,hashPassword,passwordAttempt,encrypt:value=>encryptSecuritySecret(env,value),decrypt:value=>decryptSecuritySecret(env,value)});}
+function teamInvite(env){return teamInvitations(env,{HttpError,json,parseBody,cleanText,randomToken,hashToken,hashPassword,validPassword,passwordAttempt,requireReauth,mail:accountMail(env),saas:saas(env),audit:(user,request,action,detail)=>securityEvent(env,user,request,action,detail)});}
+function subscriptionMail(env){return subscriptionReminders(env,{HttpError,json,parseBody,cleanText,randomToken,mail:accountMail(env),audit:(user,request,action,detail)=>securityEvent(env,user,request,action,detail)});}
+function enquiries(env){return productEnquiries(env,{HttpError,json,parseBody,randomToken,hashToken,requestIp,encrypt:v=>encryptSecuritySecret(env,v),decrypt:v=>decryptSecuritySecret(env,v),mail:accountMail(env),audit:(u,r,a,d)=>securityEvent(env,u,r,a,d)});}
+function customerSetup(env){return companySetup(env,{HttpError,json,parseBody,cleanText,randomToken,hashToken,hashPassword,validPassword,passwordAttempt,requireReauth,mail:accountMail(env),requireAccess:id=>saas(env).requireAccess(id),cleanup:(id,ctx)=>cleanupPasswordViewers(env,id,ctx),audit:(user,request,action,detail)=>securityEvent(env,user,request,action,detail)});}
+function saas(env, request = null, user = null) {
+  return saasService(env, { HttpError, json, parseBody, cleanText, randomToken, hashToken,mail:accountMail(env),prepareSetup:values=>customerSetup(env).prepare(values),
+    readFirst:(sql,...values)=>dbFirst(env,sql,...values),readAll:(sql,...values)=>dbAll(env,sql,...values),
+    reconcile: workspaceId => reconcileWorkspaceAccess(env,workspaceId),
+    audit: (action, detail) => request && user ? securityEvent(env, user, request, action, detail) : Promise.resolve() });
+}
+async function requireAdmin(request, env) {
+  const user = await authenticateAdministrator(request, env);
+  const tech = user.technician || await dbFirst(env, "SELECT workspace_id,platform_admin FROM technicians WHERE id = ?", user.technicianId);
+  if (!tech?.workspace_id) throw new HttpError(403, "This account has no company workspace.");
+  user.workspaceId = tech.workspace_id;
+  user.platformAdmin = Boolean(tech.platform_admin) && !user.nativeLaunchId;
+  env._workspaceId = user.workspaceId;
+  if(env.ADMIN_MFA_REQUIRED==='true'&&(user.platformAdmin||user.role==='administrator')&&!user.totpEnabled){
+    const path=new URL(request.url).pathname;
+    let release=request.method==='POST'&&(/\/realtime\/(stop|close)$|\/control\/release$/.test(path)||path==='/api/native/session/close');
+    if(request.method==='POST'&&/\/devices\/[^/]+\/commands$/.test(path)){const body=await parseBody(request.clone(),4096);release=['privacy-screen','local-input'].includes(body.type)&&body.payload?.enabled===false;}
+    if(!release&&!['/account/mfa','/api/admin/security/mfa','/api/admin/security/totp/setup','/api/admin/security/totp/confirm','/api/admin/security/reauth','/api/admin/security/password'].includes(path))throw new HttpError(403,'Administrator MFA is required. Set up your authenticator at /account/mfa.');
+  }
+  return user;
+}
+async function reconcileWorkspaceAccess(env, workspaceId) {
+  const license = await saas(env).license(workspaceId), active=saas(env).entitled(license), features=planFeatures(license.features_json);
+  const devices=await dbAll(env,"SELECT id,name FROM devices WHERE workspace_id=? AND revoked_at IS NULL",workspaceId);
+  for(const device of devices) {
+    const pending=await dbAll(env,"SELECT id,type,payload_json FROM commands WHERE device_id=? AND status IN ('pending','delivered')",device.id);
+    for(const command of pending){const feature=commandFeature(command.type,safeParse(command.payload_json,{}));if(feature && (!active||!features[feature]||(['input','privacy-screen','local-input','clipboard-set','secure-attention'].includes(command.type)&&(!features.remoteControl||!features.remoteView))))await dbRun(env,"UPDATE commands SET status='expired',completed_at=? WHERE id=?",Date.now(),command.id);}
+    if(!active || !features.remoteView || !features.nativeViewer)await dbRun(env,"UPDATE native_launch_sessions SET revoked_at=? WHERE device_id=? AND revoked_at IS NULL",Date.now(),device.id);
+    if(!active || !features.remoteView){const stream=await ensureRealtimeRow(env,device.id);await deactivateRealtime(env,device.id,stream.generation,null);}
+    if(!active || !features.remoteView || !features.remoteControl)await dbRun(env,"DELETE FROM device_control_leases WHERE device_id=?",device.id);
+    const types=[];if(!active||!features.remoteView||!features.remoteControl||!features.screenBlank)types.push('privacy-screen');if(!active||!features.remoteView||!features.remoteControl||!features.localInputBlock)types.push('local-input');
+    if(types.length)await queueSafetyRelease(env,{deviceId:device.id,deviceName:device.name,actorId:'system',actorType:'system',reason:'subscription_features_changed',types});
+  }
+}
+function requirePlatform(user) {
+  if (!user.platformAdmin || user.role !== "administrator" || user.nativeLaunchId) throw new HttpError(403, "This action requires the RelayDesk platform administrator.");
+  return user;
+}
+async function auditWorkspace(env, actorType, actorId, targetType, targetId) {
+  const tables = { device: "devices", session: "support_sessions", automation_job: "automation_jobs", install_invite: "install_invites" };
+  const table = tables[targetType];
+  if (table && targetId) { const row = await dbFirst(env, `SELECT workspace_id FROM ${table} WHERE id = ?`, targetId); if (row) return row.workspace_id; }
+  if (actorType === "admin" && actorId) { const tech = await dbFirst(env, "SELECT workspace_id FROM technicians WHERE user_id = ?", actorId); if (tech) return tech.workspace_id; }
+  return env._workspaceId || "global";
+}
+
 function requireRole(user, roles) { if (!roles.includes(user.role)) throw new HttpError(403, "Your RelayDesk role does not permit this action."); return user; }
-// RelayDesk uses a signed-in, role-scoped administrator session for the full session lifetime.
-// Endpoint authorization and audit logging remain mandatory, but actions do not trigger a second prompt.
-function requireReauth(user) { return user; }
+function requireReauth(user) {
+  if(user.nativeLaunchId||Number(user.reauthUntil||0)<=Date.now())throw new HttpError(428,'Confirm your password and verification code before this sensitive action.');
+  return user;
+}
 
 async function parseBody(request, maxBytes = MAX_JSON_BYTES) {
-  const announced = Number(request.headers.get("content-length") || 0);
-  if (announced > maxBytes) throw new HttpError(413, "Request body is too large.");
-  const source = await request.text();
-  if (encoder.encode(source).byteLength > maxBytes) throw new HttpError(413, "Request body is too large.");
-  try {
-    return source ? JSON.parse(source) : {};
-  } catch {
-    throw new HttpError(400, "Request body must be valid JSON.");
-  }
+  return readBoundedJson(request, maxBytes, HttpError);
 }
 
 function cleanText(value, max = 80) {
@@ -408,7 +530,7 @@ function clamp(value, min, max, fallback) {
 async function writeAudit(env, { actorType, actorId = null, action, targetType, targetId = null, detail = {} }) {
   await dbRun(
     env,
-    "INSERT INTO audit_events (id, actor_type, actor_id, action, target_type, target_id, detail_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO audit_events (id, actor_type, actor_id, action, target_type, target_id, detail_json, created_at, workspace_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     randomToken("evt", 10),
     actorType,
     actorId,
@@ -417,6 +539,7 @@ async function writeAudit(env, { actorType, actorId = null, action, targetType, 
     targetId,
     JSON.stringify(detail).slice(0, 8000),
     Date.now(),
+    await auditWorkspace(env, actorType, actorId, targetType, targetId),
   );
 }
 
@@ -438,7 +561,7 @@ function deviceAccessPolicy(device) {
 async function accessPolicy(request, env, user, deviceId) {
   const device = await ownedDevice(env, user, deviceId);
   if (request.method === "GET") return json({ policy: deviceAccessPolicy(device) });
-  requireRole(user, ["administrator"]);
+  requireRole(user, ["administrator"]);requireReauth(user);
   const body = await parseBody(request);
   if (!["approval", "unattended", "disabled"].includes(body.clipboardMode) || !["approval", "unattended", "disabled"].includes(body.fileMode)) throw new HttpError(400, "Choose valid clipboard and file policies.");
   const policy = { clipboardMode: body.clipboardMode, fileMode: body.fileMode };
@@ -456,6 +579,8 @@ async function authorizeServiceCommand(request, env, agentId) {
   if (!["system-restart", "system-shutdown", "agent-uninstall", "secure-attention", "rotate-secret"].includes(command.type) && !(command.type === "operation-run" && ["flush-dns", "repair-relaydesk"].includes(payload.operationType))) throw new HttpError(403, "This command cannot run in the privileged service.");
   const actor = await dbFirst(env, "SELECT * FROM technicians WHERE user_id = ?", command.actor_user_id);
   if (!actor || actor.status !== "active") throw new HttpError(403, "The requesting technician is no longer active.");
+  const feature=commandFeature(command.type,payload);
+  if(feature)await saas(env).requireFeature(actor.workspace_id,feature);
   const principal = { id: actor.user_id, technicianId: actor.id, role: actor.role };
   await ownedDevice(env, principal, agentId, false, "control");
   if (["agent-uninstall", "rotate-secret", "operation-run"].includes(command.type)) requireRole(principal, ["administrator"]);
@@ -920,6 +1045,8 @@ exit 0
 }
 
 async function createInstallInvite(request, env, user) {
+  await saas(env).requireFeature(user.workspaceId,"enrollment");
+  await saas(env).requireAccess(user.workspaceId);
   const body = await parseBody(request);
   const deviceName = cleanText(body.name || "Customer PC", 80) || "Customer PC";
   let code;
@@ -938,13 +1065,14 @@ async function createInstallInvite(request, env, user) {
   const expiresAt = createdAt + INSTALL_INVITE_TTL_MS;
   await dbRun(
     env,
-    "INSERT INTO install_invites (id, owner_user_id, code_hash, device_name, status, consent_json, created_at, expires_at) VALUES (?, ?, ?, ?, 'open', '{}', ?, ?)",
+    "INSERT INTO install_invites (id, owner_user_id, code_hash, device_name, status, consent_json, created_at, expires_at, workspace_id) VALUES (?, ?, ?, ?, 'open', '{}', ?, ?, ?)",
     inviteId,
     user.id,
     codeHash,
     deviceName,
     createdAt,
     expiresAt,
+    user.workspaceId,
   );
   await writeAudit(env, {
     actorType: "admin",
@@ -967,6 +1095,7 @@ async function provisionInstallInvite(request, env, enrollment) {
   const now = Date.now();
   const invite = await dbFirst(env, "SELECT * FROM install_invites WHERE code_hash = ? AND status = 'open' AND expires_at > ?", await hashToken(code), now);
   if (!invite) throw new HttpError(404, "This installation code is invalid, expired, or already used.");
+  await saas(env).requireFeature(invite.workspace_id,"enrollment");
   const claim = await dbRun(env, "UPDATE install_invites SET status = 'redeeming' WHERE id = ? AND status = 'open' AND expires_at > ?", invite.id, now);
   if (!claim.success || Number(claim.meta?.changes || 0) !== 1) throw new HttpError(409, "This installation code was already used. Ask the administrator for a new code.");
 
@@ -983,12 +1112,13 @@ async function provisionInstallInvite(request, env, enrollment) {
   try {
     await dbRun(
       env,
-      "INSERT INTO devices (id, owner_user_id, name, secret_hash, status, monitors_json, stream_quality, stream_width, created_at) VALUES (?, ?, ?, ?, 'offline', '[]', 72, 1280, ?)",
+      "INSERT INTO devices (id, owner_user_id, name, secret_hash, status, monitors_json, stream_quality, stream_width, created_at, workspace_id) VALUES (?, ?, ?, ?, 'offline', '[]', 72, 1280, ?, ?)",
       agentId,
       invite.owner_user_id,
       invite.device_name,
       await hashToken(secret),
       now,
+      invite.workspace_id,
     );
     const redeemed = await dbRun(
       env,
@@ -1041,11 +1171,12 @@ async function nativeInstallerRequest(request, env) {
   if (!/^[A-Z0-9]{8}$/.test(code)) throw new HttpError(400, "Enter the complete eight-character installation code.");
   const release = await activeInstaller(env);
   if (!release) throw new HttpError(503, "The administrator has not uploaded the Windows installer yet. Your code has not been used.");
-  const invite = await dbFirst(env, "SELECT id FROM install_invites WHERE code_hash = ? AND status = 'open' AND expires_at > ?", await hashToken(code), Date.now());
+  const invite = await dbFirst(env, "SELECT id,workspace_id,device_name,expires_at FROM install_invites WHERE code_hash = ? AND status = 'open' AND expires_at > ?", await hashToken(code), Date.now());
   if (!invite) throw new HttpError(404, "This installation code is invalid, expired, or already used.");
-  const bootstrap = await activeInstaller(env, "bootstrap");
-  const chosen = url.searchParams.get("full") === "1" ? release : bootstrap && bootstrap.fullSha256 === release.sha256 ? bootstrap : release;
-  if (request.method === "POST") return json({ version: release.version, signingProfile: release.signingProfile, size: chosen.size, bootstrap: chosen.kind === "bootstrap", downloadUrl: "/api/install/native/download?code=" + code });
+  await saas(env).requireFeature(invite.workspace_id,"enrollment");
+  const msi = await activeInstaller(env,"msi");
+  const chosen = url.searchParams.get("full") === "1" ? release : msi&&msi.fullSha256===release.sha256?msi:release;
+  if (request.method === "POST") return json({ companyName:(await saas(env).license(invite.workspace_id)).workspace_name,deviceName:invite.device_name,expiresAt:invite.expires_at,version: release.version, signingProfile: release.signingProfile, size: chosen.size, bootstrap: false, format:chosen.kind==='msi'?'msi':'exe', downloadUrl: "/api/install/native/download?code=" + code });
   return installerDownload(env, chosen, code, request);
 }
 
@@ -1054,13 +1185,14 @@ async function bootstrapManifest(request, env) {
   const body = await parseBody(request), code = String(body.code || "").toUpperCase();
   if (!/^[A-Z0-9]{8}$/.test(code)) throw new HttpError(400, "Enter a valid installation code.");
   const codeHash = await hashToken(code);
-  const invite = await dbFirst(env, "SELECT id FROM install_invites WHERE code_hash = ? AND status = 'open' AND expires_at > ?", codeHash, Date.now());
+  const invite = await dbFirst(env, "SELECT id,workspace_id,device_name,expires_at FROM install_invites WHERE code_hash = ? AND status = 'open' AND expires_at > ?", codeHash, Date.now());
   if (!invite) throw new HttpError(404, "Installation code expired or already used. Request a fresh code.");
+  await saas(env).requireFeature(invite.workspace_id,"enrollment");
   const release = await activeInstaller(env);
   if (!release) throw new HttpError(503, "Installer is not published.");
   const token = randomToken("progress", 32);
   await bucket(env).put("install-progress/" + codeHash, JSON.stringify({ tokenHash: await hashToken(token), expiresAt: Date.now() + 3600000, stage: "downloading", updatedAt: Date.now() }));
-  return json({ sha256: release.sha256, size: release.size, progressToken: token, downloadUrl: "/api/install/native/download?full=1&code=" + code });
+  return json({ deviceName:invite.device_name,companyName:(await saas(env).license(invite.workspace_id)).workspace_name,expiresAt:invite.expires_at,sha256: release.sha256, size: release.size, progressToken: token, downloadUrl: "/api/install/native/download?full=1&code=" + code });
 }
 async function installationProgress(request, env, user = null) {
   const body = request.method === "GET" ? { code: new URL(request.url).searchParams.get("code") } : await parseBody(request);
@@ -1071,7 +1203,7 @@ async function installationProgress(request, env, user = null) {
   const progress = object ? JSON.parse(await new Response(object.body).text()) : null;
   if (request.method === "GET") {
     requireRole(user, ["administrator"]);
-    const invite = await dbFirst(env, "SELECT redeemed_device_id FROM install_invites WHERE code_hash = ?", codeHash);
+    const invite = await dbFirst(env, "SELECT redeemed_device_id FROM install_invites WHERE code_hash = ? AND workspace_id = ?", codeHash, user.workspaceId);
     if (!invite) throw new HttpError(404, "Enrollment not found.");
     const device = invite.redeemed_device_id ? await dbFirst(env, "SELECT last_seen_at FROM devices WHERE id = ?", invite.redeemed_device_id) : null;
     return json({ stage: device?.last_seen_at && Date.now() - device.last_seen_at < AGENT_ONLINE_MS ? "online" : progress?.stage || "waiting", message: progress?.message || "", updatedAt: progress?.updatedAt });
@@ -1236,6 +1368,8 @@ async function agentUpdateState(request, env, agentId) {
 }
 
 async function createEnrollment(request, env, user) {
+  await saas(env).requireFeature(user.workspaceId,"enrollment");
+  await saas(env).requireAccess(user.workspaceId);
   const body = await parseBody(request);
   const name = cleanText(body.name || "Windows device", 80);
   const agentId = randomToken("agent", 10);
@@ -1244,12 +1378,13 @@ async function createEnrollment(request, env, user) {
   const createdAt = Date.now();
   await dbRun(
     env,
-    "INSERT INTO devices (id, owner_user_id, name, secret_hash, status, monitors_json, stream_quality, stream_width, created_at) VALUES (?, ?, ?, ?, 'offline', '[]', 72, 1280, ?)",
+    "INSERT INTO devices (id, owner_user_id, name, secret_hash, status, monitors_json, stream_quality, stream_width, created_at, workspace_id) VALUES (?, ?, ?, ?, 'offline', '[]', 72, 1280, ?, ?)",
     agentId,
     user.id,
     name,
     secretHash,
     createdAt,
+    user.workspaceId,
   );
   await writeAudit(env, {
     actorType: "admin",
@@ -1267,27 +1402,31 @@ async function createEnrollment(request, env, user) {
 async function viewerBootstrap(env, user, deviceId) {
   const device = await ownedDevice(env, user, deviceId);
   const realtime = await ensureRealtimeRow(env, deviceId);
-  return json({ device: summarizeDevice(device, env), current: { role: user.role, userId: user.id, name: user.name || "Technician" }, readiness: { configured: realtimeConfig(env).configured, agentOnline: Date.now() - Number(realtime.agent_seen_at) < AGENT_ONLINE_MS, localPaused: Boolean(realtime.local_paused), nativeFallbackAvailable: Number(String(device.agent_version || "").split(".")[0]) >= 2 } });
+  let canControl=false;if(user.role!=="viewer"){try{await ownedDevice(env,user,deviceId,false,"control");canControl=true;}catch(error){if(error.status!==403)throw error;}}
+  return json({ device: {...summarizeDevice(device, env),permissions:{canControl}}, current: { role: user.role, userId: user.id, name: user.name || "Technician", features:planFeatures((await saas(env).license(user.workspaceId)).features_json) }, readiness: { configured: realtimeConfig(env).configured, agentOnline: Date.now() - Number(realtime.agent_seen_at) < AGENT_ONLINE_MS, localPaused: Boolean(realtime.local_paused), nativeFallbackAvailable: Number(String(device.agent_version || "").split(".")[0]) >= 2 } });
 }
 
 async function adminOverview(env, user) {
+  const subscription = await saas(env).license(user.workspaceId);
   const deviceQuery = user.role === "administrator"
-    ? dbAll(env, "SELECT * FROM devices WHERE revoked_at IS NULL ORDER BY name COLLATE NOCASE")
-    : dbAll(env, "SELECT DISTINCT d.* FROM devices d LEFT JOIN device_permissions dp ON dp.device_id = d.id AND dp.technician_id = ? LEFT JOIN device_group_members gm ON gm.device_id = d.id LEFT JOIN group_permissions gp ON gp.group_id = gm.group_id AND gp.technician_id = ? WHERE d.revoked_at IS NULL AND (dp.can_view = 1 OR gp.can_view = 1) ORDER BY d.name COLLATE NOCASE", user.technicianId, user.technicianId);
+    ? dbAll(env, "SELECT * FROM devices WHERE workspace_id = ? AND revoked_at IS NULL ORDER BY name COLLATE NOCASE", user.workspaceId)
+    : dbAll(env, "SELECT DISTINCT d.* FROM devices d LEFT JOIN device_permissions dp ON dp.device_id = d.id AND dp.technician_id = ? LEFT JOIN device_group_members gm ON gm.device_id = d.id LEFT JOIN group_permissions gp ON gp.group_id = gm.group_id AND gp.technician_id = ? WHERE d.workspace_id = ? AND d.revoked_at IS NULL AND (dp.can_view = 1 OR gp.can_view = 1) ORDER BY d.name COLLATE NOCASE", user.technicianId, user.technicianId, user.workspaceId);
   const disabledQuery = user.role === "administrator"
-    ? dbAll(env, "SELECT * FROM devices WHERE revoked_at IS NOT NULL ORDER BY revoked_at DESC LIMIT 100")
+    ? dbAll(env, "SELECT * FROM devices WHERE workspace_id = ? AND revoked_at IS NOT NULL ORDER BY revoked_at DESC LIMIT 100", user.workspaceId)
     : Promise.resolve([]);
-  const [deviceRows, disabledRows, openSessions, actionsToday, realtimeRows, updateRelease, policy, assignments] = await Promise.all([
+  const [deviceRows, disabledRows, openSessions, actionsToday, realtimeRows, updateRelease, policy, assignments, controlRows] = await Promise.all([
     deviceQuery,
     disabledQuery,
     dbFirst(env, "SELECT COUNT(*) AS count FROM support_sessions WHERE admin_user_id = ? AND status != 'ended' AND expires_at > ?", user.id, Date.now()),
     dbFirst(env, "SELECT COUNT(*) AS count FROM audit_events WHERE actor_type = 'admin' AND actor_id = ? AND created_at >= ?", user.id, new Date().setHours(0, 0, 0, 0)),
-    dbAll(env, "SELECT device_id, agent_seen_at, publisher_connected_at, last_error FROM realtime_streams"),
+    dbAll(env, "SELECT r.device_id, r.agent_seen_at, r.publisher_connected_at, r.last_error FROM realtime_streams r JOIN devices d ON d.id=r.device_id WHERE d.workspace_id=?", user.workspaceId),
     publishedNativeRelease(env).catch(() => null),
     updatePolicy(env).catch(() => ({ enabled: 0 })),
-    dbAll(env, "SELECT device_id, ring FROM agent_update_assignments").catch(() => []),
+    dbAll(env, "SELECT a.device_id, a.ring FROM agent_update_assignments a JOIN devices d ON d.id=a.device_id WHERE d.workspace_id=?", user.workspaceId).catch(() => []),
+    user.role === "technician" ? dbAll(env,"SELECT dp.device_id FROM device_permissions dp JOIN devices d ON d.id=dp.device_id WHERE dp.technician_id=? AND dp.can_control=1 AND d.workspace_id=? UNION SELECT gm.device_id FROM group_permissions gp JOIN device_group_members gm ON gm.group_id=gp.group_id JOIN devices d ON d.id=gm.device_id WHERE gp.technician_id=? AND gp.can_control=1 AND d.workspace_id=?",user.technicianId,user.workspaceId,user.technicianId,user.workspaceId) : Promise.resolve([]),
   ]);
   const now = Date.now();
+  const controlIds = new Set(controlRows.map(row=>row.device_id));
   const visibleIds = new Set(deviceRows.map((row) => row.id));
   const groups = new Map();
   const updateRings = new Map(assignments.map(row => [row.device_id, row.ring]));
@@ -1302,7 +1441,7 @@ async function adminOverview(env, user) {
   const onlineMediaAgents = visibleRealtime.filter((row) => row.agent_seen_at && now - Number(row.agent_seen_at) < AGENT_ONLINE_MS).length;
   const readyPublishers = visibleRealtime.filter((row) => row.publisher_connected_at && !row.last_error).length;
   return json({
-    devices: deviceRows.map((row) => ({ ...summarizeDevice(row, env), latestAgentVersion: updateRelease?.version || CURRENT_NATIVE_AGENT_VERSION, updateAvailable: versionIsOlder(row.agent_version, updateRelease?.version || CURRENT_NATIVE_AGENT_VERSION), automaticUpdateConfigured: Boolean(policy.enabled && updateRelease), updateRing: updateRings.get(row.id) || "general", groups: groups.get(row.id) || [] })),
+    devices: deviceRows.map((row) => ({ ...summarizeDevice(row, env), permissions:{canControl:user.role==="administrator" || (user.role==="technician"&&controlIds.has(row.id))}, latestAgentVersion: updateRelease?.version || CURRENT_NATIVE_AGENT_VERSION, updateAvailable: versionIsOlder(row.agent_version, updateRelease?.version || CURRENT_NATIVE_AGENT_VERSION), automaticUpdateConfigured: Boolean(policy.enabled && updateRelease), updateRing: updateRings.get(row.id) || "general", groups: groups.get(row.id) || [] })),
     disabledDevices: disabledRows.map((row) => summarizeDevice(row, env)),
     latestAgentVersion: CURRENT_NATIVE_AGENT_VERSION,
     openSessions: Number(openSessions?.count || 0),
@@ -1318,8 +1457,9 @@ async function adminOverview(env, user) {
 }
 
 async function adminUpdateRollout(request, env, user) {
+  if(request.method === "POST") requirePlatform(user);
   if (request.method === "POST") {
-    requireRole(user, ["administrator"]);
+    requireRole(user, ["administrator"]);requireReauth(user);
     const body = await parseBody(request);
     const enabled = body.enabled === true ? 1 : 0;
     const rolloutPercent = Math.max(0, Math.min(100, Number(body.rolloutPercent) || 0));
@@ -1327,14 +1467,14 @@ async function adminUpdateRollout(request, env, user) {
     await dbRun(env, "UPDATE agent_update_policy SET enabled = ?, rollout_percent = ?, auto_pause_failures = ?, updated_by = ?, updated_at = ? WHERE id = 'global'", enabled, rolloutPercent, autoPauseFailures, user.id, Date.now());
     await writeAudit(env, { actorType: "admin", actorId: user.id, action: "agent_update.rollout_changed", targetType: "fleet", targetId: "global", detail: { enabled: Boolean(enabled), rolloutPercent, autoPauseFailures } });
   }
-  await dbRun(env, "UPDATE agent_update_attempts SET status = 'failed', message = 'No healthy agent heartbeat was received within 20 minutes.', completed_at = ? WHERE status IN ('offered','downloading','installing') AND offered_at < ?", Date.now(), Date.now() - 20 * 60_000);
+  if(user.platformAdmin) await dbRun(env, "UPDATE agent_update_attempts SET status = 'failed', message = 'No healthy agent heartbeat was received within 20 minutes.', completed_at = ? WHERE status IN ('offered','downloading','installing') AND offered_at < ?", Date.now(), Date.now() - 20 * 60_000);
   const activeRelease = await dbFirst(env, "SELECT version FROM agent_update_releases WHERE active = 1 LIMIT 1");
-  await pauseRolloutAfterFailures(env, activeRelease?.version);
+  if(user.platformAdmin) await pauseRolloutAfterFailures(env, activeRelease?.version);
   const [policy, release, counts, attempts] = await Promise.all([
     updatePolicy(env),
     publishedNativeRelease(env).catch(() => null),
-    dbAll(env, "SELECT COALESCE(agent_version, 'unknown') AS version, COUNT(*) AS count FROM devices WHERE revoked_at IS NULL GROUP BY agent_version ORDER BY version"),
-    dbAll(env, "SELECT status, COUNT(*) AS count FROM agent_update_attempts WHERE target_version = (SELECT version FROM agent_update_releases WHERE active = 1 LIMIT 1) GROUP BY status"),
+    dbAll(env, "SELECT COALESCE(agent_version, 'unknown') AS version, COUNT(*) AS count FROM devices WHERE workspace_id=? AND revoked_at IS NULL GROUP BY agent_version ORDER BY version",user.workspaceId),
+    dbAll(env, "SELECT a.status, COUNT(*) AS count FROM agent_update_attempts a JOIN devices d ON d.id=a.device_id WHERE d.workspace_id=? AND target_version = (SELECT version FROM agent_update_releases WHERE active = 1 LIMIT 1) GROUP BY a.status",user.workspaceId),
   ]);
   return json({
     release: release ? { version: release.version, publishedAt: release.publishedAt, size: release.size, signingProfile: release.signingProfile } : null,
@@ -1365,7 +1505,7 @@ async function createSecuritySession(request, env) {
   if (access.user?.technician?.password_hash) throw new HttpError(401,"Sign in with your RelayDesk email and password.");
   if (!access.user) throw new HttpError(401,"Sign in with your RelayDesk email and password.");
   if (!access.allowed) { await securityEvent(env, access.user, request, "login.denied"); throw new HttpError(403, "This account has not been invited to RelayDesk."); }
-  const settings = await securitySettings(env);
+  const settings = await securitySettings(env, access.user.workspaceId);
   if (!ipAllowed(requestIp(request), settings.ip_allowlist)) { await securityEvent(env, access.user, request, "ip.blocked"); throw new HttpError(403, "This network address is not allowed by the RelayDesk IP policy."); }
   const existingToken = cookieValue(request, "rd_session");
   if (existingToken) {
@@ -1378,65 +1518,87 @@ async function createSecuritySession(request, env) {
   }
   const key = securityAttemptKey(request, access.user); if (await securityRateLimited(env, request, access.user, key)) { await securityEvent(env, access.user, request, "login.rate_limited"); throw new HttpError(429, "Too many verification attempts. Try again in ten minutes."); }
   const body = await parseBody(request); let verified = !access.user.totpEnabled;
-  if (access.user.totpEnabled) { try { verified = await verifyTotp(await decryptSecuritySecret(env, access.user.technician.totp_secret_encrypted), body.code); } catch { verified = false; } }
+  if (access.user.totpEnabled) { try { verified = await mfa(env).verifyFactor(access.user.technician,body.code); } catch { verified = false; } }
   if (!verified) { recordSecurityFailure(key); await securityEvent(env, access.user, request, "login.2fa_failed"); return json({ error: "Enter the six-digit code from your authenticator app.", twoFactorRequired: true }, { status: 428 }); }
   securityAttempts.delete(key);
   const token = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32))); const now = Date.now(); const timeoutMinutes = Math.round(clamp(settings.session_timeout_minutes, 5, 720, 30)); const id = randomToken("sess", 12);
-  await dbRun(env, "INSERT INTO security_sessions (id, user_id, token_hash, ip_hash, user_agent, created_at, last_seen_at, expires_at, reauth_until) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", id, access.user.id, await hashToken(token), await hashToken(requestIp(request)), cleanText(request.headers.get("user-agent"), 300), now, now, now + timeoutMinutes * 60_000, now + Math.round(clamp(settings.sensitive_reauth_minutes, 1, 30, 5)) * 60_000);
+  await dbRun(env, "INSERT INTO security_sessions (id, user_id, token_hash, ip_hash, user_agent, created_at, last_seen_at, expires_at, reauth_until) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", id, access.user.id, await hashToken(token), await hashToken(requestIp(request)), cleanText(request.headers.get("user-agent"), 300), now, now, now + timeoutMinutes * 60_000, now + 300000);
   await dbRun(env, "UPDATE technicians SET last_login_at = ?, last_activity_at = ? WHERE id = ?", now, now, access.user.technicianId);
   await securityEvent(env, access.user, request, "login.succeeded", { role: access.user.role });
   return json({ ok: true, role: access.user.role, twoFactorEnabled: access.user.totpEnabled, sessionId: id, timeoutMinutes }, { headers: { "set-cookie": `rd_session=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000` } });
 }
 
 async function securityOverview(request, env, user) {
-  const administrator = user.role === "administrator";
-  const [settings, technicians, sessions, groups, groupMembers, devicePermissions, groupPermissions, events] = await Promise.all([
-    securitySettings(env),
-    administrator ? dbAll(env, "SELECT id, user_id, email, name, role, status, totp_enabled, created_at, last_login_at, last_activity_at FROM technicians ORDER BY name") : [],
-    administrator ? dbAll(env, "SELECT id, user_id, ip_hash, user_agent, created_at, last_seen_at, expires_at, reauth_until, revoked_at FROM security_sessions WHERE revoked_at IS NULL AND expires_at > ? ORDER BY last_seen_at DESC", Date.now()) : [],
-    administrator ? dbAll(env, "SELECT * FROM device_groups ORDER BY name") : [],
-    administrator ? dbAll(env, "SELECT * FROM device_group_members") : [],
-    administrator ? dbAll(env, "SELECT * FROM device_permissions") : [],
-    administrator ? dbAll(env, "SELECT * FROM group_permissions") : [],
-    administrator ? dbAll(env, "SELECT * FROM security_events ORDER BY created_at DESC LIMIT 100") : dbAll(env, "SELECT * FROM security_events WHERE user_id = ? ORDER BY created_at DESC LIMIT 100", user.id),
+  const summaryOnly = new URL(request.url).searchParams.get("summary") === "1";
+  const administrator = user.role === "administrator" && !summaryOnly;
+  const [license, settings, technicians, sessions, groups, groupMembers, devicePermissions, groupPermissions, events] = await Promise.all([
+    saas(env).license(user.workspaceId),
+    user.securitySettings || securitySettings(env),
+    administrator ? dbAll(env, "SELECT id, user_id, email, name, role, status, totp_enabled, created_at, last_login_at, last_activity_at FROM technicians WHERE workspace_id = ? ORDER BY name", user.workspaceId) : [],
+    administrator ? dbAll(env, "SELECT id, user_id, ip_hash, user_agent, created_at, last_seen_at, expires_at, reauth_until, revoked_at FROM security_sessions WHERE user_id IN (SELECT user_id FROM technicians WHERE workspace_id=?) AND revoked_at IS NULL AND expires_at > ? ORDER BY last_seen_at DESC", user.workspaceId, Date.now()) : [],
+    administrator ? dbAll(env, "SELECT * FROM device_groups WHERE workspace_id=? ORDER BY name",user.workspaceId) : [],
+    administrator ? dbAll(env, "SELECT * FROM device_group_members WHERE group_id IN (SELECT id FROM device_groups WHERE workspace_id=?)",user.workspaceId) : [],
+    administrator ? dbAll(env, "SELECT * FROM device_permissions WHERE technician_id IN (SELECT id FROM technicians WHERE workspace_id=?)",user.workspaceId) : [],
+    administrator ? dbAll(env, "SELECT * FROM group_permissions WHERE technician_id IN (SELECT id FROM technicians WHERE workspace_id=?)",user.workspaceId) : [],
+    administrator ? dbAll(env, "SELECT * FROM security_events WHERE workspace_id=? ORDER BY created_at DESC LIMIT 100",user.workspaceId) : summaryOnly ? [] : dbAll(env, "SELECT * FROM security_events WHERE user_id = ? ORDER BY created_at DESC LIMIT 100", user.id),
   ]);
-  return json({ current: { userId: user.id, technicianId: user.technicianId, email: user.email, name: user.name, role: user.role, twoFactorEnabled: user.totpEnabled, sessionId: user.securitySessionId, reauthUntil: user.reauthUntil }, settings: administrator ? { sessionTimeoutMinutes: Number(settings.session_timeout_minutes), privilegedReauthentication: "disabled", ipAllowlist: settings.ip_allowlist, currentIp: requestIp(request) } : null, technicians: technicians.map((row) => ({ ...row, totpEnabled: Boolean(row.totp_enabled) })), sessions: sessions.map((row) => ({ ...row, current: row.id === user.securitySessionId })), groups: groups.map((group) => ({ ...group, deviceIds: groupMembers.filter((row) => row.group_id === group.id).map((row) => row.device_id) })), devicePermissions, groupPermissions, events: events.map((row) => ({ id: row.id, userId: row.user_id, email: row.email, type: row.event_type, detail: safeParse(row.detail_json, {}), createdAt: Number(row.created_at) })) });
+  return json({ current: { userId: user.id, technicianId: user.technicianId, email: user.email, name: user.name, role: user.role, workspaceId: user.workspaceId, platformAdmin: Boolean(user.platformAdmin), features:planFeatures(license.features_json), subscriptionActive:saas(env).entitled(license), twoFactorEnabled: user.totpEnabled, sessionId: user.securitySessionId, reauthUntil: user.reauthUntil }, settings: user.role === "administrator" ? { sessionTimeoutMinutes: Number(settings.session_timeout_minutes), privilegedReauthentication: "enabled", ipAllowlist: settings.ip_allowlist, currentIp: requestIp(request) } : null, technicians: technicians.map((row) => ({ ...row, totpEnabled: Boolean(row.totp_enabled) })), sessions: sessions.map((row) => ({ ...row, current: row.id === user.securitySessionId })), groups: groups.map((group) => ({ ...group, deviceIds: groupMembers.filter((row) => row.group_id === group.id).map((row) => row.device_id) })), devicePermissions, groupPermissions, events: events.map((row) => ({ id: row.id, userId: row.user_id, email: row.email, type: row.event_type, detail: safeParse(row.detail_json, {}), createdAt: Number(row.created_at) })) });
 }
 
-async function setupTotp(env, user) {
-  requireReauth(user);
-  if (user.totpEnabled) throw new HttpError(409, "Two-factor authentication is already enabled for this account.");
-  const secret = base32Encode(crypto.getRandomValues(new Uint8Array(20)));
-  await dbRun(env, "UPDATE technicians SET totp_secret_encrypted = ?, totp_enabled = 0 WHERE id = ?", await encryptSecuritySecret(env, secret), user.technicianId);
-  const issuer = "RelayDesk"; const account = user.email || user.name;
-  return json({ secret, otpauthUri: `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(account)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&digits=6&period=30` });
-}
-
-async function confirmTotp(request, env, user) {
-  const body = await parseBody(request); const row = await dbFirst(env, "SELECT totp_secret_encrypted FROM technicians WHERE id = ?", user.technicianId);
-  if (!row?.totp_secret_encrypted || !(await verifyTotp(await decryptSecuritySecret(env, row.totp_secret_encrypted), body.code))) { await securityEvent(env, user, request, "2fa.confirm_failed"); throw new HttpError(400, "The authenticator code is incorrect."); }
-  await dbRun(env, "UPDATE technicians SET totp_enabled = 1 WHERE id = ?", user.technicianId); await dbRun(env, "UPDATE security_sessions SET reauth_until = ? WHERE id = ?", Date.now() + 5 * 60_000, user.securitySessionId); await securityEvent(env, user, request, "2fa.enabled"); return json({ ok: true });
-}
-
-async function reauthenticate(request, env, user) {
-  const body = await parseBody(request); const row = await dbFirst(env, "SELECT totp_enabled, totp_secret_encrypted FROM technicians WHERE id = ?", user.technicianId);
-  if (row?.totp_enabled && !(await verifyTotp(await decryptSecuritySecret(env, row.totp_secret_encrypted), body.code))) { await securityEvent(env, user, request, "reauth.failed"); throw new HttpError(403, "The authenticator code is incorrect."); }
-  const settings = await securitySettings(env); const until = Date.now() + Math.round(clamp(settings.sensitive_reauth_minutes, 1, 30, 5)) * 60_000; await dbRun(env, "UPDATE security_sessions SET reauth_until = ? WHERE id = ?", until, user.securitySessionId); await securityEvent(env, user, request, "reauth.succeeded"); return json({ ok: true, reauthUntil: until });
-}
+async function setupTotp(request,env,user){return mfa(env).setup(request,user);}
+async function confirmTotp(request,env,user,ctx){return mfa(env,ctx).confirm(request,user);}
+async function reauthenticate(request,env,user){return mfa(env).reauth(request,user);}
 
 async function saveTechnician(request, env, user) {
-  requireRole(requireReauth(user), ["administrator"]); const body = await parseBody(request); const email = cleanText(body.email, 200).toLowerCase(); const role = ["administrator", "technician", "viewer"].includes(body.role) ? body.role : "viewer"; if (!email.includes("@")) throw new HttpError(400, "Enter a valid technician email address.");
-  const existing = await dbFirst(env, "SELECT id FROM technicians WHERE lower(email) = lower(?)", email); const id = existing?.id || randomToken("tech", 10); if (existing) await dbRun(env, "UPDATE technicians SET name = ?, role = ?, status = 'active' WHERE id = ?", cleanText(body.name || email, 100), role, id); else await dbRun(env, "INSERT INTO technicians (id, email, name, role, status, created_at) VALUES (?, ?, ?, ?, 'active', ?)", id, email, cleanText(body.name || email, 100), role, Date.now()); await securityEvent(env, user, request, "technician.saved", { technicianId: id, email, role }); return json({ ok: true, technicianId: id });
+  requireRole(requireReauth(user), ["administrator"]);
+  const body=await parseBody(request), email=cleanText(body.email,200).toLowerCase();
+  const role=["administrator","technician","viewer"].includes(body.role)?body.role:"viewer";
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw new HttpError(400,"Enter a valid technician email address.");
+  const existing=await dbFirst(env,"SELECT * FROM technicians WHERE lower(email)=lower(?)",email);
+  if(existing&&existing.workspace_id!==user.workspaceId)throw new HttpError(409,"This email is unavailable for this company.");
+  if(existing?.platform_admin&&(!user.platformAdmin||existing.id===user.technicianId))throw new HttpError(409,"Platform administrator access cannot be changed here.");
+  if(existing?.id===user.technicianId&&existing.role!==role)throw new HttpError(409,"Use another administrator to change your own access.");
+  const id=existing?.id||randomToken("tech",10),name=cleanText(body.name||email,100);
+  if(existing){
+    const changed=await dbRun(env,"UPDATE technicians SET name=?,role=?,status='active' WHERE id=? AND workspace_id=? AND (role!='administrator' OR status!='active' OR ?='administrator' OR (SELECT COUNT(*) FROM technicians WHERE workspace_id=? AND role='administrator' AND status='active')>1)",name,role,id,user.workspaceId,role,user.workspaceId);
+    if(!changed.meta?.changes)throw new HttpError(409,"Keep at least one active company administrator. Refresh account access before retrying.");
+  }
+  else await dbRun(env,"INSERT INTO technicians(id,email,name,role,status,created_at,workspace_id) VALUES(?,?,?,?,'active',?,?)",id,email,name,role,Date.now(),user.workspaceId);
+  await securityEvent(env,user,request,"technician.saved",{technicianId:id,email,role});
+  return json({ok:true,technicianId:id});
 }
 
 async function updateTechnician(request, env, user, technicianId) {
-  requireRole(requireReauth(user), ["administrator"]); if (technicianId === user.technicianId) throw new HttpError(409, "Use another administrator to change your own access."); const body = await parseBody(request); const role = ["administrator", "technician", "viewer"].includes(body.role) ? body.role : "viewer"; const status = body.status === "disabled" ? "disabled" : "active"; await dbRun(env, "UPDATE technicians SET role = ?, status = ? WHERE id = ?", role, status, technicianId); if (status === "disabled") await dbRun(env, "UPDATE security_sessions SET revoked_at = ? WHERE user_id = (SELECT user_id FROM technicians WHERE id = ?) AND revoked_at IS NULL", Date.now(), technicianId); await securityEvent(env, user, request, "technician.updated", { technicianId, role, status }); return json({ ok: true });
+  requireRole(requireReauth(user),["administrator"]);
+  if(technicianId===user.technicianId)throw new HttpError(409,"Use another administrator to change your own access.");
+  const target=await dbFirst(env,"SELECT * FROM technicians WHERE id=? AND workspace_id=?",technicianId,user.workspaceId);
+  if(!target)throw new HttpError(404,"Technician not found.");
+  if(target.platform_admin)throw new HttpError(409,"Platform administrator access cannot be changed here.");
+  const body=await parseBody(request),role=body.role===undefined?target.role:["administrator","technician","viewer"].includes(body.role)?body.role:"viewer",status=body.status===undefined?target.status:body.status==="disabled"?"disabled":"active";
+  const hasExpected=body.expectedRole!==undefined||body.expectedStatus!==undefined;
+  if(hasExpected&&(!["administrator","technician","viewer"].includes(body.expectedRole)||!["active","disabled"].includes(body.expectedStatus)))throw new HttpError(400,"Expected account role and status are required together.");
+  if(hasExpected&&(body.expectedRole!==target.role||body.expectedStatus!==target.status))throw new HttpError(409,"Account access changed. Refresh before retrying.");
+  if(target.role==='administrator'&&(status==='disabled'||role!=='administrator')) {
+    const admins=await dbFirst(env,"SELECT COUNT(*) AS n FROM technicians WHERE workspace_id=? AND role='administrator' AND status='active'",user.workspaceId);
+    if(Number(admins.n)<=1)throw new HttpError(409,"Keep at least one active company administrator.");
+  }
+  const changed=await dbRun(env,"UPDATE technicians SET role=?,status=? WHERE id=? AND workspace_id=? AND role=? AND status=? AND (role!='administrator' OR status!='active' OR (?='administrator' AND ?='active') OR (SELECT COUNT(*) FROM technicians WHERE workspace_id=? AND role='administrator' AND status='active')>1)",role,status,technicianId,user.workspaceId,target.role,target.status,role,status,user.workspaceId);
+  if(!changed.meta?.changes)throw new HttpError(409,"Account access changed or the last administrator is protected. Refresh before retrying.");
+  if(status==='disabled')await dbRun(env,"UPDATE security_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL",Date.now(),target.user_id||'');
+  await securityEvent(env,user,request,"technician.updated",{technicianId,role,status});
+  return json({ok:true});
 }
 
 async function revokeSecuritySession(request, env, user, sessionId, ctx) {
-  requireRole(user, ["administrator"]);
-  await dbRun(env, "UPDATE security_sessions SET revoked_at = ? WHERE id = ?", Date.now(), sessionId);
-  const devices = await dbAll(env, "SELECT DISTINCT device_id FROM realtime_viewer_leases WHERE security_session_id = ?", sessionId);
+  requireRole(requireReauth(user), ["administrator"]);
+  const target=await dbFirst(env,"SELECT s.id FROM security_sessions s JOIN technicians t ON t.user_id=s.user_id WHERE s.id=? AND t.workspace_id=?",sessionId,user.workspaceId);
+  if(!target)throw new HttpError(404,"Login session not found.");
+  const now=Date.now(),db=database(env);
+  await db.batch([
+    db.prepare("UPDATE security_sessions SET revoked_at = COALESCE(revoked_at,?) WHERE id = ?").bind(now,sessionId),
+    db.prepare("UPDATE native_launch_sessions SET revoked_at = COALESCE(revoked_at,?) WHERE parent_session_id = ?").bind(now,sessionId),
+  ]);
+  const devices = await dbAll(env, "SELECT DISTINCT device_id FROM realtime_viewer_leases WHERE security_session_id = ? OR security_session_id IN (SELECT 'native:' || id FROM native_launch_sessions WHERE parent_session_id = ?)", sessionId, sessionId);
   for (const device of devices) {
     await pruneRealtimeViewers(env, device.device_id);
     const stream = await ensureRealtimeRow(env, device.device_id);
@@ -1444,37 +1606,121 @@ async function revokeSecuritySession(request, env, user, sessionId, ctx) {
     else await scheduleRealtimeCleanup(env, device.device_id, ctx);
   }
   await securityEvent(env, user, request, "session.revoked", { sessionId });
-  return json({ ok: true });
+  return json({ ok: true, current: sessionId === user.securitySessionId });
 }
 
-async function saveSecuritySettings(request, env, user) { requireRole(requireReauth(user), ["administrator"]); const body = await parseBody(request); const timeout = Math.round(clamp(body.sessionTimeoutMinutes, 5, 720, 30)); const reauth = 30; // Legacy database column retained; privileged re-authentication is disabled.
- const allowlist = String(body.ipAllowlist || "").split(/[\s,]+/).filter(Boolean).slice(0, 50).join(","); if (allowlist && !ipAllowed(requestIp(request), allowlist)) throw new HttpError(400, "The new IP allowlist must include your current address before it can be saved."); await dbRun(env, "UPDATE security_settings SET session_timeout_minutes = ?, sensitive_reauth_minutes = ?, ip_allowlist = ?, updated_at = ? WHERE id = 'global'", timeout, reauth, allowlist, Date.now()); await securityEvent(env, user, request, "settings.updated", { timeout, reauth, ipAllowlistEnabled: Boolean(allowlist) }); return json({ ok: true }); }
+async function saveSecuritySettings(request, env, user) {
+  requireRole(requireReauth(user), ["administrator"]);
+  const body=await parseBody(request);let policy;
+  try{policy=validateSecurityPolicy(body)}catch(error){throw new HttpError(400,error.message)}
+  if(policy.ipAllowlist&&!ipAllowed(requestIp(request),policy.ipAllowlist))throw new HttpError(400,"The new IP allowlist must include your current address before it can be saved.");
+  const expected=body.expectedPolicy;
+  if(expected!==undefined&&(!expected||!Number.isInteger(expected.sessionTimeoutMinutes)||typeof expected.ipAllowlist!=="string"||expected.ipAllowlist.length>4096))throw new HttpError(400,"Invalid policy revision. Reload the policy before saving.");
+  const sql="UPDATE security_settings SET session_timeout_minutes=?,sensitive_reauth_minutes=5,ip_allowlist=?,updated_at=? WHERE id=?";
+  const args=[policy.sessionTimeoutMinutes,policy.ipAllowlist,Date.now(),user.workspaceId];
+  if(expected)args.push(expected.sessionTimeoutMinutes,expected.ipAllowlist);
+  const result=await dbRun(env,sql+(expected?" AND session_timeout_minutes=? AND ip_allowlist=?":""),...args);
+  if(!result.meta?.changes)throw new HttpError(409,"This policy changed or is unavailable. Reload it and review your changes again.");
+  await securityEvent(env,user,request,"settings.updated",{timeout:policy.sessionTimeoutMinutes,reauth:5,ipAllowlistEnabled:Boolean(policy.ipAllowlist)});
+  return json({ok:true});
+}
 
-async function saveDeviceGroup(request, env, user) { requireRole(requireReauth(user), ["administrator"]); const body = await parseBody(request); const id = cleanText(body.id, 80) || randomToken("grp", 10); const name = cleanText(body.name, 100); if (!name) throw new HttpError(400, "Enter a device-group name."); await dbRun(env, "INSERT INTO device_groups (id, name, created_by, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name", id, name, user.id, Date.now()); await dbRun(env, "DELETE FROM device_group_members WHERE group_id = ?", id); for (const deviceId of [...new Set(Array.isArray(body.deviceIds) ? body.deviceIds : [])].slice(0, 500)) await dbRun(env, "INSERT OR IGNORE INTO device_group_members (group_id, device_id) VALUES (?, ?)", id, cleanText(deviceId, 80)); await securityEvent(env, user, request, "group.saved", { groupId: id, name }); return json({ ok: true, groupId: id }); }
+async function saveDeviceGroup(request, env, user) {
+  requireRole(requireReauth(user),["administrator"]);
+  const body=await parseBody(request),id=cleanText(body.id,80)||randomToken("grp",10),name=cleanText(body.name,100);
+  if(!name)throw new HttpError(400,"Enter a device-group name.");
+  const existing=await dbFirst(env,"SELECT workspace_id FROM device_groups WHERE id=?",id);
+  if(existing&&existing.workspace_id!==user.workspaceId)throw new HttpError(404,"Device group not found.");
+  const ids=[...new Set(Array.isArray(body.deviceIds)?body.deviceIds:[])].slice(0,500).map(id=>cleanText(id,80));
+  for(const deviceId of ids)await ownedDevice(env,user,deviceId,true);
+  const db=database(env);
+  await db.batch([
+    db.prepare("INSERT INTO device_groups(id,name,created_by,created_at,workspace_id) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name WHERE workspace_id=excluded.workspace_id").bind(id,name,user.id,Date.now(),user.workspaceId),
+    db.prepare("DELETE FROM device_group_members WHERE group_id=?").bind(id),
+    ...ids.map(deviceId=>db.prepare("INSERT INTO device_group_members(group_id,device_id) VALUES(?,?)").bind(id,deviceId)),
+  ]);
+  await securityEvent(env,user,request,"group.saved",{groupId:id,name});return json({ok:true,groupId:id});
+}
 
-async function savePermissions(request, env, user) { requireRole(requireReauth(user), ["administrator"]); const body = await parseBody(request); const technicianId = cleanText(body.technicianId, 80); if (!technicianId) throw new HttpError(400, "Select a technician."); await dbRun(env, "DELETE FROM device_permissions WHERE technician_id = ?", technicianId); await dbRun(env, "DELETE FROM group_permissions WHERE technician_id = ?", technicianId); const control = body.canControl ? 1 : 0; for (const deviceId of [...new Set(Array.isArray(body.deviceIds) ? body.deviceIds : [])].slice(0, 500)) await dbRun(env, "INSERT INTO device_permissions (technician_id, device_id, can_view, can_control) VALUES (?, ?, 1, ?)", technicianId, cleanText(deviceId, 80), control); for (const groupId of [...new Set(Array.isArray(body.groupIds) ? body.groupIds : [])].slice(0, 200)) await dbRun(env, "INSERT INTO group_permissions (technician_id, group_id, can_view, can_control) VALUES (?, ?, 1, ?)", technicianId, cleanText(groupId, 80), control); await securityEvent(env, user, request, "permissions.updated", { technicianId, canControl: Boolean(control) }); return json({ ok: true }); }
+async function savePermissions(request,env,user) {
+  requireRole(requireReauth(user),["administrator"]);
+  const body=await parseBody(request),technicianId=cleanText(body.technicianId,80);
+  if(!await dbFirst(env,"SELECT id FROM technicians WHERE id=? AND workspace_id=?",technicianId,user.workspaceId))throw new HttpError(404,"Technician not found.");
+  // Granular clients preserve mixed permissions; older clients keep their bulk API.
+  const granular=body.deviceGrants!==undefined||body.groupGrants!==undefined;
+  function grants(value,limit){
+    if(!Array.isArray(value)||value.length>limit)throw new HttpError(400,"Invalid permission assignments.");
+    const ids=new Set();return value.map(row=>{
+      if(!row||typeof row.id!=="string"||!row.id||row.id.length>80||typeof row.canControl!=="boolean"||ids.has(row.id))throw new HttpError(400,"Invalid permission assignment.");
+      ids.add(row.id);return {id:row.id,canControl:row.canControl};
+    });
+  }
+  if(granular&&(body.deviceIds!==undefined||body.groupIds!==undefined||body.canControl!==undefined))throw new HttpError(400,"Use one permission format per request.");
+  const devices=granular?grants(body.deviceGrants,500):[...new Set(Array.isArray(body.deviceIds)?body.deviceIds:[])].slice(0,500).map(id=>({id:cleanText(id,80),canControl:Boolean(body.canControl)}));
+  const groups=granular?grants(body.groupGrants,200):[...new Set(Array.isArray(body.groupIds)?body.groupIds:[])].slice(0,200).map(id=>({id:cleanText(id,80),canControl:Boolean(body.canControl)}));
+  for(const {id} of devices)await ownedDevice(env,user,id,true);
+  for(const {id} of groups)if(!await dbFirst(env,"SELECT id FROM device_groups WHERE id=? AND workspace_id=?",id,user.workspaceId))throw new HttpError(404,"Device group not found.");
+  const db=database(env);
+  await db.batch([
+    db.prepare("DELETE FROM device_permissions WHERE technician_id=?").bind(technicianId),
+    db.prepare("DELETE FROM group_permissions WHERE technician_id=?").bind(technicianId),
+    ...devices.map(row=>db.prepare("INSERT INTO device_permissions(technician_id,device_id,can_view,can_control) VALUES(?,?,1,?)").bind(technicianId,row.id,row.canControl?1:0)),
+    ...groups.map(row=>db.prepare("INSERT INTO group_permissions(technician_id,group_id,can_view,can_control) VALUES(?,?,1,?)").bind(technicianId,row.id,row.canControl?1:0)),
+  ]);
+  await securityEvent(env,user,request,"permissions.updated",{technicianId,deviceAssignments:devices.length,groupAssignments:groups.length,canControl:devices.concat(groups).some(row=>row.canControl)});return json({ok:true});
+}
 
 async function ownedDevice(env, user, deviceId, includeRevoked = false, capability = "view") {
+  const reads=env._ownedDeviceReads;
+  if(!reads)return readOwnedDevice(env,user,deviceId,includeRevoked,capability);
+  const key=JSON.stringify([user.id,user.technicianId,user.workspaceId,user.role,user.securitySessionId,user.nativeDeviceId,user.nativeViewOnly,user.nativeAccessRole,deviceId,includeRevoked,capability]);
+  if(!reads.has(key))reads.set(key,readOwnedDevice(env,user,deviceId,includeRevoked,capability));
+  return reads.get(key);
+}
+async function readOwnedDevice(env, user, deviceId, includeRevoked = false, capability = "view") {
   if (user.nativeDeviceId && user.nativeDeviceId !== deviceId) throw new HttpError(403, "This native viewer session is bound to another device.");
-  const row = await dbFirst(env, `SELECT * FROM devices WHERE id = ?${includeRevoked ? "" : " AND revoked_at IS NULL"}`, deviceId);
-  if (!row) throw new HttpError(404, "Device not found.");
-  if (user.role === "administrator") return row;
+  const workspaceId = user.workspaceId || (await dbFirst(env, "SELECT workspace_id FROM technicians WHERE id = ?", user.technicianId))?.workspace_id;
+  if (!workspaceId) throw new HttpError(403, "This account has no company workspace.");
+  // Reuse a device/permission snapshot only inside this HTTP request. A later
+  // request must read revocation, workspace and permission changes again.
+  const key = JSON.stringify([user.technicianId, workspaceId, user.role, deviceId, includeRevoked]);
+  const reads = env._ownedDeviceRows;
+  let pending = reads?.get(key);
+  if (!pending) {
+    pending = (async () => {
+      const administrator = user.role === "administrator";
+      const permissions = administrator ? "" : `, (EXISTS (SELECT 1 FROM device_permissions dp WHERE dp.technician_id = ? AND dp.device_id = devices.id AND dp.can_view = 1) OR EXISTS (SELECT 1 FROM group_permissions gp JOIN device_group_members gm ON gm.group_id = gp.group_id WHERE gp.technician_id = ? AND gm.device_id = devices.id AND gp.can_view = 1)) AS startup_can_view, (EXISTS (SELECT 1 FROM device_permissions dp WHERE dp.technician_id = ? AND dp.device_id = devices.id AND dp.can_control = 1) OR EXISTS (SELECT 1 FROM group_permissions gp JOIN device_group_members gm ON gm.group_id = gp.group_id WHERE gp.technician_id = ? AND gm.device_id = devices.id AND gp.can_control = 1)) AS startup_can_control`;
+      const result = await dbFirst(env, `SELECT *${permissions} FROM devices WHERE id = ? AND workspace_id = ?${includeRevoked ? "" : " AND revoked_at IS NULL"}`, ...(administrator ? [] : [user.technicianId, user.technicianId, user.technicianId, user.technicianId]), deviceId, workspaceId);
+      if (!result) throw new HttpError(404, "Device not found.");
+      const {startup_can_view, startup_can_control, ...device} = result;
+      return {device, canView: Boolean(startup_can_view), canControl: Boolean(startup_can_control)};
+    })();
+    reads?.set(key, pending);
+  }
+  const {device: row, canView, canControl} = await pending;
+  if (user.role === "administrator" || (capability === "view" && user.nativeViewOnly && user.nativeAccessRole === "administrator")) return row;
   if (capability === "control" && user.role === "viewer") throw new HttpError(403, "View-only technicians cannot control devices.");
-  const column = capability === "control" ? "can_control" : "can_view";
-  const permission = await dbFirst(env, `SELECT 1 AS allowed FROM device_permissions WHERE technician_id = ? AND device_id = ? AND ${column} = 1 UNION SELECT 1 AS allowed FROM group_permissions gp JOIN device_group_members gm ON gm.group_id = gp.group_id WHERE gp.technician_id = ? AND gm.device_id = ? AND gp.${column} = 1 LIMIT 1`, user.technicianId, deviceId, user.technicianId, deviceId);
-  if (!permission) throw new HttpError(403, "You do not have permission to access this device.");
+  if (!(capability === "control" ? canControl : canView)) throw new HttpError(403, "You do not have permission to access this device.");
   return row;
 }
 
 async function createNativeLaunch(request, env, user, deviceId) {
-  await ownedDevice(env, user, deviceId, false, "control");
+  await saas(env).requireFeature(user.workspaceId,"nativeViewer");
+  if (user.nativeLaunchId) throw new HttpError(403, "Launch native viewers from the signed-in dashboard.");
+  const body = await parseBody(request);
+  const viewOnly = body.viewOnly === true || user.role === "viewer";
+  await saas(env).requireFeature(user.workspaceId,"remoteView");
+  if(!viewOnly)await saas(env).requireFeature(user.workspaceId,"remoteControl");
+  await ownedDevice(env, user, deviceId, false, viewOnly ? "view" : "control");
   const ticket = randomToken("launch", 32);
   const now = Date.now();
+  const settings = await securitySettings(env);
+  const expiresAt = now + Math.round(clamp(settings.session_timeout_minutes, 5, 720, 30)) * 60000;
   await dbRun(env, "DELETE FROM native_launch_sessions WHERE session_expires_at <= ? OR revoked_at IS NOT NULL", now);
-  await dbRun(env, "INSERT INTO native_launch_sessions (id, ticket_hash, device_id, user_id, technician_id, role, ip_hash, created_at, ticket_expires_at, session_expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", randomToken("nls", 12), await hashToken(ticket), deviceId, user.id, user.technicianId, user.role, await hashToken(requestIp(request)), now, now + 60_000, now + 4 * 60 * 60_000);
-  await writeAudit(env, { actorType: "admin", actorId: user.id, action: "native_viewer.ticket_created", targetType: "device", targetId: deviceId });
+  await dbRun(env, "INSERT INTO native_launch_sessions (id, ticket_hash, device_id, user_id, technician_id, role, ip_hash, created_at, ticket_expires_at, session_expires_at, parent_session_id, view_only, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", randomToken("nls", 12), await hashToken(ticket), deviceId, user.id, user.technicianId, user.role, await hashToken(requestIp(request)), now, now + 60000, expiresAt, user.securitySessionId, viewOnly ? 1 : 0, now);
+  await writeAudit(env, { actorType: "admin", actorId: user.id, action: "native_viewer.ticket_created", targetType: "device", targetId: deviceId, detail: {viewOnly} });
   const origin = new URL(request.url).origin;
-  return json({ uri: `relaydesk://connect?server=${encodeURIComponent(origin)}&ticket=${encodeURIComponent(ticket)}`, expiresAt: now + 60_000 });
+  return json({ uri: `relaydesk-native://connect?server=${encodeURIComponent(origin)}&ticket=${encodeURIComponent(ticket)}`, expiresAt: now + 60000 });
 }
 
 async function redeemNativeLaunch(request, env) {
@@ -1483,11 +1729,14 @@ async function redeemNativeLaunch(request, env) {
   const now = Date.now();
   const row = await dbFirst(env, "SELECT * FROM native_launch_sessions WHERE ticket_hash = ? AND redeemed_at IS NULL AND revoked_at IS NULL AND ticket_expires_at > ?", await hashToken(ticket), now);
   if (!row || row.ip_hash !== await hashToken(requestIp(request))) throw new HttpError(401, "This native viewer launch ticket is invalid or expired.");
+  const parent = await dbFirst(env, "SELECT id FROM security_sessions WHERE id = ? AND user_id = ? AND revoked_at IS NULL AND expires_at > ?", row.parent_session_id || "", row.user_id, now);
+  const technician = await dbFirst(env, "SELECT id, role FROM technicians WHERE id = ? AND status = 'active'", row.technician_id);
+  if (!parent || !technician) throw new HttpError(401, "Sign in again before launching the native viewer.");
   const sessionToken = randomToken("viewer", 32);
   const result = await dbRun(env, "UPDATE native_launch_sessions SET session_hash = ?, redeemed_at = ? WHERE id = ? AND redeemed_at IS NULL", await hashToken(sessionToken), now, row.id);
   if (!result.meta?.changes) throw new HttpError(409, "This native viewer launch ticket was already used.");
   await writeAudit(env, { actorType: "admin", actorId: row.user_id, action: "native_viewer.opened", targetType: "device", targetId: row.device_id });
-  return json({ sessionToken, deviceId: row.device_id, expiresAt: Number(row.session_expires_at) });
+  return json({ sessionToken, deviceId: row.device_id, viewOnly: Boolean(row.view_only) || technician.role === "viewer", expiresAt: Number(row.session_expires_at) });
 }
 
 async function ensureRealtimeRow(env, deviceId) {
@@ -1522,8 +1771,11 @@ async function cleanupRealtimeTracks(env, deviceId) {
     const claimed = await dbRun(env, "UPDATE realtime_tracks SET close_pending = 2, updated_at = ? WHERE session_id = ? AND close_pending = 1", Date.now(), track.session_id);
     if (!claimed.meta?.changes) return;
     try {
-      await sfuRequest(env, `/sessions/${encodeURIComponent(track.session_id)}/tracks/close`, {
+      if (track.mid) await sfuRequest(env, `/sessions/${encodeURIComponent(track.session_id)}/tracks/close`, {
         method: "PUT", body: { tracks: [{ mid: track.mid }], force: true },
+      });
+      if (track.transport_channel_id != null) await sfuRequest(env, `/sessions/${encodeURIComponent(track.session_id)}/datachannels/close`, {
+        method: "PUT", body: { dataChannels: [{ id: track.transport_channel_id }], force: true },
       });
       await dbRun(env, "DELETE FROM realtime_tracks WHERE session_id = ? AND close_pending = 2", track.session_id);
     } catch (error) {
@@ -1559,13 +1811,12 @@ async function deactivateRealtime(env, deviceId, generation, ctx, preserveViewer
 }
 
 async function currentControlLease(env, deviceId) {
-  await dbRun(env, "DELETE FROM device_control_leases WHERE expires_at <= ?", Date.now());
   return dbFirst(env, "SELECT * FROM device_control_leases WHERE device_id = ? AND expires_at > ?", deviceId, Date.now());
 }
 
 function controlLeaseJson(row, user) {
   if (!row) return { mode: "available", controller: null, isController: false };
-  const isController = row.session_id === user.securitySessionId;
+  const isController = row.session_id === user.securitySessionId && user.role !== "viewer" && !user.nativeViewOnly;
   return {
     mode: isController ? "controller" : "view-only",
     isController,
@@ -1573,30 +1824,40 @@ function controlLeaseJson(row, user) {
   };
 }
 
-async function acquireControlLease(env, user, deviceId, force = false) {
+async function acquireControlLease(env, user, deviceId, force = false, knownLease = undefined) {
+  await saas(env).requireFeature(user.workspaceId,"remoteView");
+  await saas(env).requireFeature(user.workspaceId,"remoteControl");
+  await saas(env).requireAccess(user.workspaceId || (await dbFirst(env,"SELECT workspace_id FROM technicians WHERE id=?",user.technicianId))?.workspace_id);
   await ownedDevice(env, user, deviceId, false, "control");
-  const existing = await currentControlLease(env, deviceId);
+  const existing = knownLease === undefined ? await currentControlLease(env, deviceId) : knownLease;
   if (existing && existing.session_id !== user.securitySessionId && !(force && user.role === "administrator")) return controlLeaseJson(existing, user);
   const now = Date.now();
   const name = cleanText(user.name || user.email || "Technician", 100);
-  const changed = await dbRun(env, "INSERT INTO device_control_leases (device_id, session_id, technician_id, technician_name, acquired_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(device_id) DO UPDATE SET session_id = excluded.session_id, technician_id = excluded.technician_id, technician_name = excluded.technician_name, acquired_at = CASE WHEN device_control_leases.session_id = excluded.session_id THEN device_control_leases.acquired_at ELSE excluded.acquired_at END, last_seen_at = excluded.last_seen_at, expires_at = excluded.expires_at WHERE device_control_leases.session_id = excluded.session_id OR device_control_leases.expires_at <= ? OR ? = 1", deviceId, user.securitySessionId, user.technicianId, name, now, now, now + CONTROL_LEASE_MS, now, force && user.role === "administrator" ? 1 : 0);
-  if (changed.meta?.changes && (!existing || existing.session_id !== user.securitySessionId)) await writeAudit(env, { actorType: "admin", actorId: user.id, action: force ? "control.force_taken" : "control.acquired", targetType: "device", targetId: deviceId, detail: { technicianName: name } });
-  return controlLeaseJson(await currentControlLease(env, deviceId), user);
+  const acquired = await dbWriteFirst(env, "INSERT INTO device_control_leases (device_id, session_id, technician_id, technician_name, acquired_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(device_id) DO UPDATE SET session_id = excluded.session_id, technician_id = excluded.technician_id, technician_name = excluded.technician_name, acquired_at = CASE WHEN device_control_leases.session_id = excluded.session_id THEN device_control_leases.acquired_at ELSE excluded.acquired_at END, last_seen_at = excluded.last_seen_at, expires_at = excluded.expires_at WHERE device_control_leases.session_id = excluded.session_id OR device_control_leases.expires_at <= ? OR ? = 1 RETURNING *", deviceId, user.securitySessionId, user.technicianId, name, now, now, now + CONTROL_LEASE_MS, now, force && user.role === "administrator" ? 1 : 0);
+  if (acquired && (!existing || existing.session_id !== user.securitySessionId)) await writeAudit(env, { actorType: "admin", actorId: user.id, action: force ? "control.force_taken" : "control.acquired", targetType: "device", targetId: deviceId, detail: { technicianName: name } });
+  return controlLeaseJson(acquired || await currentControlLease(env, deviceId), user);
 }
 
 async function controlLease(request, env, user, deviceId, action) {
+  await ownedDevice(env,user,deviceId);
   if (action === "state") return json(controlLeaseJson(await currentControlLease(env, deviceId), user));
   if (action === "acquire") {
+    await saas(env).requireFeature(user.workspaceId,"remoteView");
+    await saas(env).requireFeature(user.workspaceId,"remoteControl");
     const body = await request.json().catch(() => ({}));
     return json(await acquireControlLease(env, user, deviceId, Boolean(body.force)));
   }
   if (action === "keepalive") {
+    await saas(env).requireFeature(user.workspaceId,"remoteView");
+    await saas(env).requireFeature(user.workspaceId,"remoteControl");
+    await saas(env).requireAccess(user.workspaceId);
     const changed = await dbRun(env, "UPDATE device_control_leases SET last_seen_at = ?, expires_at = ? WHERE device_id = ? AND session_id = ? AND expires_at > ?", Date.now(), Date.now() + CONTROL_LEASE_MS, deviceId, user.securitySessionId, Date.now());
     if (!changed.meta?.changes) throw new HttpError(409, "Control belongs to another technician. Request or take control before sending input.");
     return json(controlLeaseJson(await currentControlLease(env, deviceId), user));
   }
   if (action === "release") {
-    await dbRun(env, "DELETE FROM device_control_leases WHERE device_id = ? AND session_id = ?", deviceId, user.securitySessionId);
+    const released = await dbRun(env, "DELETE FROM device_control_leases WHERE device_id = ? AND session_id = ?", deviceId, user.securitySessionId);
+    if (released.meta?.changes) await queueSafetyRelease(env, { deviceId, deviceName: "Remote device", actorId: user.id, actorType: "admin", reason: "control_released" });
     await writeAudit(env, { actorType: "admin", actorId: user.id, action: "control.released", targetType: "device", targetId: deviceId });
     return json({ mode: "available", controller: null, isController: false });
   }
@@ -1604,13 +1865,18 @@ async function controlLease(request, env, user, deviceId, action) {
 }
 
 async function requireControlLease(env, user, deviceId) {
+  await saas(env).requireAccess(user.workspaceId || (await dbFirst(env,"SELECT workspace_id FROM technicians WHERE id=?",user.technicianId))?.workspace_id);
   const lease = await currentControlLease(env, deviceId);
   if (!lease || lease.session_id !== user.securitySessionId) throw new HttpError(409, lease ? `${lease.technician_name} currently controls this device. Open as view-only or take control as an administrator.` : "Acquire control before sending remote input.");
   await dbRun(env, "UPDATE device_control_leases SET last_seen_at = ?, expires_at = ? WHERE device_id = ? AND session_id = ?", Date.now(), Date.now() + CONTROL_LEASE_MS, deviceId, user.securitySessionId);
 }
 
-async function pruneRealtimeViewers(env, deviceId) {
-  const expired = await dbAll(env, "SELECT v.* FROM realtime_viewer_leases v LEFT JOIN security_sessions s ON s.id = v.security_session_id LEFT JOIN native_launch_sessions n ON n.id = substr(v.security_session_id, 8) WHERE v.device_id = ? AND (v.expires_at <= ? OR (v.security_session_id NOT LIKE 'native:%' AND (s.id IS NULL OR s.revoked_at IS NOT NULL OR s.expires_at <= ?)) OR (v.security_session_id LIKE 'native:%' AND (n.id IS NULL OR n.revoked_at IS NOT NULL OR n.session_expires_at <= ?)))", deviceId, Date.now(), Date.now(), Date.now());
+function expiredRealtimeViewersQuery(deviceId) {
+  return { sql: "SELECT v.* FROM realtime_viewer_leases v LEFT JOIN security_sessions s ON s.id = v.security_session_id LEFT JOIN native_launch_sessions n ON n.id = substr(v.security_session_id, 8) WHERE v.device_id = ? AND (v.expires_at <= ? OR (v.security_session_id NOT LIKE 'native:%' AND (s.id IS NULL OR s.revoked_at IS NOT NULL OR s.expires_at <= ?)) OR (v.security_session_id LIKE 'native:%' AND (n.id IS NULL OR n.revoked_at IS NOT NULL OR n.session_expires_at <= ?)))", values: [deviceId, Date.now(), Date.now(), Date.now()] };
+}
+async function pruneRealtimeViewers(env, deviceId, knownExpired) {
+  const query = expiredRealtimeViewersQuery(deviceId);
+  const expired = knownExpired ?? await dbAll(env, query.sql, ...query.values);
   for (const viewer of expired) {
     if (viewer.subscriber_session_id) await dbRun(env, "UPDATE realtime_tracks SET close_pending = 1, updated_at = ? WHERE session_id = ? AND role = 'viewer'", Date.now(), viewer.subscriber_session_id);
     await dbRun(env, "DELETE FROM realtime_viewer_leases WHERE id = ?", viewer.id);
@@ -1622,16 +1888,22 @@ async function pruneRealtimeViewers(env, deviceId) {
       if (released.meta?.changes) await queueSafetyRelease(env, { deviceId, deviceName: "Remote device", actorId: "system", actorType: "system", reason: "viewer_session_expired" });
     }
   }
+  return expired.length > 0;
 }
+
+function realtimeViewerLimit(accounts) { return Math.min(100, Math.max(4, Number(accounts) * 2)); }
 
 async function registerRealtimeViewer(env, user, deviceId, row, requestedId) {
   const viewerId = cleanText(requestedId, 100) || randomToken("view", 16);
-  const existing = await dbFirst(env, "SELECT * FROM realtime_viewer_leases WHERE id = ?", viewerId);
-  if (existing && (existing.device_id !== deviceId || existing.owner_user_id !== user.id || existing.security_session_id !== user.securitySessionId)) throw new HttpError(403, "This viewer belongs to another browser session.");
-  const count = await dbFirst(env, "SELECT COUNT(*) AS n FROM realtime_viewer_leases WHERE device_id = ? AND expires_at > ?", deviceId, Date.now());
-  if (!existing && Number(count.n) >= 4) throw new HttpError(409, "Close another viewer before opening more connections.");
-  const registered = await dbRun(env, "INSERT INTO realtime_viewer_leases (id, device_id, owner_user_id, security_session_id, generation, expires_at, updated_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM realtime_viewer_leases WHERE device_id = ? AND expires_at > ?) < 4 OR EXISTS (SELECT 1 FROM realtime_viewer_leases WHERE id = ?) ON CONFLICT(id) DO UPDATE SET generation = excluded.generation, expires_at = excluded.expires_at, updated_at = excluded.updated_at WHERE realtime_viewer_leases.device_id = excluded.device_id AND realtime_viewer_leases.owner_user_id = excluded.owner_user_id AND realtime_viewer_leases.security_session_id = excluded.security_session_id", viewerId, deviceId, user.id, user.securitySessionId, row.generation, Date.now() + REALTIME_LEASE_MS, Date.now(), deviceId, Date.now(), viewerId);
-  if (!registered.meta?.changes) throw new HttpError(409, "The viewer limit was reached or this viewer belongs to another session.");
+  const now = Date.now();
+  // Capacity and ownership are enforced by this one atomic statement. A failed
+  // registration gets a diagnostic read; successful launches need no preflight.
+  const registered = await dbWriteFirst(env, "INSERT INTO realtime_viewer_leases (id, device_id, owner_user_id, security_session_id, generation, expires_at, updated_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM realtime_viewer_leases WHERE device_id = ? AND expires_at > ?) < MIN(100, MAX(4, (SELECT COUNT(*) FROM technicians WHERE workspace_id = ? AND status = 'active') * 2)) OR EXISTS (SELECT 1 FROM realtime_viewer_leases WHERE id = ?) ON CONFLICT(id) DO UPDATE SET generation = excluded.generation, expires_at = excluded.expires_at, updated_at = excluded.updated_at WHERE realtime_viewer_leases.device_id = excluded.device_id AND realtime_viewer_leases.owner_user_id = excluded.owner_user_id AND realtime_viewer_leases.security_session_id = excluded.security_session_id RETURNING id", viewerId, deviceId, user.id, user.securitySessionId, row.generation, now + REALTIME_LEASE_MS, now, deviceId, now, user.workspaceId, viewerId);
+  if (!registered) {
+    const existing = await dbFirst(env, "SELECT device_id, owner_user_id, security_session_id FROM realtime_viewer_leases WHERE id = ?", viewerId);
+    if (existing && (existing.device_id !== deviceId || existing.owner_user_id !== user.id || existing.security_session_id !== user.securitySessionId)) throw new HttpError(403, "This viewer belongs to another browser session.");
+    throw new HttpError(409, "The viewer limit was reached or this viewer belongs to another session.");
+  }
   return viewerId;
 }
 
@@ -1642,16 +1914,21 @@ async function requireRealtimeViewer(env, user, deviceId, viewerId) {
 }
 
 async function startRealtime(request, env, user, deviceId, ctx) {
+  await saas(env).requireFeature(user.workspaceId,"remoteView");
+  await saas(env).requireAccess(user.workspaceId);
   const device = await ownedDevice(env, user, deviceId);
   if (!realtimeConfig(env).configured) throw new HttpError(503, "Cloudflare Realtime credentials must be configured before 60 FPS mode can start.");
   const body = await parseBody(request);
   const viewOnly = user.role === "viewer" || body.viewOnly === true;
   if (viewOnly && body.restartPublisher) throw new HttpError(403, "Acquire control before restarting video.");
-  await pruneRealtimeViewers(env, deviceId);
-  let control = controlLeaseJson(await currentControlLease(env, deviceId), user);
+  const startupReads = await dbReadBatch(env, [expiredRealtimeViewersQuery(deviceId), {sql: "SELECT * FROM device_control_leases WHERE device_id = ? AND expires_at > ?", values: [deviceId, Date.now()]}]);
+  const pruned = await pruneRealtimeViewers(env, deviceId, startupReads[0].results || []);
+  // Pruning may release control. Never use the earlier snapshot in that case.
+  const initialControl = pruned ? await currentControlLease(env, deviceId) : startupReads[1].results?.[0] || null;
+  let control = controlLeaseJson(initialControl, user);
   if (!viewOnly) {
-    try { control = await acquireControlLease(env, user, deviceId, Boolean(body.forceControl)); }
-    catch (error) { if (error.status !== 403) throw error; }
+    try { control = await acquireControlLease(env, user, deviceId, Boolean(body.forceControl), initialControl); }
+    catch (error) { if (error.status !== 403) throw error; control = { ...control, isController: false, mode: "view-only" }; }
   }
   if (viewOnly) control = { ...control, isController: false, mode: "view-only" };
   const targetFps = [15, 30, 60].includes(Number(body.fps)) ? Number(body.fps) : 60;
@@ -1674,28 +1951,29 @@ async function startRealtime(request, env, user, deviceId, ctx) {
   if (!monitors.some((monitor) => monitor.id === monitorId) && !(monitorId === "all" && monitors.length > 1)) throw new HttpError(400, "This monitor is no longer available. Refresh the device.");
   // Inactive rows need no generation bump. Concurrent launch/popup starts can
   // atomically compete for the same inactive generation and attach to the winner.
-  if (previous.desired_active) await deactivateRealtime(env, deviceId, previous.generation, ctx, body.restartPublisher === true);
-  previous = await ensureRealtimeRow(env, deviceId);
-  const changed = await dbRun(
-    env,
-    "UPDATE realtime_streams SET desired_active = 1, generation = generation + 1, target_fps = ?, max_width = ?, monitor_id = ?, publisher_session_id = NULL, publisher_mid = NULL, publisher_connected_at = NULL, last_error = NULL, updated_at = ?, lease_until = ? WHERE device_id = ? AND generation = ? AND desired_active = 0",
-    targetFps,
-    maxWidth,
-    monitorId,
-    Date.now(),
-    Date.now() + REALTIME_LEASE_MS,
-    deviceId,
-    previous.generation,
-  );
-  const row = await dbFirst(env, "SELECT * FROM realtime_streams WHERE device_id = ?", deviceId);
+  if (previous.desired_active) {
+    await deactivateRealtime(env, deviceId, previous.generation, ctx, body.restartPublisher === true);
+    previous = await ensureRealtimeRow(env, deviceId);
+  }
+  const startupTime = Date.now();
+  const [changed, streamResult] = await dbWriteBatch(env, [
+    {sql: "UPDATE realtime_streams SET desired_active = 1, generation = generation + 1, target_fps = ?, max_width = ?, monitor_id = ?, publisher_session_id = NULL, publisher_mid = NULL, publisher_connected_at = NULL, last_error = NULL, updated_at = ?, lease_until = ? WHERE device_id = ? AND generation = ? AND desired_active = 0", values: [targetFps, maxWidth, monitorId, startupTime, startupTime + REALTIME_LEASE_MS, deviceId, previous.generation]},
+    {sql: "SELECT * FROM realtime_streams WHERE device_id = ?", values: [deviceId]},
+  ]);
+  const row = streamResult.results?.[0];
   if (!realtimeActive(row)) throw new HttpError(409, "The stream changed while connecting. Reopen the viewer.");
   const viewerId = await registerRealtimeViewer(env, user, deviceId, row, body.viewerId);
   if (body.restartPublisher === true && changed.meta?.changes) await dbRun(env, "UPDATE realtime_viewer_leases SET generation = ? WHERE device_id = ?", row.generation, deviceId);
   if (!changed.meta?.changes) return json({ ok: true, viewerId, generation: Number(row.generation), targetFps: Number(row.target_fps), maxWidth: Number(row.max_width), monitorId: row.monitor_id, status: "attached", control }, { status: 202 });
-  await dbRun(env, "UPDATE devices SET selected_monitor_id = ?, stream_width = ? WHERE id = ?", monitorId, maxWidth, deviceId);
-  await dbRun(env, "INSERT INTO commands (id, device_id, actor_user_id, type, payload_json, status, created_at, attempts) VALUES (?, ?, ?, 'stream-config', ?, 'pending', ?, 0)", randomToken("cmd", 10), deviceId, user.id, JSON.stringify({ active: false, monitorId, maxWidth, quality: 72, fps: 4 }), Date.now());
-  await writeAudit(env, { actorType: "admin", actorId: user.id, action: "realtime.started", targetType: "device", targetId: deviceId, detail: { targetFps, maxWidth, monitorId } });
+  // Access, control and the viewer lease are confirmed. Wake capture now while
+  // compatibility bookkeeping and the durable audit record finish below.
   await notifySignalHub(env, deviceId, { type: "realtime.changed", generation: Number(row.generation) });
+  // Keep these durable writes on the request, in one atomic database round trip.
+  await dbWriteBatch(env, [
+    {sql: "UPDATE devices SET selected_monitor_id = ?, stream_width = ? WHERE id = ?", values: [monitorId, maxWidth, deviceId]},
+    {sql: "INSERT INTO commands (id, device_id, actor_user_id, type, payload_json, status, created_at, attempts) VALUES (?, ?, ?, 'stream-config', ?, 'pending', ?, 0)", values: [randomToken("cmd", 10), deviceId, user.id, JSON.stringify({active: false, monitorId, maxWidth, quality: 72, fps: 4}), Date.now()]},
+    {sql: "INSERT INTO audit_events (id, actor_type, actor_id, action, target_type, target_id, detail_json, created_at, workspace_id) VALUES (?, 'admin', ?, 'realtime.started', 'device', ?, ?, ?, ?)", values: [randomToken("evt", 10), user.id, deviceId, JSON.stringify({targetFps, maxWidth, monitorId}), Date.now(), device.workspace_id]},
+  ]);
   return json({ ok: true, viewerId, generation: Number(row.generation), targetFps, maxWidth, monitorId, status: "waiting_for_agent", control }, { status: 202 });
 }
 
@@ -1763,8 +2041,15 @@ async function stopRealtime(request, env, user, deviceId, ctx) {
 
 async function adminRealtimeState(env, user, deviceId, startupOnly = false) {
   const device = await ownedDevice(env, user, deviceId);
+  if (startupOnly) {
+    const snapshot=await dbFirst(env, `SELECT r.*,
+      CASE WHEN c.device_id IS NOT NULL THEN json_object('session_id',c.session_id,'technician_id',c.technician_id,'technician_name',c.technician_name,'acquired_at',c.acquired_at,'expires_at',c.expires_at) END AS control_json
+      FROM realtime_streams r LEFT JOIN device_control_leases c ON c.device_id=r.device_id AND c.expires_at>?
+      WHERE r.device_id=?`,Date.now(),deviceId);
+    const row=snapshot||await ensureRealtimeRow(env,deviceId);
+    return json({desiredActive: realtimeActive(row), localPaused: Boolean(row.local_paused), generation: Number(row.generation), publisherReady: Boolean(realtimeActive(row) && row.publisher_session_id && row.publisher_connected_at && row.quality_profile !== "standby"), publisherSessionId: row.publisher_session_id || null, lastError: row.last_error || null, control: controlLeaseJson(safeParse(snapshot?.control_json,null), user)});
+  }
   const row = await ensureRealtimeRow(env, deviceId);
-  if (startupOnly) return json({desiredActive: realtimeActive(row), localPaused: Boolean(row.local_paused), generation: Number(row.generation), publisherReady: Boolean(realtimeActive(row) && row.publisher_session_id && row.publisher_connected_at && row.quality_profile !== "standby"), publisherSessionId: row.publisher_session_id || null, lastError: row.last_error || null, control: controlLeaseJson(await currentControlLease(env, deviceId), user)});
   const diagnostics = safeParse(device.diagnostics_json, {});
   const controllerMajorVersion = Number(String(device.agent_version || "").split(".")[0]);
   const latestAgentVersion = latestVersionForDevice(device, env);
@@ -1807,13 +2092,61 @@ async function adminRealtimeState(env, user, deviceId, startupOnly = false) {
   });
 }
 
+async function viewerConnectionSnapshot(env,user,deviceId,viewerId,subscriberId="") {
+  const row=await dbFirst(env, `SELECT v.*,
+    CASE WHEN r.device_id IS NOT NULL THEN json_object('generation',r.generation,'desired_active',r.desired_active,'local_paused',r.local_paused,'lease_until',r.lease_until,'publisher_session_id',r.publisher_session_id,'publisher_connected_at',r.publisher_connected_at,'quality_profile',r.quality_profile) END AS stream_json,
+    CASE WHEN t.session_id IS NOT NULL THEN json_object('session_id',t.session_id,'device_id',t.device_id,'owner_user_id',t.owner_user_id,'generation',t.generation,'role',t.role,'mid',t.mid,'close_pending',t.close_pending,'transport_channel_id',t.transport_channel_id,'transport_state',t.transport_state) END AS track_json,
+    (SELECT COUNT(*) FROM realtime_tracks n WHERE n.device_id=v.device_id AND n.role='viewer' AND n.close_pending=0) AS viewer_count,
+    (SELECT COUNT(*) FROM technicians WHERE workspace_id=? AND status='active') AS active_accounts
+    FROM realtime_viewer_leases v LEFT JOIN realtime_streams r ON r.device_id=v.device_id
+    LEFT JOIN realtime_tracks t ON t.session_id=?
+    WHERE v.id=? AND v.device_id=? AND v.owner_user_id=? AND v.security_session_id=? AND v.expires_at>?`,user.workspaceId,subscriberId,cleanText(viewerId,100),deviceId,user.id,user.securitySessionId,Date.now());
+  if(!row)throw new HttpError(409,"This viewer expired or was disconnected. Reopen the remote screen.");
+  const {stream_json,track_json,viewer_count,active_accounts,...viewer}=row;
+  const stream=safeParse(stream_json,null);
+  if(!stream)throw new HttpError(409,"This screen stream was replaced. Reopen the remote screen.");
+  return {viewer,stream,track:safeParse(track_json,null),viewerCount:Number(viewer_count),viewerLimit:realtimeViewerLimit(active_accounts)};
+}
+
+async function prepareViewerTransport(env, user, deviceId, viewer, row, ctx, viewerCount, viewerLimit) {
+  if (viewerCount >= viewerLimit) throw new HttpError(409, "Close another viewer before opening more connections.");
+  const session = await sfuRequest(env, "/sessions/new");
+  if (!session.sessionId) throw new HttpError(502, "Cloudflare did not create a receiving session.");
+  const reserved = await dbRun(env, "INSERT INTO realtime_tracks (session_id, device_id, owner_user_id, generation, role, mid, transport_state, updated_at) SELECT ?, ?, ?, ?, 'viewer', '', 1, ? WHERE (SELECT COUNT(*) FROM realtime_tracks WHERE device_id = ? AND role = 'viewer' AND close_pending = 0) < ?", session.sessionId, deviceId, user.id, row.generation, Date.now(), deviceId, viewerLimit);
+  if (!reserved.meta?.changes) throw new HttpError(409, "Close another viewer before opening more connections.");
+  try {
+    const transport = await sfuRequest(env, `/sessions/${encodeURIComponent(session.sessionId)}/datachannels/establish`, { body: { dataChannel: { location: "remote", dataChannelName: "server-events" } } });
+    const channelId = transport.dataChannel?.id;
+    if (!Number.isInteger(channelId) || channelId < 0 || channelId > 65534) throw new HttpError(502, "Cloudflare returned an incomplete browser transport.");
+    if (transport.sessionDescription?.type !== "offer" || !transport.sessionDescription.sdp) throw new HttpError(502, "Cloudflare returned an incomplete browser transport offer.");
+    const now = Date.now();
+    const operations = [
+      {sql: "UPDATE realtime_tracks SET transport_channel_id = ?, updated_at = ? WHERE session_id = ? AND device_id = ? AND owner_user_id = ? AND role = 'viewer' AND transport_state = 1 AND close_pending = 0", values: [channelId, now, session.sessionId, deviceId, user.id]},
+      {sql: "UPDATE realtime_viewer_leases SET subscriber_session_id = ?, updated_at = ? WHERE id = ? AND device_id = ? AND owner_user_id = ? AND security_session_id = ? AND expires_at > ? AND generation = ? AND subscriber_session_id IS ? AND EXISTS (SELECT 1 FROM realtime_streams WHERE device_id = ? AND generation = ? AND desired_active = 1 AND local_paused = 0 AND lease_until > ?) AND EXISTS (SELECT 1 FROM realtime_tracks WHERE session_id = ? AND device_id = ? AND owner_user_id = ? AND transport_state = 1 AND close_pending = 0 AND transport_channel_id = ?)", values: [session.sessionId, now, viewer.id, deviceId, user.id, user.securitySessionId, now, row.generation, viewer.subscriber_session_id, deviceId, row.generation, now, session.sessionId, deviceId, user.id, channelId]},
+    ];
+    if (viewer.subscriber_session_id) operations.push({sql: "UPDATE realtime_tracks SET close_pending = 1, updated_at = ? WHERE session_id = ? AND role = 'viewer' AND EXISTS (SELECT 1 FROM realtime_viewer_leases WHERE id = ? AND subscriber_session_id = ?)", values: [now, viewer.subscriber_session_id, viewer.id, session.sessionId]});
+    const [, assigned] = await dbWriteBatch(env, operations);
+    if (!assigned.meta?.changes) throw new HttpError(409, "This viewer closed or changed while preparing its connection.");
+    await scheduleRealtimeCleanup(env, deviceId, ctx);
+    return json({ preparedSessionId: session.sessionId, preparedAt: Date.now(), dataChannelId: channelId, sessionDescription: transport.sessionDescription });
+  } catch (error) {
+    await dbRun(env, "UPDATE realtime_tracks SET close_pending = 1, updated_at = ? WHERE session_id = ?", Date.now(), session.sessionId);
+    await scheduleRealtimeCleanup(env, deviceId, ctx);
+    throw error;
+  }
+}
+
 async function subscribeRealtime(request, env, user, deviceId, ctx) {
+  await saas(env).requireFeature(user.workspaceId,"remoteView");
+  await saas(env).requireAccess(user.workspaceId);
   await ownedDevice(env, user, deviceId);
   const body = await parseBody(request);
-  const viewer = await requireRealtimeViewer(env, user, deviceId, body.viewerId);
-  const row = await ensureRealtimeRow(env, deviceId);
+  const prepared=cleanText(body.preparedSessionId,200);
+  const snapshot=await viewerConnectionSnapshot(env,user,deviceId,body.viewerId,prepared);
+  const {viewer,stream:row}=snapshot;
   if (body.prepareOnly === true) {
     if (!realtimeActive(row)) throw new HttpError(409, "Start the viewer before preparing its connection.");
+    if (body.transport === true) return prepareViewerTransport(env, user, deviceId, viewer, row, ctx, snapshot.viewerCount, snapshot.viewerLimit);
     const session = await sfuRequest(env, "/sessions/new");
     if (!session.sessionId) throw new HttpError(502, "Cloudflare did not create a receiving session.");
     const assigned = await dbRun(env, "UPDATE realtime_viewer_leases SET subscriber_session_id = ?, updated_at = ? WHERE id = ? AND expires_at > ?", session.sessionId, Date.now(), viewer.id, Date.now());
@@ -1821,11 +2154,14 @@ async function subscribeRealtime(request, env, user, deviceId, ctx) {
     return json({ preparedSessionId: session.sessionId, preparedAt: Date.now() });
   }
   if (!realtimeActive(row) || !row.publisher_session_id || !row.publisher_connected_at || row.quality_profile === "standby") throw new HttpError(409, "The realtime agent is still preparing the screen stream.");
-  const viewers = await dbFirst(env, "SELECT COUNT(*) AS count FROM realtime_tracks WHERE device_id = ? AND role = 'viewer' AND close_pending = 0", deviceId);
-  if (Number(viewers.count) >= 4) throw new HttpError(409, "Close another viewer before opening more connections.");
-  const prepared = cleanText(body.preparedSessionId, 200);
   if (prepared && prepared !== viewer.subscriber_session_id) throw new HttpError(403, "This receiving session belongs to another viewer.");
-  if (prepared && await dbFirst(env, "SELECT session_id FROM realtime_tracks WHERE session_id = ?", prepared)) throw new HttpError(409, "This receiving session was already subscribed. Reconnect the viewer.");
+  const transport = snapshot.track;
+  if (transport && (transport.role !== "viewer" || transport.mid || transport.transport_channel_id == null || transport.transport_state !== 2 || transport.close_pending || transport.owner_user_id !== user.id || transport.device_id !== deviceId || transport.generation !== row.generation)) throw new HttpError(409, "This receiving session was already subscribed or replaced. Reconnect the viewer.");
+  if (!transport && snapshot.viewerCount >= snapshot.viewerLimit) throw new HttpError(409, "Close another viewer before opening more connections.");
+  if (transport) {
+    const claim = await dbRun(env, "UPDATE realtime_tracks SET transport_state = 3, updated_at = ? WHERE session_id = ? AND transport_state = 2 AND close_pending = 0", Date.now(), prepared);
+    if (!claim.meta?.changes) throw new HttpError(409, "This connection is already negotiating. Reconnect the viewer.");
+  }
   let session = prepared ? { sessionId: prepared } : await sfuRequest(env, "/sessions/new");
   if (!session.sessionId) throw new HttpError(502, "Cloudflare Realtime did not create a subscriber session.");
   const pull = () => sfuRequest(env, `/sessions/${encodeURIComponent(session.sessionId)}/tracks/new`, {
@@ -1835,25 +2171,27 @@ async function subscribeRealtime(request, env, user, deviceId, ctx) {
   try { subscription = await pull(); }
   catch (error) {
     // A confirmed expired allocation is safe to replace; uncertain mutations are never retried here.
-    if (!prepared || error.sfuStatus !== 410 || error.sfuCode !== "session_error") throw error;
+    if (transport || !prepared || error.sfuStatus !== 410 || error.sfuCode !== "session_error") throw error;
     session = await sfuRequest(env, "/sessions/new");
     if (!session.sessionId) throw new HttpError(502, "Cloudflare did not create a replacement receiving session.");
     subscription = await pull();
   }
   const result = subscription.tracks?.[0];
   if (result?.mid == null || subscription.sessionDescription?.type !== "offer") throw new HttpError(502, "Cloudflare returned an incomplete subscription.");
-  await dbRun(env, "INSERT INTO realtime_tracks (session_id, device_id, owner_user_id, generation, role, mid, updated_at) VALUES (?, ?, ?, ?, 'viewer', ?, ?)", session.sessionId, deviceId, user.id, row.generation, String(result.mid), Date.now());
-  const fresh = await ensureRealtimeRow(env, deviceId);
-  if (!realtimeActive(fresh) || fresh.generation !== row.generation || fresh.publisher_session_id !== row.publisher_session_id) {
-    await dbRun(env, "UPDATE realtime_tracks SET close_pending = 1 WHERE session_id = ?", session.sessionId);
-    await scheduleRealtimeCleanup(env, deviceId, ctx);
-    throw new HttpError(409, "This stream was replaced. Reconnect the viewer.");
-  }
-  const assigned = await dbRun(env, "UPDATE realtime_viewer_leases SET subscriber_session_id = ?, generation = ?, updated_at = ? WHERE id = ? AND expires_at > ?", session.sessionId, row.generation, Date.now(), viewer.id, Date.now());
+  const now = Date.now();
+  const trackWrite = transport
+    ? {sql: "UPDATE realtime_tracks SET mid = ?, transport_state = 4, updated_at = ? WHERE session_id = ? AND device_id = ? AND owner_user_id = ? AND transport_state = 3 AND close_pending = 0", values: [String(result.mid), now, session.sessionId, deviceId, user.id]}
+    : {sql: "INSERT INTO realtime_tracks (session_id, device_id, owner_user_id, generation, role, mid, updated_at) VALUES (?, ?, ?, ?, 'viewer', ?, ?)", values: [session.sessionId, deviceId, user.id, row.generation, String(result.mid), now]};
+  // Check the current publication and viewer in the same transaction as the
+  // assignment. A slow SFU response cannot overwrite a newer receiver.
+  const [, assigned] = await dbWriteBatch(env, [trackWrite, {
+    sql: "UPDATE realtime_viewer_leases SET subscriber_session_id = ?, generation = ?, updated_at = ? WHERE id = ? AND device_id = ? AND owner_user_id = ? AND security_session_id = ? AND expires_at > ? AND generation = ? AND subscriber_session_id IS ? AND EXISTS (SELECT 1 FROM realtime_streams WHERE device_id = ? AND generation = ? AND publisher_session_id = ? AND desired_active = 1 AND local_paused = 0 AND lease_until > ?) AND EXISTS (SELECT 1 FROM realtime_tracks WHERE session_id = ? AND device_id = ? AND owner_user_id = ? AND generation = ? AND role = 'viewer' AND close_pending = 0 AND mid = ?)",
+    values: [session.sessionId, row.generation, now, viewer.id, deviceId, user.id, user.securitySessionId, now, viewer.generation, viewer.subscriber_session_id, deviceId, row.generation, row.publisher_session_id, now, session.sessionId, deviceId, user.id, row.generation, String(result.mid)],
+  }]);
   if (!assigned.meta?.changes) {
-    await dbRun(env, "UPDATE realtime_tracks SET close_pending = 1 WHERE session_id = ?", session.sessionId);
+    await dbRun(env, "UPDATE realtime_tracks SET close_pending = 1 WHERE session_id = ? AND device_id = ? AND owner_user_id = ?", session.sessionId, deviceId, user.id);
     await scheduleRealtimeCleanup(env, deviceId, ctx);
-    throw new HttpError(409, "This viewer was closed while connecting.");
+    throw new HttpError(409, "This stream or viewer changed while connecting. Reconnect the viewer.");
   }
   return json({ subscriberSessionId: session.sessionId, sessionDescription: subscription.sessionDescription, publisherSessionId: row.publisher_session_id });
 }
@@ -1861,29 +2199,43 @@ async function subscribeRealtime(request, env, user, deviceId, ctx) {
 async function answerRealtime(request, env, user, deviceId) {
   await ownedDevice(env, user, deviceId);
   const body = await parseBody(request);
-  const viewer = await requireRealtimeViewer(env, user, deviceId, body.viewerId);
   const subscriberSessionId = cleanText(body.subscriberSessionId, 200);
   const description = body.sessionDescription;
-  if (!subscriberSessionId || description?.type !== "answer" || !description?.sdp) throw new HttpError(400, "A valid realtime answer is required.");
-  const track = await dbFirst(env, "SELECT * FROM realtime_tracks WHERE session_id = ? AND device_id = ? AND owner_user_id = ? AND role = 'viewer' AND close_pending = 0", subscriberSessionId, deviceId, user.id);
-  const stream = await ensureRealtimeRow(env, deviceId);
-  if (!track || viewer.subscriber_session_id !== subscriberSessionId) throw new HttpError(403, "This subscriber session is not authorized for this viewer.");
+  if (!subscriberSessionId || description?.type !== "answer" || typeof description?.sdp !== "string" || !description.sdp) throw new HttpError(400, "A valid realtime answer is required.");
+  if (description.sdp.length > 60_000) throw new HttpError(413, "The video negotiation answer exceeds the size limit. Save viewer diagnostics.");
+  const {viewer,stream,track}=await viewerConnectionSnapshot(env,user,deviceId,body.viewerId,subscriberSessionId);
+  if (!track || track.device_id!==deviceId || track.owner_user_id!==user.id || track.role!=="viewer" || track.close_pending || viewer.subscriber_session_id !== subscriberSessionId) throw new HttpError(403, "This subscriber session is not authorized for this viewer.");
   if (!realtimeActive(stream) || track.generation !== stream.generation) throw new HttpError(409, "This stream was replaced. Reconnect the viewer.");
+  if (body.transportOnly === true) {
+    if (track.mid || track.transport_channel_id == null || track.transport_state !== 1) throw new HttpError(409, "This browser transport is already negotiating.");
+    const claimed = await dbRun(env, "UPDATE realtime_tracks SET transport_state = 5, updated_at = ? WHERE session_id = ? AND transport_state = 1 AND close_pending = 0", Date.now(), subscriberSessionId);
+    if (!claimed.meta?.changes) throw new HttpError(409, "This browser transport is already negotiating.");
+  } else if (!track.mid) throw new HttpError(409, "Attach the screen before answering its video offer.");
   await sfuRequest(env, `/sessions/${encodeURIComponent(subscriberSessionId)}/renegotiate`, {
     method: "PUT",
-    body: { sessionDescription: { type: "answer", sdp: String(description.sdp).slice(0, 60_000) } },
+    body: { sessionDescription: { type: "answer", sdp: description.sdp } },
   });
+  if (body.transportOnly === true) {
+    const accepted = await dbRun(env, "UPDATE realtime_tracks SET transport_state = 2, updated_at = ? WHERE session_id = ? AND transport_state = 5 AND close_pending = 0", Date.now(), subscriberSessionId);
+    if (!accepted.meta?.changes) throw new HttpError(409, "This browser transport closed while connecting.");
+  }
   return json({ ok: true });
 }
 
 async function keepRealtimeAlive(request, env, user, deviceId) {
+  await saas(env).requireFeature(user.workspaceId,"remoteView");
+  await saas(env).requireAccess(user.workspaceId);
   await ownedDevice(env, user, deviceId);
   const body = await parseBody(request);
   await requireRealtimeViewer(env, user, deviceId, body.viewerId);
-  const result = await dbRun(env, "UPDATE realtime_streams SET lease_until = ? WHERE device_id = ? AND generation = ? AND desired_active = 1 AND local_paused = 0 AND lease_until > ?", Date.now() + REALTIME_LEASE_MS, deviceId, Number(body.generation), Date.now());
+  const now=Date.now(),generation=Number(body.generation),viewerId=cleanText(body.viewerId,100);
+  const alive="EXISTS(SELECT 1 FROM realtime_streams r WHERE r.device_id=? AND r.generation=? AND r.desired_active=1 AND r.local_paused=0 AND r.lease_until>?)";
+  const [result]=await dbWriteBatch(env,[
+    {sql:"UPDATE realtime_streams SET lease_until = ? WHERE device_id = ? AND generation = ? AND desired_active = 1 AND local_paused = 0 AND lease_until > ?",values:[now+REALTIME_LEASE_MS,deviceId,generation,now]},
+    {sql:"UPDATE realtime_viewer_leases SET expires_at = ?, updated_at = ? WHERE id = ? AND "+alive,values:[now+REALTIME_LEASE_MS,now,viewerId,deviceId,generation,now]},
+    {sql:"UPDATE device_control_leases SET last_seen_at = ?, expires_at = ? WHERE device_id = ? AND session_id = ? AND expires_at > ? AND "+alive,values:[now,now+CONTROL_LEASE_MS,deviceId,user.securitySessionId,now,deviceId,generation,now]},
+  ]);
   if (!result.meta?.changes) throw new HttpError(409, "Screen sharing stopped or was paused on the customer computer. Start a new view after they resume support.");
-  await dbRun(env, "UPDATE realtime_viewer_leases SET expires_at = ?, updated_at = ? WHERE id = ?", Date.now() + REALTIME_LEASE_MS, Date.now(), cleanText(body.viewerId, 100));
-  await dbRun(env, "UPDATE device_control_leases SET last_seen_at = ?, expires_at = ? WHERE device_id = ? AND session_id = ? AND expires_at > ?", Date.now(), Date.now() + CONTROL_LEASE_MS, deviceId, user.securitySessionId, Date.now());
   if (body.fps != null || body.maxWidth != null) {
     await ownedDevice(env, user, deviceId, false, "control");
     await requireControlLease(env, user, deviceId);
@@ -1892,7 +2244,7 @@ async function keepRealtimeAlive(request, env, user, deviceId) {
     if (fps == null || width == null) throw new HttpError(400, "Choose a supported video FPS and resolution limit.");
     await dbRun(env, "UPDATE realtime_streams SET target_fps = ?, max_width = ?, updated_at = ? WHERE device_id = ? AND generation = ? AND desired_active = 1", fps, width, Date.now(), deviceId, Number(body.generation));
   }
-  return adminRealtimeState(env, user, deviceId);
+  return adminRealtimeState(env, user, deviceId, body.summaryOnly === true);
 }
 
 async function closeRealtimeViewer(request, env, user, deviceId, ctx) {
@@ -1934,7 +2286,7 @@ function validateCommand(type, rawPayload) {
     if (action === "type") return { action, text: String(payload.text || "").slice(0, 2000) };
     if (action === "key" || action === "key-state") {
       const key = cleanText(payload.key, 24).toUpperCase();
-      const supported = ["ENTER", "TAB", "ESC", "BACKSPACE", "DELETE", "INSERT", "HOME", "END", "PAGEUP", "PAGEDOWN", "UP", "DOWN", "LEFT", "RIGHT", "SPACE", "CTRL+C", "CTRL+V", "CTRL+A", "CTRL+X", "ALT+TAB", "WIN", "CTRL", "ALT", "SHIFT", ...Array.from({ length: 12 }, (_, index) => `F${index + 1}`)];
+      const supported = ["OEM_1","OEM_PLUS","OEM_COMMA","OEM_MINUS","OEM_PERIOD","OEM_2","OEM_3","OEM_4","OEM_5","OEM_6","OEM_7","ENTER", "TAB", "ESC", "BACKSPACE", "DELETE", "INSERT", "HOME", "END", "PAGEUP", "PAGEDOWN", "UP", "DOWN", "LEFT", "RIGHT", "SPACE", "CTRL+C", "CTRL+V", "CTRL+A", "CTRL+X", "ALT+TAB", "WIN", "CTRL", "ALT", "SHIFT", ...Array.from({ length: 12 }, (_, index) => `F${index + 1}`)];
       if (!supported.includes(key) && !/^[A-Z0-9]$/.test(key)) {
         throw new HttpError(400, "Unsupported keyboard command.");
       }
@@ -1968,13 +2320,15 @@ function validateCommand(type, rawPayload) {
 }
 
 async function queueRepair(env, user, deviceId) {
+  await saas(env).requireFeature(user.workspaceId,"operations");
+  await saas(env).requireAccess(user.workspaceId);
   const device = await ownedDevice(env, user, deviceId, false, "control");
-  if (!supportsCommand(device, "diagnose-repair")) throw new HttpError(409, "Upgrade this native agent to 2.6.0 for Diagnose and Repair.");
+  if (!supportsCommand(device, "diagnose-repair")) throw new HttpError(409, "Upgrade this native agent to 2.6.0 or later with video reset support.");
   if (!device.last_seen_at || Date.now() - Number(device.last_seen_at) >= AGENT_ONLINE_MS) throw new HttpError(409, "The controller is offline. Start RelayDesk on the Windows computer before running repair.");
   const id = randomToken("cmd", 10);
   await dbRun(env, "INSERT INTO commands (id, device_id, actor_user_id, type, payload_json, status, created_at, attempts) VALUES (?, ?, ?, 'diagnose-repair', '{}', 'pending', ?, 0)", id, deviceId, user.id, Date.now());
   await writeAudit(env, { actorType: "admin", actorId: user.id, action: "diagnostics.repair.queued", targetType: "device", targetId: deviceId, detail: { deviceName: device.name } });
-  return json({ commandId: id, status: "pending", message: "Diagnostics started. RelayDesk will verify and restart Auto HD if needed." }, { status: 202 });
+  return json({ commandId: id, status: "pending", message: "Video reset queued. Completion and video recovery have not yet been verified." }, { status: 202 });
 }
 
 const connectionEventCatalog = {
@@ -2003,7 +2357,7 @@ function connectionDetail(value) {
   if (typeof input.warmResume === "boolean") result.warmResume = input.warmResume;
   if (input.startupStages && typeof input.startupStages === "object") {
     const stages = {};
-    for (const stage of ["security_session", "viewer_bootstrap", "start_requested", "start_accepted", "publisher_ready", "subscribed", "browser_candidates_ready", "answer_accepted", "first_frame"]) {
+    for (const stage of ["security_session", "viewer_bootstrap", "start_requested", "start_accepted", "publisher_ready", "transport_candidates_ready", "browser_transport_ready", "transport_fallback", "subscribed", "browser_candidates_ready", "answer_accepted", "first_frame"]) {
       const ms = input.startupStages[stage];
       if (typeof ms === "number" && Number.isFinite(ms) && ms >= 0 && ms <= 300000) stages[stage] = Math.round(ms);
     }
@@ -2033,14 +2387,15 @@ async function reportConnectionEvent(request, env, user, deviceId) {
   const recent = await dbFirst(env, "SELECT COUNT(*) AS count FROM connection_events WHERE device_id = ? AND actor_user_id = ? AND created_at > ?", deviceId, user.id, Date.now() - 60000);
   if (Number(recent?.count) >= 120) throw new HttpError(429, "Connection event reporting is temporarily rate limited.");
   await appendConnectionEvent(env, { deviceId, viewerId, actorId: user.id, source: "browser", generation: Math.round(clamp(body.generation, 0, 2147483647, 0)), code, detail: body.detail });
+  if(code==='first_frame')await dbRun(env,"INSERT INTO workspace_onboarding(workspace_id,first_video_at) SELECT workspace_id,? FROM devices WHERE id=? AND workspace_id=? ON CONFLICT(workspace_id) DO NOTHING",Date.now(),deviceId,user.workspaceId);
   return json({ ok: true });
 }
 
 async function connectionEvents(env, user, url) {
   const deviceId = cleanText(url.searchParams.get("deviceId"), 100);
   if (deviceId) await ownedDevice(env, user, deviceId, user.role === "administrator");
-  const conditions = ["e.created_at >= ?"];
-  const values = [Date.now() - 7 * 86400000];
+  const conditions = ["e.created_at >= ?", "d.workspace_id = ?"];
+  const values = [Date.now() - 7 * 86400000, user.workspaceId];
   if (deviceId || user.nativeDeviceId) { conditions.push("e.device_id = ?"); values.push(deviceId || user.nativeDeviceId); }
   if (user.role !== "administrator") {
     conditions.push("d.revoked_at IS NULL AND (EXISTS (SELECT 1 FROM device_permissions dp WHERE dp.device_id = e.device_id AND dp.technician_id = ? AND dp.can_view = 1) OR EXISTS (SELECT 1 FROM group_permissions gp JOIN device_group_members gm ON gm.group_id = gp.group_id WHERE gm.device_id = e.device_id AND gp.technician_id = ? AND gp.can_view = 1))");
@@ -2131,12 +2486,17 @@ async function queueSafetyRelease(env, {
 async function queueCommand(request, env, user, deviceId) {
   const body = await parseBody(request);
   const type = cleanText(body.type, 40);
+  if (user.nativeLaunchId && !["input", "privacy-screen", "local-input", "clipboard-set", "secure-attention", "system-restart", "system-shutdown", "stream-config", "screenshot-request"].includes(type)) throw new HttpError(403, "This command is outside the native viewer session scope.");
   if (["operation-run", "wake-on-lan"].includes(type)) throw new HttpError(400, "Use the dedicated operation or Wake-on-LAN action.");
   const payload = validateCommand(type, body.payload);
-  const viewingOnly = ["screenshot-request", "stream-config"].includes(type);
-  const device = await ownedDevice(env, user, deviceId, false, viewingOnly ? "view" : "control");
-  if (type === "clipboard-set" && deviceAccessPolicy(device).clipboardMode === "disabled") throw new HttpError(403, "Clipboard is disabled by device policy.");
   const safetyRelease = (type === "privacy-screen" || type === "local-input") && payload.enabled === false;
+  const viewingOnly = safetyRelease || ["screenshot-request", "stream-config"].includes(type);
+  const device = await ownedDevice(env, user, deviceId, false, viewingOnly ? "view" : "control");
+  const planFeature=commandFeature(type,payload);
+  if(planFeature)await saas(env).requireFeature(user.workspaceId,planFeature);
+  if(!viewingOnly && planFeature && ["input","privacy-screen","local-input","clipboard-set","secure-attention"].includes(type)){await saas(env).requireFeature(user.workspaceId,"remoteControl");await saas(env).requireFeature(user.workspaceId,"remoteView");}
+  if (type === "clipboard-set" && deviceAccessPolicy(device).clipboardMode === "disabled") throw new HttpError(403, "Clipboard is disabled by device policy.");
+  if (!safetyRelease && !(type === "stream-config" && payload.active === false)) await saas(env).requireAccess(user.workspaceId);
   if (!safetyRelease && ["input", "privacy-screen", "local-input", "clipboard-set", "secure-attention"].includes(type)) await requireControlLease(env, user, deviceId);
   if (!safetyRelease && !supportsCommand(device, type)) throw new HttpError(409, "This action is not supported by the installed native agent. Check device capabilities or upgrade the agent.");
   const lastSeenAt = Number(device.last_seen_at || 0);
@@ -2220,6 +2580,7 @@ const APPROVED_OPERATIONS = {
 };
 
 async function deviceOperations(request, env, user, deviceId) {
+  if(request.method!=="GET")await saas(env).requireFeature(user.workspaceId,"operations");
   const device = await ownedDevice(env, user, deviceId, false, request.method === "GET" ? "view" : "control");
   if (request.method === "GET") {
     await dbRun(env, "UPDATE operation_jobs SET status = 'expired', completed_at = ? WHERE device_id = ? AND status IN ('pending','running') AND expires_at < ?", Date.now(), deviceId, Date.now());
@@ -2234,6 +2595,7 @@ async function deviceOperations(request, env, user, deviceId) {
   const operation = APPROVED_OPERATIONS[operationType];
   if (!operation) throw new HttpError(400, "Choose an approved RelayDesk operation.");
   if (!supportsOperation(device, operationType)) throw new HttpError(409, "This operation is unavailable on the installed agent. Upgrade to 2.6.9; privileged repairs require a connected installed service.");
+  await saas(env).requireAccess(user.workspaceId);
   const operationId = randomToken("op", 12);
   const commandId = randomToken("cmd", 10);
   const now = Date.now();
@@ -2247,11 +2609,12 @@ async function deviceOperations(request, env, user, deviceId) {
 }
 
 async function fleetAutomations(request, env, user) {
-  requireRole(user, ["administrator"]);
+  if(request.method!=="GET")await saas(env).requireFeature(user.workspaceId,"automation");
+  requireRole(user, ["administrator"]);requireReauth(user);
   if (request.method === "GET") {
     await dbRun(env, "UPDATE automation_job_results SET status = COALESCE((SELECT status FROM operation_jobs WHERE operation_jobs.id = automation_job_results.operation_job_id), status), result_json = COALESCE((SELECT result_json FROM operation_jobs WHERE operation_jobs.id = automation_job_results.operation_job_id), result_json), updated_at = ? WHERE operation_job_id IS NOT NULL", Date.now());
-    const jobs = await dbAll(env, "SELECT * FROM automation_jobs ORDER BY created_at DESC LIMIT 40");
-    const results = jobs.length ? await dbAll(env, "SELECT * FROM automation_job_results WHERE job_id IN (SELECT id FROM automation_jobs ORDER BY created_at DESC LIMIT 40) ORDER BY updated_at DESC") : [];
+    const jobs = await dbAll(env, "SELECT * FROM automation_jobs WHERE workspace_id=? ORDER BY created_at DESC LIMIT 40",user.workspaceId);
+    const results = jobs.length ? await dbAll(env, "SELECT * FROM automation_job_results WHERE job_id IN (SELECT id FROM automation_jobs WHERE workspace_id=? ORDER BY created_at DESC LIMIT 40) ORDER BY updated_at DESC",user.workspaceId) : [];
     return json({ approvedOperations: Object.entries(APPROVED_OPERATIONS).map(([id, value]) => ({ id, ...value })), jobs: jobs.map((job) => ({ id: job.id, name: job.name, operationType: job.operation_type, deviceIds: safeParse(job.device_ids_json, []), status: job.status, maintenanceWindow: job.maintenance_window, retryLimit: Number(job.retry_limit), createdAt: Number(job.created_at), results: results.filter((row) => row.job_id === job.id).map((row) => ({ deviceId: row.device_id, status: row.status, attempts: Number(row.attempts), result: safeParse(row.result_json, null), updatedAt: Number(row.updated_at) })) })) });
   }
   const body = await parseBody(request);
@@ -2264,8 +2627,9 @@ async function fleetAutomations(request, env, user) {
     const selected = await ownedDevice(env, user, id, false, "control");
     if (!supportsOperation(selected, operationType)) throw new HttpError(409, `The selected operation is unsupported on ${selected.name}.`);
   }
+  await saas(env).requireAccess(user.workspaceId);
   const jobId = randomToken("auto", 12); const now = Date.now(); const name = cleanText(body.name || operation.label, 120);
-  await dbRun(env, "INSERT INTO automation_jobs (id, name, operation_type, device_ids_json, status, maintenance_window, retry_limit, created_by, created_at, started_at) VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?, ?)", jobId, name, operationType, JSON.stringify(deviceIds), cleanText(body.maintenanceWindow, 100) || null, Math.round(clamp(body.retryLimit, 0, 5, 2)), user.id, now, now);
+  await dbRun(env, "INSERT INTO automation_jobs (id, name, operation_type, device_ids_json, status, maintenance_window, retry_limit, created_by, created_at, started_at, workspace_id) VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?)", jobId, name, operationType, JSON.stringify(deviceIds), cleanText(body.maintenanceWindow, 100) || null, Math.round(clamp(body.retryLimit, 0, 5, 2)), user.id, now, now, user.workspaceId);
   let queued = 0;
   for (const deviceId of deviceIds) {
     const device = await ownedDevice(env, user, deviceId, false, "control");
@@ -2274,7 +2638,8 @@ async function fleetAutomations(request, env, user) {
       await dbRun(env, "INSERT INTO automation_job_results (job_id, device_id, status, attempts, result_json, updated_at) VALUES (?, ?, 'offline', 0, ?, ?)", jobId, deviceId, JSON.stringify({ message: "Device was offline when the job started." }), now);
       continue;
     }
-    const operationId = randomToken("op", 12); const commandId = randomToken("cmd", 10);
+    await saas(env).requireAccess(user.workspaceId);
+  const operationId = randomToken("op", 12); const commandId = randomToken("cmd", 10);
     await database(env).batch([
       database(env).prepare("INSERT INTO operation_jobs (id, device_id, actor_user_id, operation_type, status, request_json, created_at, expires_at) VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)").bind(operationId, deviceId, user.id, operationType, JSON.stringify({ automationJobId: jobId }), now, now + 10 * 60_000),
       database(env).prepare("INSERT INTO automation_job_results (job_id, device_id, operation_job_id, status, attempts, updated_at) VALUES (?, ?, ?, 'pending', 1, ?)").bind(jobId, deviceId, operationId, now),
@@ -2311,7 +2676,9 @@ async function wakeHistory(env, user, deviceId) {
 }
 
 async function wakeDevice(env, user, deviceId) {
-  requireRole(requireReauth(user), ["administrator", "technician"]);
+  await saas(env).requireFeature(user.workspaceId,"wakeOnLan");
+  await saas(env).requireAccess(user.workspaceId);
+  requireRole(user, ["administrator", "technician"]);
   const target = await ownedDevice(env, user, deviceId, false, "control");
   if (!target.wol_mac) throw new HttpError(409, "Save this device's MAC address before using Wake-on-LAN.");
   if (target.last_seen_at && Date.now() - Number(target.last_seen_at) < AGENT_ONLINE_MS) return json({ ok: true, status: "already_online", message: `${target.name} is already online.` });
@@ -2339,30 +2706,25 @@ async function wakeDevice(env, user, deviceId) {
 }
 
 async function recordingPolicy(request, env, user) {
-  const current = (await dbFirst(env, "SELECT * FROM recording_policies WHERE id = 'global'")) || { enabled: 0, retention_days: 7, require_reason: 1, allow_download: 0, max_duration_minutes: 30 };
+  const current = (await dbFirst(env, "SELECT * FROM recording_policies WHERE id = ?", user.workspaceId)) || { enabled: 0, retention_days: 7, require_reason: 1, allow_download: 0, max_duration_minutes: 30 };
   if (request.method === "GET") return json({ enabled: Boolean(current.enabled), retentionDays: Number(current.retention_days), requireReason: Boolean(current.require_reason), allowDownload: Boolean(current.allow_download), maxDurationMinutes: Number(current.max_duration_minutes) });
   requireRole(requireReauth(user), ["administrator"]);
   const body = await parseBody(request);
   const enabled = Boolean(body.enabled);
   const retentionDays = Math.round(clamp(body.retentionDays, 1, 365, 7));
   const maxDurationMinutes = Math.round(clamp(body.maxDurationMinutes, 1, 120, 30));
-  await dbRun(env, "UPDATE recording_policies SET enabled = ?, retention_days = ?, require_reason = ?, allow_download = ?, max_duration_minutes = ?, updated_by = ?, updated_at = ? WHERE id = 'global'", enabled ? 1 : 0, retentionDays, body.requireReason === false ? 0 : 1, body.allowDownload ? 1 : 0, maxDurationMinutes, user.id, Date.now());
+  await dbRun(env, "UPDATE recording_policies SET enabled = ?, retention_days = ?, require_reason = ?, allow_download = ?, max_duration_minutes = ?, updated_by = ?, updated_at = ? WHERE id = ?", enabled ? 1 : 0, retentionDays, body.requireReason === false ? 0 : 1, body.allowDownload ? 1 : 0, maxDurationMinutes, user.id, Date.now(), user.workspaceId);
   await writeAudit(env, { actorType: "admin", actorId: user.id, action: "recording.policy_updated", targetType: "recording_policy", targetId: "global", detail: { enabled, retentionDays, maxDurationMinutes, allowDownload: Boolean(body.allowDownload) } });
   return json({ ok: true });
 }
 
-async function cleanupExpiredRecordings(env) {
-  const expired = await dbAll(env, "SELECT id, object_key FROM session_recordings WHERE expires_at <= ? AND status != 'expired' LIMIT 25", Date.now());
-  for (const row of expired) {
-    if (row.object_key) await bucket(env).delete(row.object_key).catch(() => {});
-    await dbRun(env, "UPDATE session_recordings SET status = 'expired', object_key = NULL WHERE id = ?", row.id);
-  }
-}
+async function cleanupExpiredRecordings(env) { return cleanupExpiredPayloads(env, 'recordings'); }
 
 async function recordings(request, env, user) {
+  if(request.method!=="GET")await saas(env).requireFeature(user.workspaceId,"recording");
   await cleanupExpiredRecordings(env);
   if (request.method === "GET") {
-    const conditions = ["d.revoked_at IS NULL"], values = [];
+    const conditions = ["d.revoked_at IS NULL", "d.workspace_id = ?"], values = [user.workspaceId];
     if (user.nativeDeviceId) { conditions.push("r.device_id = ?"); values.push(user.nativeDeviceId); }
     if (user.role !== "administrator") {
       conditions.push("(EXISTS (SELECT 1 FROM device_permissions dp WHERE dp.device_id = r.device_id AND dp.technician_id = ? AND dp.can_view = 1) OR EXISTS (SELECT 1 FROM group_permissions gp JOIN device_group_members gm ON gm.group_id = gp.group_id WHERE gm.device_id = r.device_id AND gp.technician_id = ? AND gp.can_view = 1))");
@@ -2374,10 +2736,11 @@ async function recordings(request, env, user) {
   const body = await parseBody(request);
   const deviceId = cleanText(body.deviceId, 80);
   const device = await ownedDevice(env, user, deviceId, false, "control");
-  const policy = await dbFirst(env, "SELECT * FROM recording_policies WHERE id = 'global'");
+  const policy = await dbFirst(env, "SELECT * FROM recording_policies WHERE id = ?", user.workspaceId);
   if (!policy?.enabled) throw new HttpError(409, "Session recording is disabled. An administrator must first enable retention and consent policy.");
   const reason = cleanText(body.reason, 300);
   if (policy.require_reason && !reason) throw new HttpError(400, "Enter a reason before recording this session.");
+  await saas(env).requireAccess(user.workspaceId);
   const id = randomToken("recording", 14);
   const now = Date.now();
   const expiresAt = now + Number(policy.retention_days) * 24 * 60 * 60_000;
@@ -2403,11 +2766,12 @@ async function recordingUploadState(request, env, user, recordingId) {
 }
 
 async function recordingContent(request, env, user, recordingId) {
+  await saas(env).requireFeature(user.workspaceId,request.method==="GET" ? "recordingDownload" : "recording");
   const row = await dbFirst(env, "SELECT * FROM session_recordings WHERE id = ?", recordingId);
   if (!row) throw new HttpError(404, "Recording not found.");
   await ownedDevice(env, user, row.device_id, false, "view");
   if (row.status === "expired" || row.expires_at <= Date.now()) throw new HttpError(410, "This recording has expired.");
-  const policy = await dbFirst(env, "SELECT * FROM recording_policies WHERE id = 'global'");
+  const policy = await dbFirst(env, "SELECT * FROM recording_policies WHERE id = ?", user.workspaceId);
   if (request.method === "GET") {
     if (!policy?.allow_download || user.role !== "administrator") throw new HttpError(403, "Recording downloads are disabled by policy.");
     const playback = new URL(request.url).searchParams.get("playback") === "1";
@@ -2433,7 +2797,7 @@ async function recordingContent(request, env, user, recordingId) {
   if (!["recording", "uploading", "failed"].includes(row.status)) throw new HttpError(409, "This recording cannot accept an upload.");
   const announced = Number(request.headers.get("content-length") || 0);
   if (announced > MAX_RECORDING_BYTES) throw new HttpError(413, "Recording exceeds the 75 MB session limit.");
-  const bytes = await request.arrayBuffer();
+  const bytes = await readBoundedBody(request, MAX_RECORDING_BYTES, () => new HttpError(413, "Recording exceeds the 75 MB session limit."));
   if (!bytes.byteLength || bytes.byteLength > MAX_RECORDING_BYTES) throw new HttpError(413, "Recording is empty or exceeds the 75 MB session limit.");
   const mimeType = cleanText(request.headers.get("content-type") || "video/webm", 100);
   if (!/^video\/(?:webm|mp4)(?:;|$)/i.test(mimeType)) throw new HttpError(415, "RelayDesk browser recordings must use WebM or MP4 format.");
@@ -2445,11 +2809,13 @@ async function recordingContent(request, env, user, recordingId) {
 }
 
 async function deviceUninstall(request, env, user, deviceId) {
+  if(request.method!=="GET")await saas(env).requireFeature(user.workspaceId,"operations");
   requireRole(user, ["administrator"]);
   const device = await ownedDevice(env, user, deviceId, true);
   await dbRun(env, "UPDATE commands SET status = 'expired', completed_at = ? WHERE device_id = ? AND type = 'agent-uninstall' AND status IN ('pending','delivered') AND created_at < ?", Date.now(), deviceId, Date.now() - 7 * 86400000);
   const existing = await dbFirst(env, "SELECT id, status, result_json, created_at FROM commands WHERE device_id = ? AND type = 'agent-uninstall' ORDER BY created_at DESC LIMIT 1", deviceId);
   if (request.method === "GET") return json({ status: existing?.status || "not_requested", result: safeParse(existing?.result_json, {}), commandId: existing?.id });
+  requireReauth(user);
   const body = await parseBody(request);
   if (body.confirmName !== device.name) throw new HttpError(400, "Type the exact device name to confirm uninstall.");
   if (device.revoked_at) throw new HttpError(409, "Restore this device first so its agent can receive the uninstall request.");
@@ -2508,6 +2874,7 @@ async function restoreDevice(env, user, deviceId) {
 }
 
 async function rotateAgentSecret(request, env, user, deviceId) {
+  await saas(env).requireFeature(user.workspaceId,"operations");
   requireRole(requireReauth(user), ["administrator"]);
   const device = await ownedDevice(env, user, deviceId);
   if (!supportsCommand(device, "rotate-secret")) throw new HttpError(409, "Secret rotation is not supported by this installed native agent.");
@@ -2529,13 +2896,10 @@ function safeFilename(value, fallback = "RelayDesk-file") {
 }
 
 function summarizeTransfer(row) {
-  return { id: row.id, deviceId: row.device_id, direction: row.direction, filename: row.filename, sizeBytes: Number(row.size_bytes || 0), status: row.status, error: row.error_message || null, createdAt: Number(row.created_at), updatedAt: Number(row.updated_at), expiresAt: Number(row.expires_at), downloadable: row.direction === "from_device" && row.status === "ready" };
+  return { id: row.id, deviceId: row.device_id, direction: row.direction, filename: row.filename, sizeBytes: Number(row.size_bytes || 0), status: row.status, error: row.error_message || null, sourcePath: row.remote_path || null, destinationPath: row.status === "completed" ? cleanText(safeParse(row.transfer_result_json, {}).data?.savedPath || safeParse(row.transfer_result_json, {}).data?.destination, 1000) || null : null, createdAt: Number(row.created_at), updatedAt: Number(row.updated_at), expiresAt: Number(row.expires_at), downloadable: row.direction === "from_device" && row.status === "ready" };
 }
 
-async function cleanupExpiredTransfers(env) {
-  const rows = await dbAll(env, "SELECT id, object_key FROM file_transfers WHERE expires_at <= ? AND status != 'expired' LIMIT 25", Date.now());
-  await Promise.all(rows.map(async (row) => { if (row.object_key) await bucket(env).delete(row.object_key).catch(() => {}); await dbRun(env, "UPDATE file_transfers SET status = 'expired', object_key = NULL, updated_at = ? WHERE id = ?", Date.now(), row.id); }));
-}
+async function cleanupExpiredTransfers(env) { return cleanupExpiredPayloads(env, 'transfers'); }
 
 async function queueFileTransferCommand(env, user, deviceId, type, payload) {
   const id = randomToken("cmd", 10);
@@ -2545,7 +2909,8 @@ async function queueFileTransferCommand(env, user, deviceId, type, payload) {
 }
 
 async function uploadFileToDevice(request, env, user, deviceId) {
-  requireReauth(user);
+  await saas(env).requireFeature(user.workspaceId,"fileTransfer");
+  await saas(env).requireAccess(user.workspaceId);
   const device = await ownedDevice(env, user, deviceId, false, "control");
   if (deviceAccessPolicy(device).fileMode === "disabled") throw new HttpError(403, "File transfer is disabled by device policy.");
   if (!supportsCommand(device, "file-download")) throw new HttpError(409, "File transfer is not supported by this installed native agent.");
@@ -2553,8 +2918,10 @@ async function uploadFileToDevice(request, env, user, deviceId) {
   if (versionIsOlder(device.agent_version, "1.7.0")) throw new HttpError(409, "The device must finish its RelayDesk 1.7 background update before file transfer is available.");
   const announced = Number(request.headers.get("content-length") || 0);
   if (announced > MAX_FILE_BYTES) throw new HttpError(413, "RelayDesk file transfers are limited to 50 MB.");
-  const filename = safeFilename(request.headers.get("x-relaydesk-filename"));
-  const bytes = await request.arrayBuffer();
+  const rawFilename = transferFilenameHeader(request.headers);
+  if (rawFilename === null) throw new HttpError(400, "Invalid UTF-8 filename header.");
+  const filename = safeFilename(rawFilename);
+  const bytes = await readBoundedBody(request, MAX_FILE_BYTES, () => new HttpError(413, "RelayDesk file transfers are limited to 50 MB."));
   if (!bytes.byteLength) throw new HttpError(400, "Choose a non-empty file to transfer.");
   if (bytes.byteLength > MAX_FILE_BYTES) throw new HttpError(413, "RelayDesk file transfers are limited to 50 MB.");
   const transferId = randomToken("transfer", 12); const objectKey = `transfers/${transferId}/payload`; const now = Date.now();
@@ -2566,14 +2933,17 @@ async function uploadFileToDevice(request, env, user, deviceId) {
 }
 
 async function requestFileFromDevice(request, env, user, deviceId) {
-  requireReauth(user);
+  await saas(env).requireFeature(user.workspaceId,"fileTransfer");
+  await saas(env).requireAccess(user.workspaceId);
   const device = await ownedDevice(env, user, deviceId, false, "control");
   if (deviceAccessPolicy(device).fileMode === "disabled") throw new HttpError(403, "File transfer is disabled by device policy.");
   if (!supportsCommand(device, "file-upload")) throw new HttpError(409, "File transfer is not supported by this installed native agent.");
   if (!device.last_seen_at || Date.now() - Number(device.last_seen_at) >= AGENT_ONLINE_MS) throw new HttpError(409, "The device is offline. Bring it online before requesting a file.");
   if (versionIsOlder(device.agent_version, "1.7.0")) throw new HttpError(409, "The device must finish its RelayDesk 1.7 background update before file transfer is available.");
-  const body = await parseBody(request); const remotePath = String(body.remotePath || "").trim().slice(0, 500);
-  if (!/^(?:[A-Za-z]:\\|\\\\)/.test(remotePath)) throw new HttpError(400, "Enter a complete Windows file path, such as C:\\Users\\Name\\Documents\\report.pdf.");
+  const body = await parseBody(request); let remotePath = String(body.remotePath || "").trim();
+  if (remotePath.startsWith('"') && remotePath.endsWith('"')) remotePath = remotePath.slice(1, -1).trim();
+  remotePath = remotePath.replace(/\//g, "\\");
+  if (remotePath.length > 500 || /[\u0000-\u001f]/.test(remotePath) || !/^[A-Za-z]:\\[^:]+$/.test(remotePath)) throw new HttpError(400, "Choose an absolute local drive file path, such as C:\\Users\\Name\\Documents\\report.pdf. Network shares and alternate data streams are not supported.");
   const filename = safeFilename(remotePath); const transferId = randomToken("transfer", 12); const now = Date.now();
   await dbRun(env, "INSERT INTO file_transfers (id, device_id, actor_user_id, direction, filename, remote_path, size_bytes, status, created_at, updated_at, expires_at) VALUES (?, ?, ?, 'from_device', ?, ?, 0, 'awaiting_approval', ?, ?, ?)", transferId, deviceId, user.id, filename, remotePath, now, now, now + FILE_TRANSFER_TTL_MS);
   const commandId = await queueFileTransferCommand(env, user, deviceId, "file-upload", { transferId, remotePath, filename, maxBytes: MAX_FILE_BYTES, localApprovalRequired: true });
@@ -2584,12 +2954,12 @@ async function requestFileFromDevice(request, env, user, deviceId) {
 async function listDeviceTransfers(env, user, deviceId) {
   await ownedDevice(env, user, deviceId);
   await cleanupExpiredTransfers(env);
-  const rows = await dbAll(env, "SELECT * FROM file_transfers WHERE device_id = ? ORDER BY created_at DESC LIMIT 30", deviceId);
+  const rows = await dbAll(env, "SELECT t.*, (SELECT c.result_json FROM commands c WHERE c.device_id = t.device_id AND c.type = 'file-download' AND json_extract(c.payload_json, '$.transferId') = t.id ORDER BY c.created_at DESC LIMIT 1) AS transfer_result_json FROM file_transfers t WHERE t.device_id = ? ORDER BY t.created_at DESC LIMIT 30", deviceId);
   return json({ transfers: rows.map(summarizeTransfer), maxFileBytes: MAX_FILE_BYTES });
 }
 
 async function downloadTransferredFile(env, user, transferId) {
-  requireReauth(user);
+  await saas(env).requireFeature(user.workspaceId,"fileTransfer");
   const transfer = await dbFirst(env, "SELECT * FROM file_transfers WHERE id = ? AND direction = 'from_device' AND status = 'ready' AND expires_at > ?", transferId, Date.now());
   if (!transfer) throw new HttpError(404, "This transferred file is unavailable or expired.");
   await ownedDevice(env, user, transfer.device_id);
@@ -2598,7 +2968,7 @@ async function downloadTransferredFile(env, user, transferId) {
   if (!object) throw new HttpError(404, "The transferred file is no longer stored.");
   const filename = safeFilename(transfer.filename);
   await writeAudit(env, { actorType: "admin", actorId: user.id, action: "file.downloaded", targetType: "device", targetId: transfer.device_id, detail: { filename, transferId } });
-  return new Response(object.body, { headers: securityHeaders({ "content-type": "application/octet-stream", "content-disposition": `attachment; filename="${filename.replace(/"/g, "")}"`, "content-length": String(object.size || transfer.size_bytes), "x-content-type-options": "nosniff" }) });
+  return new Response(object.body, { headers: securityHeaders({ "content-type": "application/octet-stream", "content-disposition": transferDisposition(filename), "content-length": String(object.size || transfer.size_bytes), "x-content-type-options": "nosniff" }) });
 }
 
 async function agentFileDownload(request, env, agentId, url) {
@@ -2607,7 +2977,7 @@ async function agentFileDownload(request, env, agentId, url) {
   if (!transfer) throw new HttpError(404, "This file transfer is unavailable or expired.");
   const object = await bucket(env).get(transfer.object_key); if (!object) throw new HttpError(404, "The transfer payload is unavailable.");
   await dbRun(env, "UPDATE file_transfers SET status = 'transferring', updated_at = ? WHERE id = ?", Date.now(), transferId);
-  return new Response(object.body, { headers: securityHeaders({ "content-type": "application/octet-stream", "content-length": String(object.size || transfer.size_bytes), "x-relaydesk-filename": transfer.filename }) });
+  return new Response(object.body, { headers: securityHeaders({ "content-type": "application/octet-stream", "content-length": String(object.size || transfer.size_bytes), "x-relaydesk-filename": asciiTransferFilename(transfer.filename), "x-relaydesk-filename-utf8": encodedTransferFilename(transfer.filename) }) });
 }
 
 async function agentFileUpload(request, env, agentId) {
@@ -2615,13 +2985,15 @@ async function agentFileUpload(request, env, agentId) {
   const transfer = await dbFirst(env, "SELECT * FROM file_transfers WHERE id = ? AND device_id = ? AND direction = 'from_device' AND status IN ('awaiting_approval','transferring') AND expires_at > ?", transferId, agentId, Date.now());
   if (!transfer) throw new HttpError(404, "This file transfer is unavailable or expired.");
   const announced = Number(request.headers.get("content-length") || 0); if (announced > MAX_FILE_BYTES) throw new HttpError(413, "RelayDesk file transfers are limited to 50 MB.");
-  const bytes = await request.arrayBuffer(); if (!bytes.byteLength || bytes.byteLength > MAX_FILE_BYTES) throw new HttpError(413, "The uploaded file is empty or exceeds 50 MB.");
+  const bytes = await readBoundedBody(request, MAX_FILE_BYTES, () => new HttpError(413, "The uploaded file exceeds 50 MB.")); if (!bytes.byteLength || bytes.byteLength > MAX_FILE_BYTES) throw new HttpError(413, "The uploaded file is empty or exceeds 50 MB.");
   const objectKey = `transfers/${transferId}/payload`; await bucket(env).put(objectKey, bytes, { httpMetadata: { contentType: "application/octet-stream", cacheControl: "no-store" }, customMetadata: { filename: transfer.filename, deviceId: agentId } });
   await dbRun(env, "UPDATE file_transfers SET object_key = ?, size_bytes = ?, status = 'ready', error_message = NULL, updated_at = ? WHERE id = ?", objectKey, bytes.byteLength, Date.now(), transferId);
   return json({ ok: true, sizeBytes: bytes.byteLength });
 }
 
 async function refreshPreview(request, env, user, deviceId) {
+  await saas(env).requireFeature(user.workspaceId,"remoteView");
+  await saas(env).requireAccess(user.workspaceId);
   const device = await ownedDevice(env, user, deviceId);
   const row = await ensureRealtimeRow(env, deviceId);
   if (row.local_paused) throw new HttpError(409, "Remote access is paused on this computer.");
@@ -2636,6 +3008,7 @@ async function refreshPreview(request, env, user, deviceId) {
 }
 
 async function getFrame(request, env, user, deviceId) {
+  await saas(env).requireFeature(user.workspaceId,"remoteView");
   await ownedDevice(env, user, deviceId);
   const object = await bucket(env).get(`devices/${deviceId}/latest.jpg`);
   if (!object) throw new HttpError(404, "No screen frame is available yet.");
@@ -2660,6 +3033,7 @@ async function authenticateAgent(request, env, expectedId) {
   const row = await dbFirst(env, "SELECT * FROM devices WHERE id = ? AND revoked_at IS NULL", expectedId);
   const suppliedHash = await hashToken(secret);
   if (!row || (row.secret_hash !== suppliedHash && row.pending_secret_hash !== suppliedHash)) throw new HttpError(401, "Agent credentials are invalid or revoked.");
+  env._workspaceId = row.workspace_id;
   row.pendingSecretAuthenticated = Boolean(row.pending_secret_hash && row.pending_secret_hash === suppliedHash);
   return row;
 }
@@ -2806,7 +3180,10 @@ function normalizeDiagnostics(value) {
     controller: status(source.controller, "unknown"),
     autoHd: status(source.autoHd, "unknown"),
     update: source.update && typeof source.update === "object" ? {
-      status: cleanText(source.update.status, 40), version: cleanText(source.update.version, 40), updatedAt: cleanText(source.update.updatedAt, 40), error: cleanText(source.update.error, 500),
+      state: cleanText(source.update.state || source.update.status, 40),
+      message: cleanText(source.update.message || source.update.detail || source.update.error, 500),
+      attemptId: cleanText(source.update.attemptId, 120),
+      status: cleanText(source.update.status || source.update.state, 40), version: cleanText(source.update.version, 40), updatedAt: cleanText(source.update.updatedAt, 40), error: cleanText(source.update.error, 500),
     } : null,
     recentControllerLog: log(source.recentControllerLog),
     recentSetupLog: log(source.recentSetupLog),
@@ -2858,11 +3235,15 @@ async function agentHeartbeat(request, env, agentId) {
     agentId,
   );
   const activeAttempt = await dbFirst(env, "SELECT id, target_version FROM agent_update_attempts WHERE device_id = ? AND status IN ('offered','downloading','installing') ORDER BY offered_at DESC LIMIT 1", agentId);
-  if (activeAttempt && compareVersions(body.agentVersion, activeAttempt.target_version) >= 0) {
-    await dbRun(env, "UPDATE agent_update_attempts SET status = 'completed', message = 'Updated agent heartbeat and service health confirmed.', completed_at = ? WHERE id = ?", now, activeAttempt.id);
-  } else if (activeAttempt && ["failed", "rolled_back"].includes(diagnostics.update?.state)) {
-    await dbRun(env, "UPDATE agent_update_attempts SET status = ?, message = ?, completed_at = ? WHERE id = ?", diagnostics.update.state, cleanText(diagnostics.update.message || diagnostics.update.detail, 500), now, activeAttempt.id);
-    await pauseRolloutAfterFailures(env, activeAttempt.target_version);
+  // Service health may report rollback after the new version's first heartbeat.
+  const failedAttempt = diagnostics.update?.attemptId && ["failed", "rolled_back"].includes(diagnostics.update.state)
+    ? await dbFirst(env, "SELECT id, target_version FROM agent_update_attempts WHERE id = ? AND device_id = ? AND status IN ('offered','downloading','installing','completed')", diagnostics.update.attemptId, agentId) : null;
+  const reportedFailure = failedAttempt && (!activeAttempt || failedAttempt.id === activeAttempt.id);
+  if (reportedFailure) {
+    await dbRun(env, "UPDATE agent_update_attempts SET status = ?, message = ?, completed_at = ? WHERE id = ?", diagnostics.update.state, diagnostics.update.message, now, failedAttempt.id);
+    await pauseRolloutAfterFailures(env, failedAttempt.target_version);
+  } else if (activeAttempt && compareVersions(body.agentVersion, activeAttempt.target_version) >= 0) {
+    await dbRun(env, "UPDATE agent_update_attempts SET status = 'completed', message = 'Updated agent version confirmed by heartbeat.', completed_at = ? WHERE id = ?", now, activeAttempt.id);
   }
   if (device.pendingSecretAuthenticated) {
     await dbRun(env, "UPDATE devices SET secret_hash = pending_secret_hash, pending_secret_hash = NULL WHERE id = ? AND pending_secret_hash IS NOT NULL", agentId);
@@ -2887,10 +3268,37 @@ async function agentUpdateDownload(request, env, agentId, url) {
   return download(buildRealtimeRepairInstaller(), `RelayDesk-Update-${CURRENT_AGENT_VERSION}.ps1`);
 }
 
+// Queue-time approval can become stale while an agent is offline or retrying.
+async function queuedCommandAuthorized(env, command, payload, deviceId) {
+  const actor = await dbFirst(env, "SELECT * FROM technicians WHERE user_id = ? AND workspace_id = ?", command.actor_user_id, env._workspaceId);
+  if (!actor || actor.status !== "active") return false;
+  const principal = {id: actor.user_id, technicianId: actor.id, workspaceId: actor.workspace_id, role: actor.role};
+  try {
+    const device = await ownedDevice(env, principal, deviceId, false, ["screenshot-request", "stream-config"].includes(command.type) ? "view" : "control");
+    if (["agent-uninstall", "rotate-secret", "operation-run"].includes(command.type)) requireRole(principal, ["administrator"]);
+    if (command.type === "wake-on-lan") {
+      const wake = await dbFirst(env, "SELECT target_device_id FROM wake_attempts WHERE id = ? AND relay_device_id = ? AND actor_user_id = ?", payload.attemptId, deviceId, actor.user_id);
+      if (!wake) return false;
+      await ownedDevice(env, principal, wake.target_device_id, false, "control");
+    }
+    if (command.type.startsWith("file-") && deviceAccessPolicy(device).fileMode === "disabled") return false;
+    if (command.type === "clipboard-set" && deviceAccessPolicy(device).clipboardMode === "disabled") return false;
+    if (["input", "privacy-screen", "local-input", "clipboard-set", "secure-attention"].includes(command.type)) {
+      const lease = await currentControlLease(env, deviceId);
+      if (!lease || lease.technician_id !== actor.id) return false;
+    }
+    return true;
+  } catch (error) {
+    if (error instanceof HttpError && [403, 404, 409].includes(error.status)) return false;
+    throw error;
+  }
+}
+
 async function agentCommands(request, env, agentId) {
   await authenticateAgent(request, env, agentId);
   const now = Date.now();
   const retryBefore = now - 30_000;
+  await dbRun(env,"UPDATE commands SET status='expired',completed_at=? WHERE device_id=? AND type='input' AND status IN ('pending','delivered') AND created_at<?",now,agentId,now-1000);
   await dbRun(
     env,
     "UPDATE commands SET status = 'expired', completed_at = ? WHERE device_id = ? AND status IN ('pending', 'delivered') AND type != 'agent-uninstall' AND created_at < ?",
@@ -2899,12 +3307,26 @@ async function agentCommands(request, env, agentId) {
     now - 5 * 60_000,
   );
   await dbRun(env, "UPDATE commands SET status = 'expired', completed_at = ? WHERE device_id = ? AND type = 'agent-uninstall' AND status IN ('pending','delivered') AND created_at < ?", now, agentId, now - 7 * 86400000);
-  const rows = await dbAll(
+  let rows = await dbAll(
     env,
-    "SELECT id, type, payload_json, created_at, attempts FROM commands WHERE device_id = ? AND attempts < 5 AND (status = 'pending' OR (status = 'delivered' AND delivered_at < ?)) ORDER BY created_at LIMIT 10",
+    "SELECT id, type, actor_user_id, payload_json, created_at, attempts FROM commands WHERE device_id = ? AND attempts < 5 AND (status = 'pending' OR (status = 'delivered' AND delivered_at < ?)) ORDER BY created_at LIMIT 10",
     agentId,
     retryBefore,
   );
+  const license=await saas(env).license(env._workspaceId), active=saas(env).entitled(license), features=planFeatures(license.features_json);
+  const allowed=[];
+  for (const row of rows) {
+    const payload = safeParse(row.payload_json, {}), feature = commandFeature(row.type, payload);
+    const release = (["privacy-screen", "local-input"].includes(row.type) && payload.enabled === false) || (row.type === "stream-config" && payload.active === false);
+    let permitted = release || (active && features[feature] && (!["input", "privacy-screen", "local-input", "clipboard-set", "secure-attention"].includes(row.type) || (features.remoteControl && features.remoteView)));
+    if (permitted && !release) permitted = await queuedCommandAuthorized(env, row, payload, agentId);
+    if (permitted) allowed.push(row);
+    else {
+      await dbRun(env, "UPDATE commands SET status='expired',completed_at=? WHERE id=?", now, row.id);
+      if (row.type === "operation-run" && payload.operationId) await dbRun(env, "UPDATE operation_jobs SET status='expired',completed_at=? WHERE id=? AND device_id=? AND status='pending'", now, payload.operationId, agentId);
+    }
+  }
+  rows=allowed;
   for (const row of rows) if (row.type === "operation-run") {
     const id = safeParse(row.payload_json, {}).operationId;
     if (id) await dbRun(env, "UPDATE operation_jobs SET status = 'running', started_at = COALESCE(started_at, ?) WHERE id = ? AND device_id = ? AND status = 'pending'", now, id, agentId);
@@ -2967,7 +3389,7 @@ async function agentFrame(request, env, agentId, url) {
   await authenticateAgent(request, env, agentId);
   const announced = Number(request.headers.get("content-length") || 0);
   if (announced > MAX_FRAME_BYTES) throw new HttpError(413, "Screen frame exceeds the 4 MB limit.");
-  const bytes = await request.arrayBuffer();
+  const bytes = await readBoundedBody(request, MAX_FRAME_BYTES, () => new HttpError(413, "Screen frame exceeds the 4 MB limit."));
   if (!bytes.byteLength || bytes.byteLength > MAX_FRAME_BYTES) throw new HttpError(413, "Screen frame is empty or too large.");
   const contentType = request.headers.get("content-type") || "";
   if (!contentType.startsWith("image/jpeg")) throw new HttpError(415, "Screen frames must be JPEG images.");
@@ -2982,6 +3404,7 @@ async function agentFrame(request, env, agentId, url) {
 }
 
 async function createSupportSession(request, env, user) {
+  await saas(env).requireAccess(user.workspaceId);
   let code;
   for (let attempt = 0; attempt < 12; attempt += 1) {
     code = String(Math.floor(100000 + Math.random() * 900000));
@@ -2996,13 +3419,14 @@ async function createSupportSession(request, env, user) {
   const expiresAt = createdAt + SESSION_TTL_MS;
   await dbRun(
     env,
-    "INSERT INTO support_sessions (id, code, admin_user_id, admin_token_hash, status, consent_json, created_at, expires_at) VALUES (?, ?, ?, ?, 'waiting', '{}', ?, ?)",
+    "INSERT INTO support_sessions (id, code, admin_user_id, admin_token_hash, status, consent_json, created_at, expires_at, workspace_id) VALUES (?, ?, ?, ?, 'waiting', '{}', ?, ?, ?)",
     sessionId,
     code,
     user.id,
     await hashToken(token),
     createdAt,
     expiresAt,
+    user.workspaceId,
   );
   await writeAudit(env, { actorType: "admin", actorId: user.id, action: "session.created", targetType: "session", targetId: sessionId, detail: { code, expiresAt } });
   const origin = new URL(request.url).origin;
@@ -3034,6 +3458,7 @@ async function joinSupportSession(request, env) {
   if (!body.consent?.screenShare) throw new HttpError(400, "Screen-sharing consent is required.");
   const session = await dbFirst(env, "SELECT * FROM support_sessions WHERE code = ? AND status != 'ended' AND expires_at > ?", code, Date.now());
   if (!session) throw new HttpError(404, "This support code is invalid or has expired.");
+  await saas(env).requireAccess(session.workspace_id);
   if (session.customer_token_hash) throw new HttpError(409, "A customer has already joined this support session.");
   const token = randomToken("customer", 20);
   const tokenHash = await hashToken(token);
@@ -3066,6 +3491,7 @@ async function validateSignalPeer(request, env, body) {
   } else if (!session.customer_token_hash || session.customer_token_hash !== (await hashToken(token))) {
     throw new HttpError(403, "Customer session credentials are invalid.");
   }
+  await saas(env).requireAccess(session.workspace_id);
   return { session, sessionId, role };
 }
 
@@ -3149,44 +3575,9 @@ async function endCustomerSession(request, env) {
   return json({ ok: true });
 }
 
-function auditSummary(detail) {
-  const parsed = safeParse(detail, {});
-  if (parsed.message) return cleanText(parsed.message, 180);
-  if (parsed.deviceName) return cleanText(parsed.deviceName, 100);
-  if (parsed.name) return cleanText(parsed.name, 100);
-  if (parsed.action) return cleanText(parsed.action, 100);
-  if (parsed.localApprovalRequired) return "Local approval required";
-  return "";
-}
-
-async function auditLog(env, user, url) {
-  const limit = Math.round(clamp(url.searchParams.get("limit"), 1, 1000, 100));
-  const rows = user.role === "administrator"
-    ? await dbAll(env, "SELECT * FROM audit_events ORDER BY created_at DESC LIMIT ?", Math.min(2000, limit * 5))
-    : await dbAll(env, "SELECT * FROM audit_events WHERE (actor_type = 'admin' AND actor_id = ?) OR target_id IN (SELECT device_id FROM device_permissions WHERE technician_id = ? AND can_view = 1) OR target_id IN (SELECT gm.device_id FROM device_group_members gm JOIN group_permissions gp ON gp.group_id = gm.group_id WHERE gp.technician_id = ? AND gp.can_view = 1) OR target_id IN (SELECT id FROM support_sessions WHERE admin_user_id = ?) ORDER BY created_at DESC LIMIT ?", user.id, user.technicianId, user.technicianId, user.id, Math.min(2000, limit * 5));
-  const query = cleanText(url.searchParams.get("q"), 200).toLowerCase();
-  const events = rows.map((row) => ({
-    id: row.id,
-    actorType: row.actor_type,
-    actorLabel: row.actor_type === "admin" ? "Administrator" : row.actor_type === "agent" ? "Device agent" : "Customer",
-    action: row.action,
-    targetType: row.target_type,
-    targetId: row.target_id,
-    detailSummary: auditSummary(row.detail_json),
-    operationId: safeParse(row.detail_json, {})?.operationId || null,
-    createdAt: Number(row.created_at),
-  })).filter((event) => !query || [event.actorType, event.actorLabel, event.action, event.targetType, event.targetId, event.detailSummary].join(" ").toLowerCase().includes(query)).slice(0, limit);
-  return json({ events });
-}
-
-async function auditCsv(env, user, url) {
-  const source = new URL(url); source.searchParams.set("limit", "1000");
-  const response = await auditLog(env, user, source);
-  const { events } = await response.json();
-  const cell = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
-  const rows = [["Time", "Actor", "Action", "Target type", "Target ID", "Detail"], ...events.map((event) => [new Date(event.createdAt).toISOString(), event.actorLabel || event.actorType, event.action, event.targetType, event.targetId, event.detailSummary])];
-  return download(rows.map((row) => row.map(cell).join(",")).join("\r\n"), `RelayDesk-Audit-${new Date().toISOString().slice(0, 10)}.csv`, "text/csv; charset=utf-8");
-}
+function historyService(env){return eventHistory({all:(sql,...args)=>dbAll(env,sql,...args),json,download,fail:(status,message)=>new HttpError(status,message)})}
+async function auditLog(env,user,url){return historyService(env).audit(user,url)}
+async function auditCsv(env,user,url){return historyService(env).csv(user,url)}
 
 function routeDevice(pathname) {
   const match = pathname.match(/^\/api\/admin\/devices\/([^/]+)(?:\/(commands|frame|revoke|restore|uninstall|update-ring|diagnostics|repair|rotate-secret|native-launch|operations|wake-settings|wake|preview|viewer-bootstrap|access-policy))?$/);
@@ -3238,15 +3629,25 @@ function routeAdminSession(pathname) {
 const DUMMY_PASSWORD_HASH = '$2b$12$HL8wOKy8BExB3QjsEs5kx.MpbT9y6uS2g8zwatwR31H3IfoRo7iym';
 const clearLoginCookie = 'rd_session=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0';
 function passwordPrincipal(tech) {
-  return { id: tech.user_id, technicianId: tech.id, email: tech.email, name: tech.name, role: tech.role, totpEnabled: Boolean(tech.totp_enabled), technician: tech };
+  return { id: tech.user_id, technicianId: tech.id, email: tech.email, name: tech.name, role: tech.role, totpEnabled: Boolean(tech.totp_enabled), technician: tech, workspaceId: tech.workspace_id, platformAdmin: Boolean(tech.platform_admin) };
 }
 async function localPasswordSession(request, env) {
   const token = cookieValue(request, 'rd_session'); if (!token) return null;
-  const session = await dbFirst(env, "SELECT * FROM security_sessions WHERE token_hash = ? AND auth_method = 'password' AND revoked_at IS NULL AND expires_at > ?", await hashToken(token), Date.now());
-  if (!session) return null;
-  const tech = await dbFirst(env, "SELECT * FROM technicians WHERE user_id = ? AND status = 'active'", session.user_id);
-  if (!tech?.password_hash || Number(tech.password_updated_at) > Number(session.created_at)) return null;
-  const settings = await securitySettings(env);
+  // One fresh indexed lookup retains revocation, account and network policy checks.
+  const row = await dbFirst(env, `SELECT t.*,
+    s.id AS auth_session_id, s.created_at AS auth_created_at,
+    s.last_seen_at AS auth_last_seen_at, s.expires_at AS auth_expires_at,
+    s.reauth_until AS auth_reauth_until,
+    COALESCE(p.session_timeout_minutes,30) AS auth_timeout,
+    COALESCE(p.sensitive_reauth_minutes,5) AS auth_reauth_minutes,
+    COALESCE(p.ip_allowlist,'') AS auth_ip_allowlist
+    FROM security_sessions s JOIN technicians t ON t.user_id=s.user_id AND t.status='active'
+    LEFT JOIN security_settings p ON p.id=t.workspace_id
+    WHERE s.token_hash=? AND s.auth_method='password' AND s.revoked_at IS NULL AND s.expires_at>?`, await hashToken(token), Date.now());
+  if (!row?.password_hash || Number(row.password_updated_at) > Number(row.auth_created_at)) return null;
+  const {auth_session_id,auth_created_at,auth_last_seen_at,auth_expires_at,auth_reauth_until,auth_timeout,auth_reauth_minutes,auth_ip_allowlist,...tech}=row;
+  const session={id:auth_session_id,user_id:tech.user_id,created_at:auth_created_at,last_seen_at:auth_last_seen_at,expires_at:auth_expires_at,reauth_until:auth_reauth_until};
+  const settings={session_timeout_minutes:auth_timeout,sensitive_reauth_minutes:auth_reauth_minutes,ip_allowlist:auth_ip_allowlist};
   if (!ipAllowed(requestIp(request), settings.ip_allowlist)) throw new HttpError(403, 'This network is not allowed by your administrator.');
   return { ...passwordPrincipal(tech), securitySessionId: session.id, reauthUntil: Number(session.reauth_until || 0), localPassword: true, session, securitySettings: settings };
 }
@@ -3256,33 +3657,9 @@ async function passwordAttempt(request, env, email, purpose) {
   const result = await dbRun(env, "INSERT INTO security_events (id,email,event_type,ip_hash,detail_json,created_at) SELECT ?,?,'password.attempt',?,'{}',? WHERE (SELECT COUNT(*) FROM security_events WHERE event_type = 'password.attempt' AND created_at > ? AND ip_hash = ?) < 25 AND (SELECT COUNT(*) FROM security_events WHERE event_type = 'password.attempt' AND created_at > ? AND email = ?) < 10", randomToken('attempt',12), email, ip, now, now-600_000, ip, now-600_000, email);
   if (!result.meta?.changes) throw new HttpError(429,'Too many attempts. Try again in ten minutes.');
 }
-async function confirmPasswordTotp(env, tech, code) {
-  if (!tech.totp_enabled) return true;
-  try { return await verifyTotp(await decryptSecuritySecret(env, tech.totp_secret_encrypted), code); } catch { return false; }
-}
-async function passwordLogin(request, env) {
-  const body = await parseBody(request);
-  const email = cleanText(body.email,200).trim().toLowerCase();
-  const password = typeof body.password === 'string' ? body.password : '';
-  await passwordAttempt(request, env, email, 'login');
-  const tech = await dbFirst(env,'SELECT * FROM technicians WHERE lower(email) = ?',email);
-  const validLength = password.length > 0 && encoder.encode(password).length <= 72;
-  const verified = await verifyPassword(validLength ? password : 'invalid-input', tech?.password_hash || DUMMY_PASSWORD_HASH);
-  if (!validLength || !verified || !tech?.password_hash || tech.status !== 'active' || !tech.user_id || !await confirmPasswordTotp(env,tech,body.code)) {
-    await securityEvent(env,{email},request,'password.login_failed');
-    throw new HttpError(401,'Email, password or authenticator code is incorrect.');
-  }
-  const settings = await securitySettings(env);
-  if (!ipAllowed(requestIp(request), settings.ip_allowlist)) throw new HttpError(403,'This network is not allowed by your administrator.');
-  const token=bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32))), now=Date.now(), id=randomToken('sess',12);
-  const timeout=Math.round(clamp(settings.session_timeout_minutes,5,720,30))*60_000;
-  // A concurrent password reset/disable must invalidate the attempted login.
-  const created=await dbRun(env,"INSERT INTO security_sessions (id,user_id,token_hash,ip_hash,user_agent,created_at,last_seen_at,expires_at,reauth_until,auth_method) SELECT ?,user_id,?,?,?,?,?,?,0,'password' FROM technicians WHERE id = ? AND password_hash = ? AND status = 'active'",id,await hashToken(token),await hashToken(requestIp(request)),cleanText(request.headers.get('user-agent'),300),now,now,now+timeout,tech.id,tech.password_hash);
-  if (!created.meta?.changes) throw new HttpError(401,'Account changed. Please sign in again.');
-  await dbRun(env,'UPDATE technicians SET last_login_at = ?, last_activity_at = ? WHERE id = ?',now,now,tech.id);
-  await securityEvent(env,passwordPrincipal(tech),request,'password.login_succeeded');
-  return json({ok:true},{headers:{'set-cookie':`rd_session=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`}});
-}
+async function confirmPasswordTotp(env,tech,code){return mfa(env).verifyFactor(tech,code);}
+async function passwordLogin(request,env){return mfa(env).login(request);}
+
 async function cleanupPasswordViewers(env, userId, ctx) {
   const devices=await dbAll(env,'SELECT DISTINCT device_id FROM realtime_viewer_leases WHERE owner_user_id = ?',userId);
   for (const row of devices) {
@@ -3299,7 +3676,7 @@ async function changeOwnPassword(request, env, user, ctx) {
   const tech=await dbFirst(env,'SELECT * FROM technicians WHERE id = ?',user.technicianId);
   if(!tech||tech.status!=='active')throw new HttpError(403,'Account is unavailable.');
   if(tech.password_hash && (typeof body.currentPassword!=='string'||encoder.encode(body.currentPassword).length>72||!await verifyPassword(body.currentPassword,tech.password_hash)))throw new HttpError(403,'Current password is incorrect.');
-  if(!await confirmPasswordTotp(env,tech,body.code))throw new HttpError(403,'Enter a valid authenticator code.');
+  if(!await confirmPasswordTotp(env,tech,body.code))throw new HttpError(403,'Enter a valid, unused authenticator or recovery code.');
   const hash=await hashPassword(body.password), now=Date.now();
   const changed=await dbRun(env,"UPDATE technicians SET password_hash = ?, password_updated_at = ? WHERE id = ? AND status = 'active' AND COALESCE(password_hash,'') = ?",hash,now,tech.id,tech.password_hash||'');
   if(!changed.meta?.changes)throw new HttpError(409,'Account changed. Please try again.');
@@ -3309,7 +3686,7 @@ async function changeOwnPassword(request, env, user, ctx) {
     database(env).prepare("UPDATE password_tokens SET used_by = 'password-changed' WHERE technician_id = ? AND used_by IS NULL").bind(tech.id),
   ]);
   await cleanupPasswordViewers(env,user.id,ctx);
-  await securityEvent(env,user,request,'password.changed');
+  await securityEvent(env,user,request,'password.changed');await accountMail(env).notify('password-changed',user.email,ctx);
   return json({ok:true,message:'Password saved. Sign in with your email and new password.'},{headers:{'set-cookie':clearLoginCookie}});
 }
 async function createPasswordLink(request,env,user) {
@@ -3319,7 +3696,7 @@ async function createPasswordLink(request,env,user) {
   const actor=await dbFirst(env,'SELECT * FROM technicians WHERE id = ?',user.technicianId);
   if(!actor?.password_hash)throw new HttpError(409,'Set up your own password before creating account links.');
   if(typeof body.currentPassword!=='string'||encoder.encode(body.currentPassword).length>72||!await verifyPassword(body.currentPassword,actor.password_hash)||!await confirmPasswordTotp(env,actor,body.code))throw new HttpError(403,'Confirm your current password and authenticator code.');
-  const target=await dbFirst(env,"SELECT * FROM technicians WHERE id = ? AND status = 'active'",cleanText(body.technicianId,80));
+  const target=await dbFirst(env,"SELECT * FROM technicians WHERE id = ? AND status = 'active' AND workspace_id = ?",cleanText(body.technicianId,80),user.workspaceId);
   if(!target)throw new HttpError(404,'Active technician not found.');
   const token=bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32))),now=Date.now();
   await database(env).batch([
@@ -3335,7 +3712,7 @@ async function redeemPasswordLink(request,env,ctx) {
   const tokenHash=await hashToken(String(body.token||''));
   const row=await dbFirst(env,'SELECT p.technician_id,t.* FROM password_tokens p JOIN technicians t ON t.id = p.technician_id WHERE p.token_hash = ? AND p.used_by IS NULL AND p.expires_at > ? AND t.status = \'active\'',tokenHash,Date.now());
   if(!row)throw new HttpError(400,'This setup link is invalid, expired or already used.');
-  if(!await confirmPasswordTotp(env,row,body.code))throw new HttpError(403,'Enter the account’s authenticator code.');
+  if(!await confirmPasswordTotp(env,row,body.code))throw new HttpError(403,'Enter a valid, unused authenticator or recovery code.');
   const hash=await hashPassword(body.password), now=Date.now(), operation=randomToken('reset',12), userId=row.user_id||randomToken('local',16);
   const result=await database(env).batch([
     database(env).prepare("UPDATE password_tokens SET used_by = ? WHERE token_hash = ? AND used_by IS NULL AND expires_at > ? AND EXISTS (SELECT 1 FROM technicians WHERE id = password_tokens.technician_id AND status = 'active')").bind(operation,tokenHash,now),
@@ -3346,7 +3723,7 @@ async function redeemPasswordLink(request,env,ctx) {
   ]);
   if(!result[0].meta?.changes||!result[1].meta?.changes)throw new HttpError(400,'This setup link is invalid, expired or already used.');
   await cleanupPasswordViewers(env,userId,ctx);
-  await securityEvent(env,{id:userId,email:row.email},request,'password.reset');
+  await securityEvent(env,{id:userId,email:row.email},request,'password.reset');await accountMail(env).notify('password-changed',row.email,ctx);
   return json({ok:true,message:'Password saved. Sign in with your email and new password.'},{headers:{'set-cookie':clearLoginCookie}});
 }
 async function bootstrapAdministrator(request, env) {
@@ -3364,7 +3741,7 @@ async function bootstrapAdministrator(request, env) {
   const passwordHash=await hashPassword(body.password),now=Date.now();
   const id=randomToken('tech',16),userId=randomToken('local',16);
   // The existence check is repeated inside this single atomic write to prevent two initial admins.
-  const result=await dbRun(env,"INSERT INTO technicians (id,user_id,email,name,role,status,password_hash,password_updated_at,created_at) SELECT ?,?,?,?,'administrator','active',?,?,? WHERE NOT EXISTS (SELECT 1 FROM technicians)",id,userId,email,email,passwordHash,now,now);
+  const result=await dbRun(env,"INSERT INTO technicians (id,user_id,email,name,role,status,password_hash,password_updated_at,created_at,platform_admin) SELECT ?,?,?,?,'administrator','active',?,?,?,1 WHERE NOT EXISTS (SELECT 1 FROM technicians)",id,userId,email,email,passwordHash,now,now);
   if(!result.meta?.changes)throw new HttpError(409,'Setup has already been completed.');
   await securityEvent(env,{id:userId,email},request,'administrator.bootstrapped');
   return json({ok:true});
@@ -3380,7 +3757,12 @@ async function passwordLogout(request,env,ctx) {
 async function router(request, env, ctx) {
   const url = new URL(request.url);
   const { pathname } = url;
-  if (request.headers.get("x-relaydesk-view-only") === "1" && request.method !== "GET" && /^\/api\/admin\/devices\/[^/]+\/(commands|operations|repair|uninstall|revoke|restore|rotate-secret|native-launch|wake|wake-settings|files)(?:\/|$)/.test(pathname)) throw new HttpError(403, "This viewer is view only. Acquire control before changing the remote computer.");
+  if(pathname==='/api/webhooks/resend'&&request.method==='POST')return emailDelivery(env,{HttpError,json}).webhook(request);
+  if (request.headers.get("x-relaydesk-view-only") === "1" && request.method !== "GET" && /^\/api\/admin\/devices\/[^/]+\/(commands|operations|repair|uninstall|revoke|restore|rotate-secret|native-launch|wake|wake-settings|files)(?:\/|$)/.test(pathname)) {
+    const body = /\/commands$/.test(pathname) ? await parseBody(request.clone(),4096) : {};
+    const safeRelease = ["privacy-screen","local-input"].includes(body.type) && body.payload?.enabled === false;
+    if(!safeRelease)throw new HttpError(403, "This viewer is view only. Acquire control before changing the remote computer.");
+  }
   if ((pathname.startsWith("/api/admin/") || pathname === "/api/security/session" || pathname.startsWith("/api/auth/")) && request.method !== "GET") {
     const origin = request.headers.get("origin");
     if ((origin && origin !== url.origin) || request.headers.get("sec-fetch-site") === "cross-site") throw new HttpError(403, "Cross-origin administration requests are not allowed.");
@@ -3389,7 +3771,13 @@ async function router(request, env, ctx) {
   if (pathname === "/relaydesk.webmanifest") return new Response(JSON.stringify(relayDeskManifest), { headers: securityHeaders({ "content-type": "application/manifest+json; charset=utf-8", "cache-control": "public, max-age=3600" }) });
   if (pathname === "/relaydesk-icon.svg") return new Response(relayDeskIcon, { headers: securityHeaders({ "content-type": "image/svg+xml; charset=utf-8", "cache-control": "public, max-age=86400" }) });
   if (pathname === "/relaydesk-sw.js") return new Response(relayDeskServiceWorker, { headers: securityHeaders({ "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache", "service-worker-allowed": "/" }) });
-  if (pathname === "/") return redirect("/join");
+  if (productPaths.includes(pathname) && ["GET", "HEAD"].includes(request.method)) {
+    const plans = pathname === "/" || pathname === "/pricing" ? await publicProductPlans(env) : [];
+    const response = html(productPage(pathname, plans, url.origin, await publicTrialOffer(env),enquiryPublicAddress(env)));
+    return request.method === "HEAD" ? new Response(null, { status: response.status, headers: response.headers }) : response;
+  }
+  if (pathname === "/sitemap.xml" && request.method === "GET") return new Response(productSitemap(url.origin), { headers: securityHeaders({ "content-type": "application/xml; charset=utf-8" }) });
+  if (pathname === "/robots.txt" && request.method === "GET") return new Response("User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /console\nDisallow: /api/\nDisallow: /install\nDisallow: /join\nDisallow: /support\nDisallow: /login\nDisallow: /setup\nDisallow: /signup\nDisallow: /invite\nDisallow: /company/setup\nDisallow: /password/\nDisallow: /account/\nSitemap: " + url.origin + "/sitemap.xml\n", { headers: securityHeaders({ "content-type": "text/plain; charset=utf-8" }) });
   if (pathname === "/join" || pathname === "/support") return html(joinPage());
   if (pathname === "/install") return html(installPage(url.searchParams.get("code")));
   if (pathname === "/setup" && request.method === "GET") {
@@ -3398,7 +3786,61 @@ async function router(request, env, ctx) {
     return html(bootstrapPage());
   }
   if (pathname === "/api/auth/bootstrap" && request.method === "POST") return bootstrapAdministrator(request,env);
-  if (pathname === "/login") return html(passwordPage("login"));
+  if(pathname==="/api/auth/me"&&request.method==="GET"){
+    const user=await requireAdmin(request,env);if(user.nativeLaunchId)throw new HttpError(403,"Use browser sign-in.");
+    const service=saas(env),license=await service.license(user.workspaceId);
+    return json({role:user.role,platformAdmin:user.platformAdmin,name:user.name||user.email,workspace:{id:user.workspaceId,name:license.workspace_name},nextRoute:consoleLanding(user),entitlements:{active:service.entitled(license),features:planFeatures(license.features_json)}});
+  }
+  if(pathname==='/api/public/enquiries'&&request.method==='POST')return enquiries(env).submit(request,ctx);
+  if(pathname==='/api/owner/enquiries'&&request.method==='GET')return enquiries(env).listing(await requireAdmin(request,env),url);
+  const enquiryRoute=pathname.match(/^\/api\/owner\/enquiries\/([a-zA-Z0-9_-]{1,120})$/);
+  if(enquiryRoute&&request.method==='PATCH'){if(request.headers.get('origin')&&request.headers.get('origin')!==url.origin||request.headers.get('sec-fetch-site')==='cross-site')throw new HttpError(403,'Cross-origin request denied.');return enquiries(env).update(await requireAdmin(request,env),request,enquiryRoute[1]);}
+  if(pathname.startsWith("/api/owner/")&&request.method==="GET"){
+    const user=await requireAdmin(request,env);requirePlatform(user);
+    const service=ownerConsole(env,{HttpError,json,invitationSummary:id=>teamInvite(env).summary(id),invitationListing:(id,url)=>teamInvite(env).listing(id,url),saas:saas(env),readFirst:(sql,...values)=>dbFirst(env,sql,...values),readAll:(sql,...values)=>dbAll(env,sql,...values)});
+    if(pathname==="/api/owner/overview")return service.overview(user);
+    if(pathname==="/api/owner/companies")return service.companies(user,url);
+    const match=pathname.match(/^\/api\/owner\/companies\/([^/]+)$/);if(match)return service.details(user,decodeURIComponent(match[1]),url);
+    throw new HttpError(404,"Endpoint not found.");
+  }
+  if(pathname.startsWith("/owner/")||pathname.startsWith("/app/")){
+    const view=consoleView(pathname);if(!view)throw new HttpError(404,"Page not found.");
+    try{
+      const user=await requireAdmin(request,env);if(user.nativeLaunchId)throw new HttpError(403,"Use browser sign-in.");
+      if(pathname.startsWith("/owner/"))requirePlatform(user);
+      else if(['company-overview','company-settings','security','billing','automation','audit'].includes(view))requireRole(user,['administrator']);
+      return adminUiAsset("/admin");
+    }catch(error){
+      if(error.status===401)return html(passwordPage("login",accountMail(env).options()),401);
+      if(error.status===403&&/Administrator MFA is required/.test(error.message))return redirect('/account/mfa');
+      if(error.status===403)return html(forbiddenPage(),403);
+      throw error;
+    }
+  }
+  if (pathname === "/api/auth/options" && request.method === "GET") return json(accountMail(env).options());
+  if (pathname === "/signup" && request.method === "GET") {const offer=await publicTrialOffer(env);return html(accountEntryPage('signup',{...accountMail(env).options(),signupAvailable:Boolean(offer),trialOffer:offer}));}
+  if (pathname === "/signup/verify" && request.method === "GET") return html(passwordPage('verify'));
+  if (pathname === "/password/forgot" && request.method === "GET") return html(accountEntryPage('forgot',accountMail(env).options()));
+  if(pathname==='/company/setup'&&request.method==='GET')return html(invitationPage(true));
+  if(pathname==='/api/auth/company-setup/preview'&&request.method==='POST')return customerSetup(env).preview(request);
+  if(pathname==='/api/auth/company-setup/accept'&&request.method==='POST')return customerSetup(env).accept(request,ctx);
+  const setupInvitationRoute=pathname.match(/^\/api\/admin\/saas\/workspaces\/([^/]+)\/setup-invitation(?:\/(send|resend|revoke|correct))?$/);
+  if(setupInvitationRoute){const user=await requireAdmin(request,env),id=decodeURIComponent(setupInvitationRoute[1]);if(request.method==='GET'&&!setupInvitationRoute[2])return customerSetup(env).status(user,id);if(request.method==='POST'&&setupInvitationRoute[2])return customerSetup(env).change(request,user,id,setupInvitationRoute[2],ctx);throw new HttpError(405,'Method not allowed.');}
+  if(pathname==='/invite'&&request.method==='GET')return html(invitationPage());
+  if(pathname==='/api/auth/invitations/preview'&&request.method==='POST')return teamInvite(env).preview(request);
+  if(pathname==='/api/auth/invitations/accept'&&request.method==='POST')return teamInvite(env).accept(request);
+  if(pathname==='/api/admin/team-invitations'){
+    const user=await requireAdmin(request,env),service=teamInvite(env);
+    if(request.method==='GET')return service.list(user,url);
+    if(request.method==='POST')return service.create(request,user,ctx);
+  }
+  const invitationAction=pathname.match(/^\/api\/admin\/team-invitations\/([^/]+)\/(resend|revoke|correct)$/);
+  if(invitationAction&&request.method==='POST')return teamInvite(env).change(request,await requireAdmin(request,env),decodeURIComponent(invitationAction[1]),invitationAction[2],ctx);
+  if (pathname === "/api/auth/signup" && request.method === "POST") return accountMail(env).signup(request,ctx);
+  if (pathname === "/api/auth/verify-email" && request.method === "POST") return accountMail(env).verify(request,ctx);
+  if (pathname === "/api/auth/forgot-password" && request.method === "POST") return accountMail(env).forgot(request,ctx);
+  if (pathname === "/api/admin/saas/email-status" && request.method === "GET") {const user=await requireAdmin(request,env);if(!user.platformAdmin||user.nativeLaunchId)throw new HttpError(403,'Only the platform administrator can review email delivery.');return json(await accountMail(env).status());}
+  if (pathname === "/login") return html(passwordPage("login",accountMail(env).options()));
   if (pathname === "/password/reset") return html(passwordPage("reset"));
   if (pathname === "/account/password") {
     const local=await localPasswordSession(request,env);
@@ -3406,6 +3848,10 @@ async function router(request, env, ctx) {
     if(!local){const access=await identityAccess(request,env);if(!access.allowed){if(access.user)throw new HttpError(403,"This account is not authorized. Ask your administrator for a setup link.");return redirect("/signin-with-chatgpt?return_to=%2Faccount%2Fpassword");}if(access.user.technician?.password_hash)return redirect("/login");}
     return html(passwordPage("account"));
   }
+  if(pathname==='/api/auth/mfa/verify'&&request.method==='POST')return mfa(env,ctx).finish(request);
+  if(pathname==='/account/mfa'){const user=await requireAdmin(request,env);if(user.nativeLaunchId)throw new HttpError(403,'Use the browser account page.');return html(mfaAccountPage());}
+  if(pathname==='/api/admin/security/mfa'&&request.method==='GET')return mfa(env).status(await requireAdmin(request,env));
+  if(pathname==='/api/admin/security/mfa/codes'&&request.method==='POST')return mfa(env,ctx).regenerate(request,await requireAdmin(request,env));
   if (pathname === "/api/auth/login" && request.method === "POST") return passwordLogin(request,env);
   if (pathname === "/api/auth/reset" && request.method === "POST") return redeemPasswordLink(request,env,ctx);
   if (pathname === "/api/auth/logout" && request.method === "POST") return passwordLogout(request,env,ctx);
@@ -3416,13 +3862,21 @@ async function router(request, env, ctx) {
   if (pathname.startsWith("/console-assets/")) {const asset=adminUiAsset(pathname);if(asset)return asset;}
   if (pathname === "/admin") {
     const local=await localPasswordSession(request,env);
-    if(local)return adminUiAsset("/admin");
+    if(local){if(env.ADMIN_MFA_REQUIRED==='true'&&(local.platformAdmin||local.role==='administrator')&&!local.totpEnabled)return redirect('/account/mfa');return adminUiAsset("/admin");}
     const access=await identityAccess(request,env);
     if(access.allowed&&!access.user.technician?.password_hash)return adminUiAsset("/admin");
-    return html(passwordPage("login"),401);
+    return html(passwordPage("login",accountMail(env).options()),401);
   }
 
   if (pathname === "/api/security/session" && request.method === "POST") return createSecuritySession(request, env);
+  if (pathname === "/api/native/session/close" && request.method === "POST") {
+    const user = await requireAdmin(request, env);
+    if (!user.nativeLaunchId) throw new HttpError(403, "A native viewer session is required.");
+    const leases = await dbAll(env, "SELECT id, generation FROM realtime_viewer_leases WHERE security_session_id = ? AND device_id = ?", user.securitySessionId, user.nativeDeviceId);
+    for (const lease of leases) await stopRealtime(new Request(request.url, {method:"POST", body:JSON.stringify({viewerId:lease.id})}), env, user, user.nativeDeviceId, ctx);
+    await dbRun(env, "UPDATE native_launch_sessions SET revoked_at = ? WHERE id = ?", Date.now(), user.nativeLaunchId);
+    return json({ok:true});
+  }
   if (pathname === "/api/native/launch/redeem" && request.method === "POST") return redeemNativeLaunch(request, env);
 
   if (pathname.startsWith("/downloads/")) {
@@ -3438,17 +3892,39 @@ async function router(request, env, ctx) {
     if (pathname === "/downloads/realtime-renderer.html") return download(realtimeRenderer, "renderer.html", "text/html; charset=utf-8");
   }
 
+  if(pathname==='/api/admin/onboarding'&&request.method==='GET'){
+    const user=await requireAdmin(request,env);requireRole(user,['administrator']);if(user.nativeLaunchId)throw new HttpError(403,'Use browser sign-in.');
+    return json(await workspaceOnboarding(env,user.workspaceId));
+  }
+  if (pathname === "/api/admin/subscription" && request.method === "GET") return saas(env).summary(await requireAdmin(request, env));
+  if (pathname === "/api/admin/saas/workspaces" && ["GET", "POST"].includes(request.method)) {
+    const user = await requireAdmin(request, env), service = saas(env, request, user);if(request.method!=="GET"){requirePlatform(user);requireReauth(user);}
+    return request.method === "GET" ? service.companies(user) : service.createCompany(request, user,ctx);
+  }
+  const subscriptionRoute = pathname.match(/^\/api\/admin\/saas\/subscriptions\/([^/]+)$/);
+  if (subscriptionRoute && request.method === "PATCH") { const user=await requireAdmin(request,env); requirePlatform(user);requireReauth(user);return saas(env,request,user).updateSubscription(request,user,decodeURIComponent(subscriptionRoute[1])); }
+  const reminderRoute=pathname.match(/^\/api\/admin\/saas\/workspaces\/([^/]+)\/subscription-reminders$/);
+  if(reminderRoute&&['GET','PUT'].includes(request.method)){const user=await requireAdmin(request,env);requirePlatform(user);const id=decodeURIComponent(reminderRoute[1]);if(request.method==='PUT'){requireReauth(user);return subscriptionMail(env).save(request,user,id);}return subscriptionMail(env).listing(user,id);}
+  const planRoute = pathname.match(/^\/api\/admin\/saas\/plans\/([^/]+)$/);
+  if (planRoute && request.method === "PUT") { const user=await requireAdmin(request,env); requirePlatform(user);requireReauth(user);return saas(env,request,user).savePlan(request,user,decodeURIComponent(planRoute[1])); }
+  const companySetupRoute = pathname.match(/^\/api\/admin\/saas\/workspaces\/([^/]+)\/setup-link$/);
+  if(companySetupRoute && request.method === "POST") { const user=await requireAdmin(request,env); requirePlatform(user);requireReauth(user);return saas(env,request,user).setupLink(request,user,decodeURIComponent(companySetupRoute[1])); }
+
+  if (pathname === "/theme.js" && request.method === "GET") return new Response(themeScript,{headers:securityHeaders({"content-type":"text/javascript; charset=utf-8"})});
+  if (pathname === "/api/admin/release-readiness" && request.method === "GET") {const user=await requireAdmin(request,env);requirePlatform(user);const release=await activeInstaller(env),bootstrap=await activeInstaller(env,"bootstrap");return json({expectedAgentVersion:CURRENT_NATIVE_AGENT_VERSION,publishedVersion:release?.version||null,...releaseQualification(release),installerPublicationMode:installerPublicationMode(env),bootstrapReady:!!(release&&bootstrap?.fullSha256===release.sha256),realtimeConfigured:realtimeConfig(env).configured,durableSignaling:!!env.SIGNAL_HUB,onlinePayments:false,billingMode:'manual',retentionSchedule:'hourly'});}
   if (pathname === "/api/admin/overview" && request.method === "GET") return adminOverview(env, await requireAdmin(request, env));
   if (pathname === "/api/admin/connection-events" && request.method === "GET") return connectionEvents(env, await requireAdmin(request, env), url);
   const connectionEventRoute = pathname.match(/^\/api\/admin\/devices\/([^/]+)\/connection-events$/);
   if (connectionEventRoute && request.method === "POST") return reportConnectionEvent(request, env, await requireAdmin(request, env), decodeURIComponent(connectionEventRoute[1]));
-  if (pathname === "/api/admin/agents" && request.method === "POST") { const user = await requireAdmin(request, env); requireRole(user, ["administrator"]); return createEnrollment(request, env, user); }
+  if (pathname === "/api/admin/agents" && request.method === "POST") { const user = await requireAdmin(request, env); requireRole(user, ["administrator"]);requireReauth(user); return createEnrollment(request, env, user); }
   if (pathname === "/api/admin/installer-package") {
     const user = await requireAdmin(request, env);
+    if(request.method !== "GET"){requirePlatform(user);requireReauth(user);}
     return installerAdmin(request, env, user, { HttpError, json, audit: (action, detail) => securityEvent(env, user, request, action, detail), publishRelease: release => registerNativeRelease(env, release) });
   }
-  if (pathname === "/api/admin/install-invites" && request.method === "POST") { const user = await requireAdmin(request, env); requireRole(user, ["administrator"]); return createInstallInvite(request, env, user); }
+  if (pathname === "/api/admin/install-invites" && request.method === "POST") { const user = await requireAdmin(request, env); requireRole(user, ["administrator"]);requireReauth(user); return createInstallInvite(request, env, user); }
   if (pathname === "/api/admin/sessions" && request.method === "POST") { const user = await requireAdmin(request, env); requireRole(user, ["administrator", "technician"]); return createSupportSession(request, env, user); }
+  if (pathname === "/api/admin/security/events" && request.method === "GET") return historyService(env).security(await requireAdmin(request,env),url);
   if (pathname === "/api/admin/audit" && request.method === "GET") return auditLog(env, await requireAdmin(request, env), url);
   if (pathname === "/api/admin/audit.csv" && request.method === "GET") return auditCsv(env, await requireAdmin(request, env), url);
   if (pathname === "/api/admin/realtime/ice" && request.method === "GET") return adminIceConfiguration(env, await requireAdmin(request, env));
@@ -3460,8 +3936,8 @@ async function router(request, env, ctx) {
   if (recordingStateRoute && request.method === "POST") return recordingUploadState(request, env, await requireAdmin(request, env), decodeURIComponent(recordingStateRoute[1]));
   if (recordingContentId && ["GET", "PUT"].includes(request.method)) return recordingContent(request, env, await requireAdmin(request, env), recordingContentId);
   if (pathname === "/api/admin/security" && request.method === "GET") { const user = await requireAdmin(request, env); return securityOverview(request, env, user); }
-  if (pathname === "/api/admin/security/totp/setup" && request.method === "POST") return setupTotp(env, await requireAdmin(request, env));
-  if (pathname === "/api/admin/security/totp/confirm" && request.method === "POST") { const user = await requireAdmin(request, env); return confirmTotp(request, env, user); }
+  if (pathname === "/api/admin/security/totp/setup" && request.method === "POST") return setupTotp(request,env,await requireAdmin(request,env));
+  if (pathname === "/api/admin/security/totp/confirm" && request.method === "POST") { const user = await requireAdmin(request, env); return confirmTotp(request, env, user,ctx); }
   if (pathname === "/api/admin/security/reauth" && request.method === "POST") { const user = await requireAdmin(request, env); return reauthenticate(request, env, user); }
   if (pathname === "/api/admin/security/technicians" && request.method === "POST") { const user = await requireAdmin(request, env); return saveTechnician(request, env, user); }
   if (pathname === "/api/admin/security/settings" && request.method === "POST") { const user = await requireAdmin(request, env); return saveSecuritySettings(request, env, user); }
@@ -3488,6 +3964,13 @@ async function router(request, env, ctx) {
   const controlRoute = routeDeviceControl(pathname);
   if (controlRoute && ["GET", "POST"].includes(request.method)) return controlLease(request, env, await requireAdmin(request, env), controlRoute.id, controlRoute.action);
 
+  const inputDevice=pathname.match(/^\/api\/admin\/devices\/([^/]+)\/input-socket$/);
+  if(inputDevice&&request.method==='GET'){
+    const user=await requireAdmin(request,env);if(user.nativeViewOnly||user.role==='viewer'||request.headers.get('x-relaydesk-view-only')==='1')throw new HttpError(403,'Acquire browser control before using live input.');
+    const identity={role:'input-viewer',deviceId:decodeURIComponent(inputDevice[1]),workspaceId:user.workspaceId,technicianId:user.technicianId,sessionId:user.securitySessionId,userId:user.id,ip:requestIp(request),nativeLaunchId:user.nativeLaunchId};
+    await ownedDevice(env,user,identity.deviceId,false,'control');await liveInputAuthority(env,identity);
+    return openLiveInput(request,env,identity);
+  }
   const deviceRoute = routeDevice(pathname);
   if (deviceRoute) {
     const user = await requireAdmin(request, env);
@@ -3560,6 +4043,10 @@ async function router(request, env, ctx) {
   if (pathname === "/api/agent/files/download" && request.method === "GET") return agentFileDownload(request, env, agentId, url);
   if (pathname === "/api/agent/files/upload" && request.method === "POST") return agentFileUpload(request, env, agentId);
   if (pathname === "/api/agent/realtime/state" && ["GET", "POST"].includes(request.method)) return agentRealtimeState(request, env, agentId, ctx);
+  if(pathname==='/api/agent/input'&&request.method==='GET'){
+    const device=await authenticateAgent(request,env,agentId);
+    return openLiveInput(request,env,{role:'input-agent',deviceId:agentId,workspaceId:device.workspace_id,secretHash:device.secret_hash,agentVersion:String(request.headers.get("x-relaydesk-agent-version")||device.agent_version).slice(0,32)});
+  }
   if (pathname === "/api/agent/signal" && request.method === "GET") {
     await authenticateAgent(request, env, agentId);
     return openLiveSignal(request, env, agentId, "agent");
@@ -3572,21 +4059,31 @@ async function router(request, env, ctx) {
 }
 
 export default {
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil((async()=>{try{await subscriptionMail(env).queueDue();}catch{console.warn('Subscription reminder scheduling failed');}try{await accountMail(env).drain();}catch{console.warn('Account email retry failed');}if(event.cron==='*/5 * * * *')return;try{await accountMail(env).cleanup();await mfa(env).cleanup();await enquiries(env).cleanup();}catch{console.warn('Account email cleanup failed');}await cleanupExpiredRecordings(env);await cleanupExpiredTransfers(env);await dbRun(env,"DELETE FROM password_tokens WHERE expires_at < ?",Date.now()-86400000);await dbRun(env,"DELETE FROM security_events WHERE event_type='password.attempt' AND created_at < ?",Date.now()-86400000);const expired=await dbAll(env,"SELECT workspace_id FROM workspace_subscriptions WHERE expires_at<=? OR status NOT IN ('active','trialing')",Date.now());for(const row of expired)await reconcileWorkspaceAccess(env,row.workspace_id);})());
+  },
   async fetch(request, env, ctx) {
-    const timed = /\/(realtime\/(start|state|subscribe|answer)|viewer-bootstrap)$/.test(new URL(request.url).pathname);
-    const localEnv = Object.assign(Object.create(env || null), { _timings: timed ? {} : null });
+    const timed = /\/(realtime\/(start|state|subscribe|answer|ice|keepalive)|viewer-bootstrap)$/.test(new URL(request.url).pathname);
+    const localEnv = Object.assign(Object.create(env || null), { _timings: timed ? {} : null, _startupLicenseReads: timed ? new Map() : null, _ownedDeviceReads: timed ? new Map() : null, _ownedDeviceRows: timed ? new Map() : null, _dbProfile:timed?{roundTrips:0,statements:0,maxMs:0}:null });
     const started = performance.now();
     try {
       const response = await router(request, localEnv, ctx);
       if (timed) {
         addTiming(localEnv, "worker_total", performance.now() - started);
-        response.headers.set("server-timing", Object.entries(localEnv._timings).map(([name, ms]) => `${name};dur=${ms.toFixed(1)}`).join(", "));
+        response.headers.set("server-timing", timingHeader(localEnv));
       }
       return response;
     } catch (error) {
-      const status = error instanceof HttpError ? error.status : 500;
+      const limits = { SAAS_LAST_ADMIN: [409,"Keep at least one active company administrator."], "UNIQUE constraint failed: technicians.email": [409,"This email already has a RelayDesk account."], SAAS_PLAN_BELOW_USAGE: [409,"This plan is below current company usage. Disable extra resources before reducing its limits."], SAAS_DEVICE_LIMIT: [409,"The company device limit has been reached. Upgrade its plan or disable an unused device."], SAAS_TECHNICIAN_LIMIT: [409,"The company account limit has been reached. Upgrade its plan or disable an unused account."], SAAS_SUBSCRIPTION_INACTIVE: [402,"The company subscription is inactive or expired. Ask the platform administrator to renew it."], SAAS_WORKSPACE_NOT_FOUND: [403,"Company workspace is unavailable."], SAAS_WORKSPACE_IMMUTABLE: [409,"Devices and accounts cannot be moved between companies."] };
+      const limit = Object.entries(limits).find(([code]) => String(error?.message || "").includes(code))?.[1];
+      const status = limit ? limit[0] : error instanceof HttpError ? error.status : 500;
       if (status >= 500) console.error("RelayDesk request failed", error);
-      return json({ error: status === 500 ? "RelayDesk could not complete this request." : error.message }, { status });
+      const response = json({ error: limit ? limit[1] : status === 500 ? "RelayDesk could not complete this request." : error.message, ...(error.sfu ? { sfu: error.sfu } : {}) }, { status });
+      if (timed) {
+        addTiming(localEnv, "worker_total", performance.now() - started);
+        response.headers.set("server-timing", timingHeader(localEnv));
+      }
+      return response;
     }
   },
 };
