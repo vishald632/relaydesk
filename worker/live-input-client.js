@@ -1,8 +1,14 @@
 export const liveInputClientScript=String.raw`
   class LiveInputPump {
     constructor(options){this.options=options;this.deviceId='';this.socket=null;this.queue=[];this.sequence=0;this.pending=new Map();this.awaitingAcceptance=new Set();this.ready=false;this.started=false;this.blocked=false;this.suspendedUntil=0;this.flushing=false;this.samples=[];this.timings=new Map();this.stageSamples=[];this.compatibility=false;this.fallbackChain=Promise.resolve();}
-    stop(){if(typeof stopClipboardSync==="function")stopClipboardSync(false);this.clipboardSupported=false;this.ready=false;this.queue=[];this.pending.clear();this.awaitingAcceptance.clear();this.timings.clear();this.samples=[];this.stageSamples=[];clearTimeout(this.timer);clearTimeout(this.connectDeadline);this.connectDeadline=null;this.timer=null;clearInterval(this.ping);const socket=this.socket;this.socket=null;this.deviceId='';this.started=false;this.blocked=false;this.suspendedUntil=0;this.flushing=false;if(socket){socket.onclose=null;try{socket.send(JSON.stringify({type:'input.release'}));socket.close();}catch{}}}
-    start(deviceId){if(this.deviceId===deviceId&&!this.blocked&&(this.compatibility||this.socket&&this.socket.readyState<2))return;this.stop();this.deviceId=deviceId;const version=String(state.selected?.agentVersion||'0').split('.').map(Number);if(version[0]<2||version[0]===2&&(version[1]<6||version[1]===6&&version[2]<12)){this.compatibility=true;this.status('Compatibility input · agent update required');return;}this.compatibility=false;const url=new URL('/api/admin/devices/'+encodeURIComponent(deviceId)+'/input-socket',location.href);url.protocol=url.protocol==='https:'?'wss:':'ws:';const socket=new WebSocket(url);this.socket=socket;this.status('Connecting live input…');this.connectDeadline=setTimeout(()=>{if(this.socket===socket&&!this.ready)this.fail('Live input connection timed out. Reconnect or use compatibility input.','INPUT_CONNECT');},5000);
+    stop(){if(typeof stopClipboardSync==="function")stopClipboardSync(false);this.clipboardSupported=false;this.ready=false;this.queue=[];this.pending.clear();this.awaitingAcceptance.clear();this.timings.clear();this.samples=[];this.stageSamples=[];clearTimeout(this.timer);clearTimeout(this.connectDeadline);this.connectDeadline=null;this.timer=null;clearInterval(this.ping);const socket=this.socket;this.socket=null;this.deviceId='';this.started=false;this.blocked=false;this.suspendedUntil=0;this.flushing=false;if(socket){
+      socket.onclose=null;
+      if(socket.readyState===1)try{socket.send(JSON.stringify({type:'input.release'}));}catch{}
+      try{socket.close();}catch{}
+    }}
+    start(deviceId,recoveryAttempt=false){
+      if(inputRecoveryPaused(deviceId)&&!recoveryAttempt)return;
+      if(this.deviceId===deviceId&&!this.blocked&&(this.compatibility||this.socket&&this.socket.readyState<2))return;this.stop();this.deviceId=deviceId;const version=String(state.selected?.agentVersion||'0').split('.').map(Number);if(version[0]<2||version[0]===2&&(version[1]<6||version[1]===6&&version[2]<12)){this.compatibility=true;this.status('Compatibility input · agent update required');return;}this.compatibility=false;const url=new URL('/api/admin/devices/'+encodeURIComponent(deviceId)+'/input-socket',location.href);url.protocol=url.protocol==='https:'?'wss:':'ws:';const socket=new WebSocket(url);this.socket=socket;this.status('Connecting live input…');this.connectDeadline=setTimeout(()=>{if(this.socket===socket&&!this.ready)this.fail('Live input connection timed out. Reconnect or use compatibility input.','INPUT_CONNECT');},5000);
       socket.onmessage=event=>{if(this.socket!==socket)return;let data;try{data=JSON.parse(event.data)}catch{return;}
         if(data.type?.startsWith('clipboard.')){this.options.clipboard?.(data);return;}
         if(data.type==='input.ready'){this.clipboardSupported=data.clipboardSupported===true;this.ready=true;this.started=true;clearTimeout(this.connectDeadline);this.connectDeadline=null;this.sequence=0;this.ping=setInterval(()=>{if(socket.readyState===1){try{socket.send(JSON.stringify({type:'input.ping'}));}catch{this.fail('Live input disconnected. Reconnecting…','INPUT_TRANSPORT');return;}}const oldest=[...this.pending.values()].find(v=>performance.now()-v>4000);if(oldest!==undefined)this.fail('Remote input acknowledgements stopped. Reconnect before continuing.','INPUT_TIMEOUT');},1000);this.options.connected?.();this.status('Live input');this.flush();}
@@ -14,7 +20,12 @@ export const liveInputClientScript=String.raw`
         }if(performance.now()<this.suspendedUntil)return;this.flush();if(at!==undefined&&!data.discarded){this.stageSamples.push({...timing,executionMs:data.executionMs});this.stageSamples=this.stageSamples.slice(-100);const median=name=>{const values=this.stageSamples.map(v=>v[name]).filter(Number.isFinite).sort((a,b)=>a-b);return values.length?Math.round(values[Math.floor(values.length*.5)]):null;};this.samples.push(performance.now()-at);this.samples=this.samples.slice(-100);const sorted=this.samples.slice().sort((a,b)=>a-b);const stats={transport:'websocket',samples:sorted.length,medianMs:Math.round(sorted[Math.floor(sorted.length*.5)]),p95Ms:Math.round(sorted[Math.min(sorted.length-1,Math.floor(sorted.length*.95))]),executionMs:data.executionMs,acceptanceMedianMs:median('acceptanceMs'),authorizationMedianMs:median('authorizationMs'),serverQueueMedianMs:median('serverQueueMs'),executionMedianMs:median('executionMs')};window.relaydeskInputStats=stats;this.status('Input RTT '+stats.medianMs+' ms · p95 '+stats.p95Ms+' ms');const el=document.getElementById('inputTransportStatus');if(el)el.title='Execution acknowledgement RTT (not video latency). Median acceptance: '+stats.acceptanceMedianMs+' ms; server authorization: '+stats.authorizationMedianMs+' ms; server queue: '+stats.serverQueueMedianMs+' ms; remote execution: '+stats.executionMedianMs+' ms.';}}
         if(data.type==='input.error')this.fail(data.message+(data.code?' ['+data.code+']':''),data.code);
       };
-      socket.onclose=()=>{if(this.socket!==socket)return;this.ready=false;clearInterval(this.ping);this.fail('Live input disconnected. Reconnect and acquire control.','INPUT_TRANSPORT');};socket.onerror=()=>{};
+      socket.onclose=event=>{
+        if(this.socket!==socket)return;
+        const refusal=['INPUT_AUTHORITY','INPUT_PROTOCOL','INPUT_RATE_LIMIT'].includes(event?.reason);
+        this.fail(refusal?'Live input stopped. Check access and acquire control again.':'Live input disconnected.',refusal?event.reason:'INPUT_TRANSPORT');
+      };
+      socket.onerror=()=>{};
     }
     status(text){const el=document.getElementById('inputTransportStatus');if(el)el.textContent=text;}
     fail(message,code){if(this.blocked)return;this.blocked=true;clearTimeout(this.connectDeadline);this.connectDeadline=null;this.ready=false;this.queue=[];this.pending.clear();this.awaitingAcceptance.clear();clearInterval(this.ping);try{this.socket?.close()}catch{}if(typeof stopClipboardSync==="function")stopClipboardSync(false);this.status('Input paused · reconnect');this.options.failed(message,code);}
@@ -49,18 +60,99 @@ export const liveInputClientScript=String.raw`
       }
     }
   }
-  function cancelInputRecovery(){state.inputRecoveryDeviceId='';state.inputRecoveryEpoch=(state.inputRecoveryEpoch||0)+1;clearTimeout(state.inputRecoveryTimer)}
+  function inputRecoveryPaused(deviceId=state.selected?.id){
+    return !!deviceId&&state.inputPausedDeviceId===deviceId;
+  }
+  function cancelInputRecovery(){
+    state.inputRecoveryDeviceId='';
+    state.inputPausedDeviceId='';
+    state.inputRecoveryEpoch=(state.inputRecoveryEpoch||0)+1;
+    clearTimeout(state.inputRecoveryTimer);
+    state.inputRecoveryTimer=null;
+  }
+  function pauseLiveInput(deviceId,message){
+    cancelInputRecovery();
+    state.inputPausedDeviceId=deviceId;
+    liveInput.status("Input paused · acquire control");
+    if(typeof syncViewerMode==="function")syncViewerMode();
+    toast(message,true);
+  }
   function recoverLiveInput(deviceId){
-    if(!state.streaming||state.viewerReadOnly||!state.selected||state.selected.id!==deviceId)return;
-    if(Date.now()-(state.inputRecoveryWindow||0)>30000){state.inputRecoveryWindow=Date.now();state.inputRecoveryAttempts=0}
-    if((state.inputRecoveryAttempts=(state.inputRecoveryAttempts||0)+1)>2){cancelInputRecovery();liveInput.status('Input paused · acquire control');return;}
+    if(!state.streaming||state.viewerReadOnly||state.wantsControl===false||state.selected?.id!==deviceId){
+      cancelInputRecovery();
+      return;
+    }
+    if(state.inputRecoveryWindowDeviceId!==deviceId||Date.now()-(state.inputRecoveryWindow||0)>30000){
+      state.inputRecoveryWindowDeviceId=deviceId;
+      state.inputRecoveryWindow=Date.now();
+      state.inputRecoveryAttempts=0;
+    }
+    const count=state.inputRecoveryAttempts=(state.inputRecoveryAttempts||0)+1;
+    if(count>2){
+      pauseLiveInput(deviceId,"Live input could not reconnect. Select Acquire control to try again.");
+      return;
+    }
     state.inputRecoveryDeviceId=deviceId;
-    var epoch=state.inputRecoveryEpoch=(state.inputRecoveryEpoch||0)+1;
+    state.inputPausedDeviceId=deviceId;
+    const epoch=state.inputRecoveryEpoch=(state.inputRecoveryEpoch||0)+1;
+    const viewer=state.realtimeContext,revision=state.controlRevision;
+    const sameViewer=()=>epoch===state.inputRecoveryEpoch&&state.selected?.id===deviceId&&state.streaming&&
+      state.realtimeContext===viewer&&state.controlRevision===revision&&!state.viewerReadOnly&&state.wantsControl!==false;
+    clearTimeout(state.inputRecoveryTimer);
     liveInput.status("Reconnecting input…");
     state.inputRecoveryTimer=setTimeout(async function(){
-      if(epoch!==state.inputRecoveryEpoch||!state.streaming||!state.selected||state.selected.id!==deviceId||state.viewerReadOnly||liveInput.ready)return;
-      try{var control=await api('/api/admin/devices/'+encodeURIComponent(deviceId)+'/control/acquire',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});if(epoch===state.inputRecoveryEpoch&&state.selected?.id===deviceId){if(!control.isController){cancelInputRecovery();liveInput.status('Input paused · acquire control')}updateControlState(control)}}catch(error){if(epoch===state.inputRecoveryEpoch){if(![401,403,428].includes(error.status))recoverLiveInput(deviceId);else{cancelInputRecovery();liveInput.status('Input paused · acquire control')}}}
-    },state.inputRecoveryAttempts===1?1200:3000);
+      if(!sameViewer()||liveInput.ready)return;
+      try{
+        // Leave any reauthentication prompt to an explicit user action.
+        const control=await api('/api/admin/devices/'+encodeURIComponent(deviceId)+'/control/acquire',{
+          method:'POST',headers:{'content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(5000)
+        },true);
+        if(!sameViewer())return;
+        if(!control.isController){
+          pauseLiveInput(deviceId,"Control is unavailable. Check who has control before retrying.");
+          updateControlState(control);
+          return;
+        }
+        updateControlState(control,true);
+      }catch(error){
+        if(!sameViewer())return;
+        if([401,403,428].includes(error.status))pauseLiveInput(deviceId,"Your session or permissions changed. Sign in or acquire control again.");
+        else recoverLiveInput(deviceId);
+      }
+    },count===1?1200:3000);
   }
-  const liveInput=new LiveInputPump({fallback:(payload,deviceId)=>api('/api/admin/devices/'+encodeURIComponent(deviceId)+'/commands',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({type:'input',payload})}),clipboard:message=>handleClipboardMessage(message),connected:()=>{cancelInputRecovery();var ctx=state.realtimeContext;if(ctx&&realtimeCurrent(ctx)&&liveInput.deviceId===state.selected?.id&&!ctx.inputReadyReported){ctx.inputReadyReported=true;startupTiming(ctx,"input_ready");reportViewerConnection(ctx,"input_ready",{startupMs:ctx.startupTimes?.input_ready})}},suspended:()=>window.dispatchEvent(new Event('relaydesk-release-input')),failed:(message,code)=>{const deviceId=state.selected?.id,canRecover=(state.controlMode==='controller'||state.inputRecoveryDeviceId===deviceId)&&['INPUT_TRANSPORT','INPUT_TIMEOUT','INPUT_CONNECT','INPUT_BACKLOG','INPUT_AGENT_OFFLINE','INPUT_EXECUTION','INPUT_EXECUTION_FAILED','INPUT_EXECUTION_BUDGET'].includes(code);window.dispatchEvent(new Event('relaydesk-release-input'));updateControlState({mode:'available'});toast(message,true);if(canRecover&&deviceId)recoverLiveInput(deviceId);else{cancelInputRecovery();liveInput.status('Input paused · acquire control')}}});
+  const liveInput=new LiveInputPump({
+    fallback:(payload,deviceId)=>api('/api/admin/devices/'+encodeURIComponent(deviceId)+'/commands',{
+      method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({type:'input',payload})
+    }),
+    clipboard:message=>handleClipboardMessage(message),
+    connected:()=>{
+      const recovering=inputRecoveryPaused(liveInput.deviceId);
+      cancelInputRecovery();
+      if(recovering&&state.controlMode==="controller"){
+        updateControlState({mode:state.controlMode,isController:true,controller:state.controlOwner});
+      }
+      const ctx=state.realtimeContext;
+      if(ctx&&realtimeCurrent(ctx)&&liveInput.deviceId===state.selected?.id&&!ctx.inputReadyReported){
+        ctx.inputReadyReported=true;
+        startupTiming(ctx,"input_ready");
+        reportViewerConnection(ctx,"input_ready",{startupMs:ctx.startupTimes?.input_ready});
+      }
+    },
+    suspended:()=>window.dispatchEvent(new Event('relaydesk-release-input')),
+    failed:(message,code)=>{
+      const deviceId=state.selected?.id;
+      const requested=(state.controlMode==='controller'||state.inputRecoveryDeviceId===deviceId)&&
+        !state.viewerReadOnly&&state.wantsControl!==false&&state.streaming;
+      const transient=['INPUT_TRANSPORT','INPUT_TIMEOUT','INPUT_CONNECT','INPUT_BACKLOG','INPUT_AGENT_OFFLINE',
+        'INPUT_SERVER_ERROR','INPUT_EXECUTION','INPUT_EXECUTION_FAILED','INPUT_EXECUTION_BUDGET'].includes(code);
+      if(!deviceId)return;
+      state.inputPausedDeviceId=deviceId;
+      if(requested&&transient)state.inputRecoveryDeviceId=deviceId;
+      window.dispatchEvent(new Event('relaydesk-release-input'));
+      updateControlState({mode:'available'});
+      if(requested&&transient)recoverLiveInput(deviceId);
+      else pauseLiveInput(deviceId,message);
+    }
+  });
 `;

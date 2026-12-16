@@ -41,3 +41,23 @@ function harness(role='technician') {
  await h.context.takeControl(false,true);assert.equal(h.requests.length,1,'A permission denial does not generate an acquisition retry loop');
 }
 console.log('Viewer control passed: automatic acquisition, view-only switching, clipboard/safety cleanup, single-controller contention and late response safety.');
+
+// A technician can explicitly retry their input channel without a takeover.
+{
+ const h=harness();
+ h.context.inputRecoveryPaused=()=>true;
+ h.context.cancelInputRecovery=()=>{h.context.inputRecoveryPaused=()=>false;};
+ h.state.inputRecoveryDeviceId='pc';
+ h.context.updateControlState({mode:'available'});
+ assert.equal(h.elements.get('takeControl').hidden,true,'Manual acquisition appears during automatic recovery');
+ h.state.inputRecoveryDeviceId='';
+ h.context.updateControlState({mode:'available'});
+ const retry=h.elements.get('takeControl');
+ assert.equal(retry.hidden,false);
+ assert.equal(retry.disabled,false);
+ assert.equal(retry.textContent,'Acquire control');
+ await h.context.takeControl(false,false);
+ assert.equal(h.requests.at(-1).body.force,false);
+ assert.equal(h.elements.get('takeControl').hidden,true);
+}
+console.log('Browser retry button passed: available to a technician after terminal pause, no forced acquisition, and hidden while retrying.');

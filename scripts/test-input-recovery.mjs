@@ -2,15 +2,15 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {liveInputClientScript} from '../worker/live-input-client.js';
 function harness(){
- const timers=new Map(),requests=[],sockets=[],status={};let next=0;
+ const timers=new Map(),requests=[],sockets=[],status={};let next=0;const messages=[];
  class Socket{constructor(){this.readyState=1;this.bufferedAmount=0;this.sent=[];sockets.push(this)}send(s){this.sent.push(JSON.parse(s))}close(){this.readyState=3}}
  const state={streaming:true,controlMode:'controller',selected:{id:'pc',agentVersion:'2.6.13'}};
- const h={state,timers,requests,sockets,clipboardStops:0,response:{mode:'controller',isController:true}};
- const context=vm.createContext({state,WebSocket:Socket,URL,Event,Map,Set,Date,Math,Error,performance:{now:()=>h.clock??1},location:{href:'https://example.test/admin'},document:{getElementById:()=>status},window:{dispatchEvent(){}},toast(){},
+ const h={state,timers,requests,sockets,messages,clipboardStops:0,response:{mode:'controller',isController:true}};
+ const context=vm.createContext({state,WebSocket:Socket,URL,Event,Map,Set,Date,Math,Error,performance:{now:()=>h.clock??1},location:{href:'https://example.test/admin'},document:{getElementById:()=>status},window:{dispatchEvent(){}},AbortSignal,toast(message){messages.push(message)},
  setTimeout:(fn,ms)=>{timers.set(++next,{fn,ms});return next},clearTimeout:id=>timers.delete(id),setInterval:()=>0,clearInterval(){},
  api:async(path,options)=>{requests.push({path,body:JSON.parse(options.body)});if(h.error)throw h.error;return h.response},
  stopClipboardSync(){h.clipboardStops++},
- updateControlState(value){state.controlMode=value.mode;if(value.isController)context.pump.start('pc');else context.pump.stop()}
+ updateControlState(value,recoveryAttempt){state.controlMode=value.mode;if(value.isController)context.pump.start('pc',recoveryAttempt);else context.pump.stop()}
  });
  vm.runInContext(liveInputClientScript+';globalThis.pump=liveInput;',context);
  context.pump.start('pc');sockets[0].onmessage({data:JSON.stringify({type:'input.ready'})});
@@ -65,3 +65,38 @@ for(const code of ['INPUT_LOCAL_PAUSED','INPUT_OS_BLOCKED','INPUT_ACTION_FAILED'
  assert.equal(h.timers.size,0,'A local Windows restriction automatically retried');assert.equal(h.state.controlMode,'available');
 }
 console.log('Native outcome browser handling passed: transient pause, no replay, clipboard preserved, local restrictions stop recovery.');
+
+// Refreshing the control lease or interacting during a retry does not create a competing socket.
+{
+ const h=harness();
+ h.sockets[0].onclose();
+ assert.equal(h.messages.length,0,'Dropped connection showed an error while retrying');
+ h.context.updateControlState({mode:'controller',isController:true});
+ h.context.pump.start('pc');
+ assert.equal(h.sockets.length,1,'A control refresh bypassed the recovery schedule');
+ await h.recover();
+ assert.equal(h.sockets.length,2);
+ h.sockets[1].onmessage({data:JSON.stringify({type:'input.ready'})});
+ assert.equal(h.messages.length,0,'A recovered connection left an error message');
+ assert.equal(h.status.textContent,'Live input');
+ assert.equal(h.context.inputRecoveryPaused('pc'),false);
+}
+{
+ const h=harness();
+ h.sockets[0].onclose();
+ await h.recover();h.sockets[1].onclose();
+ await h.recover();h.sockets[2].onclose();
+ assert.equal(h.messages.length,1,'A terminal failure must show one warning');
+ h.context.updateControlState({mode:'controller',isController:true});
+ assert.equal(h.sockets.length,3,'A control refresh restarted exhausted retries');
+ h.context.cancelInputRecovery();
+ h.context.updateControlState({mode:'controller',isController:true});
+ assert.equal(h.sockets.length,4,'An explicit reconnect must be possible');
+}
+{
+ const h=harness();
+ h.sockets[0].onclose({reason:'INPUT_AUTHORITY'});
+ assert.equal(h.timers.size,0,'A close frame reporting revoked authority must not start an automatic retry');
+ assert.equal(h.context.inputRecoveryPaused('pc'),true);
+}
+console.log('Input reconnect passed: no premature warning, guarded retry through control refresh, manual retry after exhaustion, and authority close handling.');
