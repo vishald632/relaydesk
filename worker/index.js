@@ -1,3 +1,4 @@
+import {testBilling} from "./test-billing.js";
 import {readBoundedBody,readBoundedJson} from './request-body.js';
 import {eventHistory} from './event-history.js';
 import {validateSecurityPolicy} from './security-policy.js';
@@ -27,7 +28,7 @@ import { bootstrapPage } from "./bootstrap-page.js";
 import { passwordPage } from "./auth-pages.js";
 import { capabilitiesFor, supportsCommand, supportsOperation, matchingWakeAdapter } from "./device-capabilities.js";
 import { activeInstaller, installerAdmin, installerDownload } from "./installer-package.js";
-import { forbiddenPage, installPage, joinPage, notFoundPage, signInPage } from "./pages.js";
+import { forbiddenPage, installPage, joinPage, quickSupportPage, notFoundPage, signInPage } from "./pages.js";
 import { agentReadme, agentScript, configExample, installScript, realtimeMain, realtimePackage, realtimePreload, realtimeRenderer } from "./agent-assets.js";
 import { adminUiAssets } from "./admin-ui-assets.js";
 import { describeSfuFailure } from "./sfu-errors.js";
@@ -1406,7 +1407,7 @@ async function viewerBootstrap(env, user, deviceId) {
   return json({ device: {...summarizeDevice(device, env),permissions:{canControl}}, current: { role: user.role, userId: user.id, name: user.name || "Technician", features:planFeatures((await saas(env).license(user.workspaceId)).features_json) }, readiness: { configured: realtimeConfig(env).configured, agentOnline: Date.now() - Number(realtime.agent_seen_at) < AGENT_ONLINE_MS, localPaused: Boolean(realtime.local_paused), nativeFallbackAvailable: Number(String(device.agent_version || "").split(".")[0]) >= 2 } });
 }
 
-async function adminOverview(env, user) {
+async function adminOverview(env, user, searchParams) {
   const subscription = await saas(env).license(user.workspaceId);
   const deviceQuery = user.role === "administrator"
     ? dbAll(env, "SELECT * FROM devices WHERE workspace_id = ? AND revoked_at IS NULL ORDER BY name COLLATE NOCASE", user.workspaceId)
@@ -1440,8 +1441,41 @@ async function adminOverview(env, user) {
   const onlineControllers = deviceRows.filter((row) => row.last_seen_at && now - Number(row.last_seen_at) < AGENT_ONLINE_MS).length;
   const onlineMediaAgents = visibleRealtime.filter((row) => row.agent_seen_at && now - Number(row.agent_seen_at) < AGENT_ONLINE_MS).length;
   const readyPublishers = visibleRealtime.filter((row) => row.publisher_connected_at && !row.last_error).length;
+  const summarize = row => ({ ...summarizeDevice(row, env), permissions:{canControl:user.role==="administrator" || (user.role==="technician"&&controlIds.has(row.id))},
+    updateAvailable: versionIsOlder(row.agent_version, updateRelease?.version || CURRENT_NATIVE_AGENT_VERSION),
+    automaticUpdateConfigured: Boolean(policy.enabled && updateRelease), updateRing: updateRings.get(row.id) || "general", groups: groups.get(row.id) || [] });
+  let visibleRows = deviceRows;
+  let fleet, selectedDevice;
+  if (searchParams?.get("fleet") === "1") {
+    const search = cleanText(searchParams.get("search"), 160).toLowerCase();
+    const group = cleanText(searchParams.get("group"), 96) || "all";
+    const status = searchParams.get("status");
+    const pageSize = 25;
+    const online = row => Boolean(row.last_seen_at && now - Number(row.last_seen_at) < AGENT_ONLINE_MS);
+    const attention = row => {
+      const diagnostics = safeParse(row.diagnostics_json,{});
+      return versionIsOlder(row.agent_version,updateRelease?.version || CURRENT_NATIVE_AGENT_VERSION) ||
+        [diagnostics.controller,diagnostics.autoHd,diagnostics.update].some(value => /^(failed|error|missing)$/i.test(value?.state || ""));
+    };
+    const filtered = deviceRows.filter(row => {
+      const membership = groups.get(row.id) || [];
+      if(group!=="all"&&!membership.some(entry=>entry.id===group))return false;
+      if(status==="online"&&!online(row)||status==="offline"&&online(row)||status==="attention"&&!attention(row))return false;
+      return !search || [row.name,row.hostname,row.platform,row.agent_version,...membership.map(item=>item.name)].join(" ").toLowerCase().includes(search);
+    });
+    const pages = Math.max(1,Math.ceil(filtered.length/pageSize));
+    const page = Math.min(pages,Math.max(1,Math.floor(Number(searchParams.get("page"))||1)));
+    visibleRows = filtered.slice((page-1)*pageSize,page*pageSize);
+    const selected = deviceRows.find(row=>row.id===searchParams.get("selected"));
+    if(selected&&!visibleRows.some(row=>row.id===selected.id))selectedDevice=summarize(selected);
+    const visibleGroups = new Map([...groups.values()].flat().map(item=>[item.id,item]));
+    fleet = {total:filtered.length, page, pages, enrolled:deviceRows.length+disabledRows.length,
+      online:onlineControllers, attention:deviceRows.filter(attention).length,
+      groups:[...visibleGroups.values()].sort((a,b)=>a.name.localeCompare(b.name))};
+  }
   return json({
-    devices: deviceRows.map((row) => ({ ...summarizeDevice(row, env), permissions:{canControl:user.role==="administrator" || (user.role==="technician"&&controlIds.has(row.id))}, latestAgentVersion: updateRelease?.version || CURRENT_NATIVE_AGENT_VERSION, updateAvailable: versionIsOlder(row.agent_version, updateRelease?.version || CURRENT_NATIVE_AGENT_VERSION), automaticUpdateConfigured: Boolean(policy.enabled && updateRelease), updateRing: updateRings.get(row.id) || "general", groups: groups.get(row.id) || [] })),
+    devices: visibleRows.map(summarize),
+    fleet, selectedDevice,
     disabledDevices: disabledRows.map((row) => summarizeDevice(row, env)),
     latestAgentVersion: CURRENT_NATIVE_AGENT_VERSION,
     openSessions: Number(openSessions?.count || 0),
@@ -2044,6 +2078,11 @@ async function stopRealtime(request, env, user, deviceId, ctx) {
   return json({ ok: true, streamStopped: Boolean(stopped), warmStandby: standby, safetyReleased: Boolean(safetyReleased) });
 }
 
+function monitorCaptureState(row) {
+  if (!row.publisher_connected_at || !row.monitor_ready_revision || row.monitor_ready_revision !== row.updated_at) return null;
+  return {type:"monitor.capture_ready",generation:Number(row.generation),monitorId:row.monitor_id,monitorRevision:Number(row.monitor_ready_revision)};
+}
+
 async function adminRealtimeState(env, user, deviceId, startupOnly = false) {
   const device = await ownedDevice(env, user, deviceId);
   if (startupOnly) {
@@ -2052,7 +2091,7 @@ async function adminRealtimeState(env, user, deviceId, startupOnly = false) {
       FROM realtime_streams r LEFT JOIN device_control_leases c ON c.device_id=r.device_id AND c.expires_at>?
       WHERE r.device_id=?`,Date.now(),deviceId);
     const row=snapshot||await ensureRealtimeRow(env,deviceId);
-    return json({desiredActive: realtimeActive(row), localPaused: Boolean(row.local_paused), generation: Number(row.generation), publisherReady: Boolean(realtimeActive(row) && row.publisher_session_id && row.publisher_connected_at && row.quality_profile !== "standby"), publisherSessionId: row.publisher_session_id || null, lastError: row.last_error || null, control: controlLeaseJson(safeParse(snapshot?.control_json,null), user)});
+    return json({desiredActive: realtimeActive(row), localPaused: Boolean(row.local_paused), generation: Number(row.generation), publisherReady: Boolean(realtimeActive(row) && row.publisher_session_id && row.publisher_connected_at && row.quality_profile !== "standby"), publisherSessionId: row.publisher_session_id || null, lastError: row.last_error || null, monitorCapture: monitorCaptureState(row), control: controlLeaseJson(safeParse(snapshot?.control_json,null), user)});
   }
   const row = await ensureRealtimeRow(env, deviceId);
   const diagnostics = safeParse(device.diagnostics_json, {});
@@ -2081,6 +2120,7 @@ async function adminRealtimeState(env, user, deviceId, startupOnly = false) {
     targetFps: Number(row.target_fps),
     maxWidth: Number(row.max_width),
     monitorId: row.monitor_id,
+    monitorCapture: monitorCaptureState(row),
     warmStandby: Boolean(realtimeActive(row) && row.publisher_connected_at && Number(viewers.n) === 0 && warmIdleMs(env, device) > 0),
     publisherReady: Boolean(realtimeActive(row) && row.publisher_session_id && row.publisher_connected_at && row.quality_profile !== "standby"),
     publisherSessionId: row.publisher_session_id || null,
@@ -2341,6 +2381,10 @@ async function queueRepair(env, user, deviceId) {
 const connectionEventCatalog = {
   connecting: ["Signaling", "info", "Viewer requested a connection."],
   first_frame: ["Video", "info", "Browser received the first playing video frame."],
+  input_ready: ["Control", "info", "The browser input channel is ready."],
+  monitor_frame: ["Video", "info", "Browser observed a frame after the screen request."],
+  monitor_timeout: ["Video", "warning", "The viewer timed out waiting for screen confirmation."],
+  monitor_rejected: ["Video", "warning", "The selected screen could not be requested."],
   network_interrupted: ["Transport", "warning", "Browser reported a temporary transport interruption."],
   recovery_started: ["Recovery", "warning", "Viewer started a reconnect attempt."],
   generation_changed: ["Signaling", "info", "Publisher generation changed; viewer is reconnecting."],
@@ -2358,7 +2402,7 @@ const connectionEventCatalog = {
 function connectionDetail(value) {
   const input = value && typeof value === "object" ? value : {};
   const result = {};
-  for (const [key, max] of Object.entries({ attempt: 1000, httpStatus: 599, width: 7680, height: 4320, fps: 120, latencyMs: 120000, startupMs: 300000, lossPercent: 100, bitrateKbps: 100000, adaptationLevel: 3 })) {
+  for (const [key, max] of Object.entries({ attempt: 1000, httpStatus: 599, width: 7680, height: 4320, fps: 120, latencyMs: 120000, startupMs: 300000, switchMs: 300000, lossPercent: 100, bitrateKbps: 100000, adaptationLevel: 3 })) {
     const number = input[key]; if (typeof number === "number" && Number.isFinite(number) && number >= 0 && number <= max) result[key] = Math.round(number * 100) / 100;
   }
   if (typeof input.warmResume === "boolean") result.warmResume = input.warmResume;
@@ -2407,6 +2451,34 @@ async function connectionEvents(env, user, url) {
   if (user.role !== "administrator") {
     conditions.push("d.revoked_at IS NULL AND (EXISTS (SELECT 1 FROM device_permissions dp WHERE dp.device_id = e.device_id AND dp.technician_id = ? AND dp.can_view = 1) OR EXISTS (SELECT 1 FROM group_permissions gp JOIN device_group_members gm ON gm.group_id = gp.group_id WHERE gm.device_id = e.device_id AND gp.technician_id = ? AND gp.can_view = 1))");
     values.push(user.technicianId, user.technicianId);
+  }
+  if (url.searchParams.get("summary") === "1") {
+    const sample = await dbAll(env, `SELECT e.code, e.viewer_id, e.device_id, e.detail_json, e.created_at FROM connection_events e
+      JOIN devices d ON d.id=e.device_id WHERE ${conditions.join(" AND ")} AND e.source='browser'
+      AND e.code IN ('connecting','first_frame','input_ready','recovery_started','connection_failed','monitor_frame','monitor_timeout','monitor_rejected')
+      ORDER BY e.created_at DESC,e.id DESC LIMIT 500`,...values);
+    const times = (code,key) => sample.filter(row=>row.code===code).map(row=>safeParse(row.detail_json, {})[key])
+      .filter(Number.isFinite).sort((a,b)=>a-b);
+    const metrics = series => ({samples:series.length,medianMs:series.length?series[Math.ceil(series.length/2)-1]:null,
+      p95Ms:series.length?series[Math.ceil(series.length*.95)-1]:null});
+    const pendingRecovery=new Map(),reconnects=[];
+    let reconnectStarted=0;
+    for(const entry of [...sample].reverse()){
+      const key=entry.device_id+":"+entry.viewer_id;
+      if(entry.code==="connecting"||entry.code==="connection_failed")pendingRecovery.delete(key);
+      if(entry.code==="recovery_started"){
+        if(!pendingRecovery.has(key)){pendingRecovery.set(key,entry.created_at);reconnectStarted++}
+      }
+      if(entry.code==="first_frame"&&pendingRecovery.has(key)){
+        reconnects.push(Math.max(0,entry.created_at-pendingRecovery.get(key)));
+        pendingRecovery.delete(key);
+      }
+    }
+    const count = code => sample.filter(row=>row.code===code).length;
+    return json({sampleSize:sample.length,sampleCapped:sample.length===500,days:7,
+      firstFrame:metrics(times("first_frame","startupMs")),inputReady:metrics(times("input_ready","startupMs")),
+      monitorFrame:metrics(times("monitor_frame","switchMs")), reconnect:metrics(reconnects.sort((a,b)=>a-b)),
+      reconnectStarted,monitorTimeouts:count("monitor_timeout"),monitorRejected:count("monitor_rejected")});
   }
   const rows = await dbAll(env, `SELECT e.*, d.name AS device_name FROM connection_events e JOIN devices d ON d.id = e.device_id WHERE ${conditions.join(" AND ")} ORDER BY e.created_at DESC, e.id LIMIT 100`, ...values);
   return json({ events: rows.map((row) => ({ id: row.id, deviceId: row.device_id, deviceName: row.device_name, viewerId: row.viewer_id, source: row.source, generation: row.generation, layer: row.layer, code: row.code, severity: row.severity, message: row.message, createdAt: row.created_at, detail: connectionDetail(safeParse(row.detail_json, {})) })) });
@@ -3114,7 +3186,7 @@ async function agentRealtimePublish(request, env, agentId, ctx) {
     });
     if (publication.sessionDescription?.type !== "answer") throw new HttpError(502, "Cloudflare returned an incomplete video answer.");
     const changed = await dbRun(env,
-      "UPDATE realtime_streams SET publisher_session_id = ?, publisher_mid = ?, publisher_connected_at = NULL, last_error = NULL, updated_at = ? WHERE device_id = ? AND generation = ? AND desired_active = 1 AND local_paused = 0 AND lease_until > ? AND publisher_session_id IS ? AND EXISTS (SELECT 1 FROM devices WHERE id = ? AND revoked_at IS NULL)",
+      "UPDATE realtime_streams SET publisher_session_id = ?, publisher_mid = ?, publisher_connected_at = NULL, monitor_ready_revision = NULL, last_error = NULL, updated_at = ? WHERE device_id = ? AND generation = ? AND desired_active = 1 AND local_paused = 0 AND lease_until > ? AND publisher_session_id IS ? AND EXISTS (SELECT 1 FROM devices WHERE id = ? AND revoked_at IS NULL)",
       session.sessionId, mid, Date.now(), agentId, row.generation, Date.now(), row.publisher_session_id, agentId);
     if (!changed.meta?.changes) throw new HttpError(409, "This realtime stream request was replaced.");
     if (row.publisher_session_id) {
@@ -3142,7 +3214,15 @@ async function agentRealtimeStatus(request, env, agentId) {
   // and selection revision. Older agents omit it; stale callbacks never confirm
   // a later A -> B -> A selection with the same monitor id.
   if (body.connected && body.monitorReady === true && previous?.publisher_session_id === body.sessionId && Number(previous.generation) === Number(body.generation) && previous.monitor_id === body.monitorId && Number(previous.updated_at) === Number(body.monitorRevision))
-    await notifySignalHub(env, agentId, { type: "monitor.capture_ready", generation: Number(body.generation), monitorId: body.monitorId, monitorRevision: Number(body.monitorRevision) });
+  {
+    // Commit readiness for the exact publication before notifying subscribers.
+    // Polling viewers can recover it after a transient signal failure.
+    const confirmed = await dbRun(env, "UPDATE realtime_streams SET monitor_ready_revision = updated_at WHERE device_id = ? AND generation = ? AND publisher_session_id = ? AND monitor_id = ? AND updated_at = ? AND publisher_connected_at IS NOT NULL",
+      agentId, Number(body.generation), body.sessionId, body.monitorId, Number(body.monitorRevision));
+    if (confirmed.meta?.changes) await notifySignalHub(env, agentId, {
+      type: "monitor.capture_ready", generation: Number(body.generation), monitorId: body.monitorId, monitorRevision: Number(body.monitorRevision),
+    });
+  }
   const wasReady = Boolean(previous?.publisher_connected_at && previous.quality_profile !== "standby");
   const isReady = Boolean(body.connected && telemetry.qualityProfile !== "standby");
   if (wasReady !== isReady)
@@ -3418,30 +3498,24 @@ async function agentFrame(request, env, agentId, url) {
 
 async function createSupportSession(request, env, user) {
   await saas(env).requireAccess(user.workspaceId);
-  let code;
-  for (let attempt = 0; attempt < 12; attempt += 1) {
-    code = String(Math.floor(100000 + Math.random() * 900000));
-    const existing = await dbFirst(env, "SELECT id FROM support_sessions WHERE code = ? AND status != 'ended' AND expires_at > ?", code, Date.now());
-    if (!existing) break;
-    code = null;
-  }
-  if (!code) throw new HttpError(503, "Unable to allocate a support code. Please try again.");
   const sessionId = randomToken("session", 10);
   const token = randomToken("admin", 20);
+  const hash = await hashToken(token);
   const createdAt = Date.now();
   const expiresAt = createdAt + SESSION_TTL_MS;
-  await dbRun(
-    env,
-    "INSERT INTO support_sessions (id, code, admin_user_id, admin_token_hash, status, consent_json, created_at, expires_at, workspace_id) VALUES (?, ?, ?, ?, 'waiting', '{}', ?, ?, ?)",
-    sessionId,
-    code,
-    user.id,
-    await hashToken(token),
-    createdAt,
-    expiresAt,
-    user.workspaceId,
-  );
-  await writeAudit(env, { actorType: "admin", actorId: user.id, action: "session.created", targetType: "session", targetId: sessionId, detail: { code, expiresAt } });
+  let code;
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    const nonce = crypto.getRandomValues(new Uint32Array(1))[0];
+    const candidate = String(100000 + nonce % 900000);
+    const inserted = await dbRun(env,
+      `INSERT INTO support_sessions (id, code, admin_user_id, admin_token_hash, status, consent_json, created_at, expires_at, workspace_id)
+       SELECT ?, ?, ?, ?, 'waiting', '{}', ?, ?, ? WHERE NOT EXISTS
+       (SELECT 1 FROM support_sessions WHERE code = ? AND status != 'ended' AND expires_at > ?)`,
+      sessionId, candidate, user.id, hash, createdAt, expiresAt, user.workspaceId, candidate, createdAt);
+    if(inserted.meta?.changes){code=candidate;break}
+  }
+  if (!code) throw new HttpError(503, "Unable to allocate a support code. Please try again.");
+  await writeAudit(env, { actorType: "admin", actorId: user.id, action: "session.created", targetType: "session", targetId: sessionId, detail: { expiresAt } });
   const origin = new URL(request.url).origin;
   return json({ sessionId, code, token, expiresAt, customerUrl: `${origin}/join?code=${code}` }, { status: 201 });
 }
@@ -3479,12 +3553,13 @@ async function joinSupportSession(request, env) {
   const consent = { screenShare: true, chat: Boolean(body.consent?.chat), grantedAt: connectedAt };
   const result = await dbRun(
     env,
-    "UPDATE support_sessions SET customer_token_hash = ?, customer_name = ?, consent_json = ?, status = 'joined', connected_at = ? WHERE id = ? AND customer_token_hash IS NULL",
+    "UPDATE support_sessions SET customer_token_hash = ?, customer_name = ?, consent_json = ?, status = 'joined', connected_at = ? WHERE id = ? AND customer_token_hash IS NULL AND status != 'ended' AND expires_at > ?",
     tokenHash,
     name,
     JSON.stringify(consent),
     connectedAt,
     session.id,
+    connectedAt,
   );
   if (!result.success || Number(result.meta?.changes || 0) !== 1) throw new HttpError(409, "This support session was joined by someone else.");
   await writeAudit(env, { actorType: "customer", actorId: session.id, action: "session.consent_granted", targetType: "session", targetId: session.id, detail: consent });
@@ -3500,7 +3575,7 @@ async function validateSignalPeer(request, env, body) {
   if (!session) throw new HttpError(404, "Support session is unavailable, ended, or expired.");
   if (role === "admin") {
     const user = await requireAdmin(request, env);
-    if (session.admin_user_id !== user.id || session.admin_token_hash !== (await hashToken(token))) throw new HttpError(403, "Session administrator credentials are invalid.");
+    if (user.nativeLaunchId || session.workspace_id !== user.workspaceId || session.admin_user_id !== user.id || session.admin_token_hash !== (await hashToken(token))) throw new HttpError(403, "Session administrator credentials are invalid.");
   } else if (!session.customer_token_hash || session.customer_token_hash !== (await hashToken(token))) {
     throw new HttpError(403, "Customer session credentials are invalid.");
   }
@@ -3510,7 +3585,12 @@ async function validateSignalPeer(request, env, body) {
 
 function validateSignalMessage(value) {
   if (!value || typeof value !== "object") throw new HttpError(400, "A signaling message is required.");
-  if (!["peer-ready", "offer", "answer", "candidate"].includes(value.type)) throw new HttpError(400, "Unsupported signaling message.");
+  if (!["peer-ready", "offer", "answer", "candidate", "chat"].includes(value.type)) throw new HttpError(400, "Unsupported signaling message.");
+  if (value.type === "chat") {
+    const text = typeof value.text === "string" ? value.text.trim() : "";
+    if (!text || text.length > 1000) throw new HttpError(400, "Enter a message of up to 1,000 characters.");
+    return JSON.stringify({type:"chat",text});
+  }
   const serialized = JSON.stringify(value);
   if (encoder.encode(serialized).byteLength > 56 * 1024) throw new HttpError(413, "Signaling message is too large.");
   return serialized;
@@ -3519,6 +3599,8 @@ function validateSignalMessage(value) {
 async function sendSignal(request, env) {
   const body = await parseBody(request);
   const { session, sessionId, role } = await validateSignalPeer(request, env, body);
+  if (body.message?.type === "chat" && !safeParse(session.consent_json,{}).chat)
+    throw new HttpError(409,"Chat is available after the customer joins.");
   const payload = validateSignalMessage(body.message);
   const recipientRole = role === "admin" ? "customer" : "admin";
   const createdAt = Date.now();
@@ -3804,6 +3886,15 @@ async function router(request, env, ctx) {
     const service=saas(env),license=await service.license(user.workspaceId);
     return json({role:user.role,platformAdmin:user.platformAdmin,name:user.name||user.email,workspace:{id:user.workspaceId,name:license.workspace_name},nextRoute:consoleLanding(user),entitlements:{active:service.entitled(license),features:planFeatures(license.features_json)}});
   }
+  if (pathname === "/api/billing/test/webhook" && request.method === "POST")
+    return testBilling(env,{HttpError,json}).webhook(request);
+  if (pathname === "/api/admin/billing/test" && ["GET","POST"].includes(request.method)) {
+    const user = await requireAdmin(request,env);
+    if(user.nativeLaunchId)throw new HttpError(403,"Use browser sign-in.");
+    requireRole(user,["administrator"]);
+    const billing = testBilling(env,{HttpError,json,license:id=>saas(env).license(id)});
+    return request.method === "POST" ? billing.start(user) : billing.status(user);
+  }
   if(pathname==='/api/public/enquiries'&&request.method==='POST')return enquiries(env).submit(request,ctx);
   if(pathname==='/api/owner/enquiries'&&request.method==='GET')return enquiries(env).listing(await requireAdmin(request,env),url);
   const enquiryRoute=pathname.match(/^\/api\/owner\/enquiries\/([a-zA-Z0-9_-]{1,120})$/);
@@ -3815,6 +3906,19 @@ async function router(request, env, ctx) {
     if(pathname==="/api/owner/companies")return service.companies(user,url);
     const match=pathname.match(/^\/api\/owner\/companies\/([^/]+)$/);if(match)return service.details(user,decodeURIComponent(match[1]),url);
     throw new HttpError(404,"Endpoint not found.");
+  }
+  if (pathname === "/app/quick-support" && request.method === "GET") {
+    try {
+      const user = await requireAdmin(request,env);
+      if (user.nativeLaunchId) throw new HttpError(403,"Use browser sign-in.");
+      requireRole(user,["administrator","technician"]);
+      await saas(env).requireAccess(user.workspaceId);
+      return html(quickSupportPage());
+    } catch (error) {
+      if (error.status === 401) return html(passwordPage("login",accountMail(env).options()),401);
+      if (error.status === 403) return html(forbiddenPage(),403);
+      throw error;
+    }
   }
   if(pathname.startsWith("/owner/")||pathname.startsWith("/app/")){
     const view=consoleView(pathname);if(!view)throw new HttpError(404,"Page not found.");
@@ -3925,7 +4029,7 @@ async function router(request, env, ctx) {
 
   if (pathname === "/theme.js" && request.method === "GET") return new Response(themeScript,{headers:securityHeaders({"content-type":"text/javascript; charset=utf-8"})});
   if (pathname === "/api/admin/release-readiness" && request.method === "GET") {const user=await requireAdmin(request,env);requirePlatform(user);const release=await activeInstaller(env),bootstrap=await activeInstaller(env,"bootstrap");return json({expectedAgentVersion:CURRENT_NATIVE_AGENT_VERSION,publishedVersion:release?.version||null,...releaseQualification(release),installerPublicationMode:installerPublicationMode(env),bootstrapReady:!!(release&&bootstrap?.fullSha256===release.sha256),realtimeConfigured:realtimeConfig(env).configured,durableSignaling:!!env.SIGNAL_HUB,onlinePayments:false,billingMode:'manual',retentionSchedule:'hourly'});}
-  if (pathname === "/api/admin/overview" && request.method === "GET") return adminOverview(env, await requireAdmin(request, env));
+  if (pathname === "/api/admin/overview" && request.method === "GET") return adminOverview(env, await requireAdmin(request, env), url.searchParams);
   if (pathname === "/api/admin/connection-events" && request.method === "GET") return connectionEvents(env, await requireAdmin(request, env), url);
   const connectionEventRoute = pathname.match(/^\/api\/admin\/devices\/([^/]+)\/connection-events$/);
   if (connectionEventRoute && request.method === "POST") return reportConnectionEvent(request, env, await requireAdmin(request, env), decodeURIComponent(connectionEventRoute[1]));
@@ -4073,7 +4177,7 @@ async function router(request, env, ctx) {
 
 export default {
   async scheduled(event, env, ctx) {
-    ctx.waitUntil((async()=>{try{await subscriptionMail(env).queueDue();}catch{console.warn('Subscription reminder scheduling failed');}try{await accountMail(env).drain();}catch{console.warn('Account email retry failed');}if(event.cron==='*/5 * * * *')return;try{await accountMail(env).cleanup();await mfa(env).cleanup();await enquiries(env).cleanup();}catch{console.warn('Account email cleanup failed');}await cleanupExpiredRecordings(env);await cleanupExpiredTransfers(env);await dbRun(env,"DELETE FROM password_tokens WHERE expires_at < ?",Date.now()-86400000);await dbRun(env,"DELETE FROM security_events WHERE event_type='password.attempt' AND created_at < ?",Date.now()-86400000);const expired=await dbAll(env,"SELECT workspace_id FROM workspace_subscriptions WHERE expires_at<=? OR status NOT IN ('active','trialing')",Date.now());for(const row of expired)await reconcileWorkspaceAccess(env,row.workspace_id);})());
+    ctx.waitUntil((async()=>{try{await subscriptionMail(env).queueDue();}catch{console.warn('Subscription reminder scheduling failed');}try{await accountMail(env).drain();}catch{console.warn('Account email retry failed');}if(event.cron==='*/5 * * * *')return;try{await accountMail(env).cleanup();await mfa(env).cleanup();await enquiries(env).cleanup();}catch{console.warn('Account email cleanup failed');}await cleanupExpiredRecordings(env);await cleanupExpiredTransfers(env);await dbRun(env,"DELETE FROM signal_messages WHERE id IN (SELECT id FROM signal_messages WHERE created_at < ? ORDER BY created_at LIMIT 500)",Date.now()-2*60*60*1000);await dbRun(env,"DELETE FROM password_tokens WHERE expires_at < ?",Date.now()-86400000);await dbRun(env,"DELETE FROM security_events WHERE event_type='password.attempt' AND created_at < ?",Date.now()-86400000);const expired=await dbAll(env,"SELECT workspace_id FROM workspace_subscriptions WHERE expires_at<=? OR status NOT IN ('active','trialing')",Date.now());for(const row of expired)await reconcileWorkspaceAccess(env,row.workspace_id);})());
   },
   async fetch(request, env, ctx) {
     const timed = /\/(realtime\/(start|state|subscribe|answer|ice|keepalive)|viewer-bootstrap)$/.test(new URL(request.url).pathname);

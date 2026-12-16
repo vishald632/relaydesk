@@ -21,7 +21,7 @@ internal interface ILocalAgentUi
 
 internal sealed class AgentRuntime : IDisposable
 {
-    public const string Version = "2.6.16";
+    public const string Version = "2.6.17";
     private AgentConfig _config;
     private DeviceAccessPolicy _accessPolicy = new();
     private readonly ILocalAgentUi _ui;
@@ -44,6 +44,7 @@ internal sealed class AgentRuntime : IDisposable
     private readonly SemaphoreSlim _mediaWake = new(0, 1);
     private readonly SemaphoreSlim _commandWake = new(0, 1);
     private int _mediaWakeRequested;
+    private int _signalingConnected;
     private IReadOnlyList<MonitorDescriptor> _monitors = [];
 
     public AgentRuntime(AgentConfig config, ILocalAgentUi ui)
@@ -105,7 +106,8 @@ internal sealed class AgentRuntime : IDisposable
                 failures = 0;
                 // Poll faster only while a screen is active; retain idle/backoff behavior.
                 var pollDelay = _stream.Active || _nativeMedia.State == NativeMediaPipelineState.Capturing
-                    ? 100 : Math.Clamp(_config.PollIntervalMs, 500, 10_000);
+                    ? (Volatile.Read(ref _signalingConnected) == 1 ? 350 : 100)
+                    : Math.Clamp(_config.PollIntervalMs, 500, 10_000);
                 await _commandWake.WaitAsync(TimeSpan.FromMilliseconds(pollDelay), cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -162,12 +164,14 @@ internal sealed class AgentRuntime : IDisposable
 
     private void WakeForSignal(string type)
     {
+        if (type is "connected" or "disconnected")
+            Volatile.Write(ref _signalingConnected, type == "connected" ? 1 : 0);
         if (type is "realtime.changed" or "connected")
         {
             Interlocked.Exchange(ref _mediaWakeRequested, 1);
             try { _mediaWake.Release(); } catch (SemaphoreFullException) { }
         }
-        if (type is "command.available" or "connected")
+        if (type is "command.available" or "connected" or "disconnected")
             try { _commandWake.Release(); } catch (SemaphoreFullException) { }
     }
 

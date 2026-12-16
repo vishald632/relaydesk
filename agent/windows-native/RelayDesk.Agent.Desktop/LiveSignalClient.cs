@@ -49,6 +49,7 @@ internal sealed class LiveSignalClient(Func<AgentConfig> getConfig, Action<strin
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { return; }
             catch (Exception error) { log($"Live signaling unavailable; using HTTP polling: {error.GetType().Name}"); }
+            finally { wake("disconnected"); }
             try { await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken); }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { return; }
         }

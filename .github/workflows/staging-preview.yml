@@ -1,0 +1,31 @@
+name: RelayDesk staging preview
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: relaydesk-staging
+  cancel-in-progress: false
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/upgrade/reliability-and-release' || github.ref == 'refs/heads/release/dashboard-review'
+    environment: relaydesk-staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: node scripts/test-staging-config.mjs
+      - name: Deploy isolated Worker preview
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PREVIEW_API_TOKEN }}
+          RELAYDESK_PREVIEW_RESOURCES: ${{ secrets.RELAYDESK_PREVIEW_RESOURCES }}
+          RELAYDESK_PREVIEW_SECRETS: ${{ secrets.RELAYDESK_PREVIEW_SECRETS }}
+        run: npm run preview:deploy

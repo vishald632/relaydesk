@@ -9,7 +9,7 @@ namespace RelayDesk.Setup;
 
 internal static class Program
 {
-    public const string ProductVersion = "2.6.16";
+    public const string ProductVersion = "2.6.17";
 
     [STAThread]
     private static int Main(string[] args)

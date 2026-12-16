@@ -8,6 +8,8 @@ body.viewer-window.viewer-layout-ready .monitor-tile strong{overflow:hidden;text
 body.viewer-window.viewer-layout-ready .monitor-tile:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 body.viewer-window.viewer-layout-ready .monitor-strip[aria-busy="true"] .monitor-tile.active{border-style:dashed}
 body.viewer-window.viewer-layout-ready #monitorSwitchStatus{margin:0;font-size:.78rem;line-height:1.5}
+body.viewer-window.viewer-layout-ready .monitor-switch-message{grid-column:1/-1;grid-row:3;display:flex;align-items:center;flex-wrap:wrap;gap:.5rem}
+body.viewer-window.viewer-layout-ready .monitor-switch-message[hidden]{display:none}
 html[data-theme="light"] body.viewer-window.viewer-layout-ready .monitor-strip,html[data-theme="light"] body.viewer-window.viewer-layout-ready .monitor-tile{background:var(--panel);color:var(--text);border-color:var(--line)}
 html[data-theme="light"] body.viewer-window.viewer-layout-ready .monitor-tile.active{border-color:var(--accent);background:var(--panel2)}
 body.viewer-window.viewer-layout-ready .viewer-head{min-height:3.1rem;margin:0;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:.5rem .9rem;display:flex;align-items:center;gap:.6rem;box-shadow:none}
@@ -94,6 +96,12 @@ export const viewerLayoutScript=String.raw`
     // Keep screen controls in the header's normal layout, outside the remote input surface.
     var monitorStrip=$("monitorStrip"),header=document.querySelector(".viewer-head"),headerActions=header.querySelector(".viewer-head-actions");
     if(monitorStrip)header.insertBefore(monitorStrip,headerActions);
+    var monitorMessage=document.createElement("div");
+    monitorMessage.id="monitorSwitchMessage";
+    monitorMessage.className="monitor-switch-message";
+    monitorMessage.hidden=true;
+    monitorMessage.append($("monitorSwitchStatus"),$("confirmMonitor"));
+    header.appendChild(monitorMessage);
     if(window.ResizeObserver)new ResizeObserver(function(){syncMobileViewport();applyViewerScale()}).observe(header);
     document.body.classList.toggle("viewer-touch",(navigator.maxTouchPoints||0)>0||window.matchMedia("(any-pointer:coarse)").matches);
     var display=document.querySelector('[data-panel="Display"]'),input=document.querySelector('[data-panel="Input"]'),settings=$("mobileViewSettingsDrawer");
@@ -109,7 +117,7 @@ export const viewerLayoutScript=String.raw`
     var obsolete=cardFor("rotateSecret").querySelector('a[href="/downloads/repair-relaydesk-realtime.ps1"]');if(obsolete)obsolete.hidden=true;
     var privacyCard=cardFor("privacyButton"),privacyNote=privacyCard.querySelector(".privacy-note");if(privacyNote)privacy.appendChild(privacyNote);privacyCard.hidden=true;
     cardFor("typeText").hidden=true;
-    $("applyQuality").hidden=true;display.prepend($("monitorSwitchStatus"));display.prepend($("monitorSelect").closest("label"));$("toolbarMonitorSelect").closest("label").hidden=true;
+    $("applyQuality").hidden=true;display.prepend($("monitorSelect").closest("label"));$("toolbarMonitorSelect").closest("label").hidden=true;
     var actions=document.createElement("div");actions.className="viewer-display-actions";actions.setAttribute("role","group");actions.setAttribute("aria-label","Display actions");
     ["saveFrame"].forEach(function(id){actions.appendChild($(id))});
     var zoom=document.createElement("div");zoom.className="viewer-zoom-controls";zoom.setAttribute("role","group");zoom.setAttribute("aria-label","Zoom");

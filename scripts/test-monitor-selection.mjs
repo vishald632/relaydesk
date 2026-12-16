@@ -9,12 +9,12 @@ const events=source.split('\n').find(line=>line.includes('$("toolbarMonitorSelec
 function fixture(){
  const select={value:'display-0',options:[{value:'display-0',textContent:'Screen 1'},{value:'display-1',textContent:'Screen 2'}],setAttribute(name,value){this[name]=value}};
  const frameCallbacks=[],timers=new Map();let timerId=0;const video={requestVideoFrameCallback(callback){frameCallbacks.push(callback);return frameCallbacks.length},cancelVideoFrameCallback(){}};
- const toolbar={...select},strip={setAttribute(){}},status={},nodes={monitorSelect:select,toolbarMonitorSelect:toolbar,monitorStrip:strip,monitorSwitchStatus:status,realtimeScreen:video};
+ const toolbar={...select},strip={setAttribute(){}},status={},confirm={},nodes={monitorSelect:select,toolbarMonitorSelect:toolbar,monitorStrip:strip,monitorSwitchStatus:status,realtimeScreen:video,confirmMonitor:confirm};
  const pending=[],messages=[],stored=new Map(),renders=[];
- const state={selected:{id:'pc-a',selectedMonitorId:'display-0',monitors:[{id:'display-0'},{id:'display-1'}]},streaming:true,snapshotMode:false,realtimeContext:{deviceId:'pc-a'}};
+ const state={selected:{id:'pc-a',selectedMonitorId:'display-0',monitors:[{id:'display-0'},{id:'display-1'}]},streaming:true,snapshotMode:false,controlMode:'controller',realtimeContext:{deviceId:'pc-a'}};
  const context={Date,window:{},setTimeout:(fn)=>{timers.set(++timerId,fn);return timerId},clearTimeout:id=>timers.delete(id),state,$:id=>nodes[id],Array,Math,Number,localStorage:{setItem:(key,value)=>stored.set(key,value)},syncToolbarControls(){toolbar.value=select.value},renderMonitorStrip(_monitors,id){renders.push(id)},toast:(...args)=>messages.push(args),displaySettings:()=>({maxWidth:1920}),refreshFrame:async()=>{},commandForDevice(){throw Error('Unexpected snapshot command')},realtimePost(ctx,action,body){return new Promise((resolve,reject)=>pending.push({ctx,action,body,resolve,reject}))}};
  vm.runInNewContext(source.slice(begin,end)+'\n'+events,context);
- return {context,state,select,toolbar,pending,messages,stored,renders,status,frameCallbacks,timers};
+ return {context,state,select,toolbar,pending,messages,stored,renders,status,confirm,frameCallbacks,timers};
 }
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 // Exercise the actual visible select handler, not just a helper called by a test.
@@ -70,7 +70,7 @@ console.log('Monitor selection passed: immediate visible selector, screen 1â†’2â
  assert.equal(f.frameCallbacks.length,0,'Old acknowledgements must not arm browser frame confirmation');
  f.context.monitorCaptureReady(f.state.realtimeContext,{type:'monitor.capture_ready',generation:8,monitorId:'display-1',monitorRevision:101});
  assert.equal(f.frameCallbacks.length,1);assert.match(f.status.textContent,/waiting for a browser frame/);
- f.frameCallbacks[0]();assert.match(f.status.textContent,/video receiving/);assert.equal(f.timers.size,0);
+ f.frameCallbacks[0]();assert.match(f.status.textContent,/Video receiving/);assert.equal(f.timers.size,0);
  assert.equal(f.context.window.relaydeskMonitorTimings.length,1);
 }
 {
@@ -117,8 +117,9 @@ console.log('Monitor readiness passed: accepted/capture/browser stages, stale re
  now=1650;
  f.frameCallbacks[0]();
  const timings=f.context.window.relaydeskMonitorTimings;
- assert.equal(timings.length,1);
- const t=timings[0];
+ assert.equal(timings.length,2);
+ assert.equal(timings[0].outcome,'superseded');
+ const t=timings[1];
  assert.equal(f.pending.length,2);
  assert.equal(t.nextBrowserFrameMs,now-clicked,'Queued monitor timing must include time since selection');
  assert.equal(t.acceptedMs,450);
@@ -150,12 +151,13 @@ console.log('Monitor readiness passed: accepted/capture/browser stages, stale re
  assert.equal(timings[0].captureReadyMs,100);
  assert.equal(timings[0].nextBrowserFrameMs,undefined);
  assert.equal(f.timers.size,0);
- assert.match(f.status.textContent,/timing unavailable/);
+ assert.match(f.status.textContent,/Check the visible screen/);
 }
 // Keep acceptance-only timing accurate on old agents, even as the 30-entry
 // history rolls over. There can be no claim of a received frame.
 {
  const f=fixture();
+ delete f.context.$('realtimeScreen').requestVideoFrameCallback;
  let now=1000;
  f.context.Date={now:()=>now};
  for(let i=0;i<32;i++){
@@ -172,3 +174,30 @@ console.log('Monitor readiness passed: accepted/capture/browser stages, stale re
  assert.ok(history.every(t=>t.queueMs===0&&t.acceptedMs===70&&t.captureReadyMs==null&&t.nextBrowserFrameMs==null));
 }
 console.log('Monitor timing passed: queued selection, repeated clicks, partial browser timings and bounded older-agent history.');
+
+// A matching video callback exposes confirmation while input stays paused.
+{
+ const f=fixture();
+ f.select.value='display-1';const pending=f.select.onchange();
+ assert.equal(f.context.monitorInputPaused(),true);
+ f.pending[0].resolve({ok:true,generation:8,monitorRevision:601,captureConfirmation:true});await pending;
+ f.context.monitorCaptureReady(f.state.realtimeContext,{type:'monitor.capture_ready',generation:8,monitorId:'display-1',monitorRevision:601});
+ assert.equal(f.confirm.hidden,true);
+ f.frameCallbacks[0]();
+ assert.equal(f.context.monitorInputPaused(),true);
+ assert.equal(f.confirm.hidden,false);
+ f.context.confirmVisibleMonitor();
+ assert.equal(f.context.monitorInputPaused(),false);
+}
+{
+ const f=fixture();f.select.options.push({value:'display-2'});
+ f.select.value='display-1';const first=f.select.onchange();
+ f.select.value='display-2';const latest=f.select.onchange();
+ f.pending[0].reject(Error('Screen no longer available.'));
+ await flush();
+ assert.equal(f.pending[1].body.monitorId,'display-2');
+ f.pending[1].resolve({ok:true});await Promise.all([first,latest]);
+ assert.equal(f.select.value,'display-2');
+ assert.equal(f.context.monitorInputPaused(),true);
+}
+console.log('Screen-switch input pause, visual confirmation and newest-eligible-choice recovery passed.');

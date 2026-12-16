@@ -73,7 +73,9 @@ assert.match(runtime, /RequestApproval/);
 assert.match(runtime, /Math\.Clamp\([^\n]+30/);
 assert.match(runtime, /The local user has paused remote access/);
 assert.match(runtime, /LocalConsentDeniedException/);
-assert.match(runtime, /Version = "2\.6\.16"/);
+const declaredVersion=(await readFile(resolve(nativeRoot,"Directory.Build.props"),"utf8")).match(/<Version>(\d+\.\d+\.\d+)<\/Version>/)?.[1];
+assert.ok(declaredVersion,"Declare the Windows agent version in Directory.Build.props");
+assert.ok(runtime.includes('Version = "'+declaredVersion+'"'),"Agent runtime and project versions must match");
 assert.match(runtime, /NativeDeviceReport\.Collect/);
 assert.match(runtime, /CheckForUpdatesAsync/);
 assert.match(runtime, /ServiceIpcClient\.RunAsync/);
@@ -232,7 +234,7 @@ assert.match(serviceUpdater, /--service-update/);
 
 const buildProps = sources.get("Directory.Build.props");
 assert.match(buildProps, /net10\.0-windows/);
-assert.match(buildProps, /<Version>2\.6\.16<\/Version>/);
+assert.ok(buildProps.includes("<FileVersion>"+declaredVersion+".0</FileVersion>"),"Agent file and package versions must match");
 
 const msiBuild = sources.get("build-msi.ps1");
 assert.match(msiBuild, /CertificateThumbprint/);

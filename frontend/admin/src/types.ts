@@ -31,7 +31,9 @@ export type Device = {
   monitors?: Monitor[];
 };
 
+export type FleetQuery = {search:string;group:string;status:string;page:number};
 export type Overview = {
+  fleet?: {total:number;page:number;pages:number;enrolled:number;online:number;attention:number;groups:Array<{id:string;name:string}>};
   devices: Device[];
   disabledDevices: Device[];
   latestAgentVersion: string;
@@ -54,6 +56,7 @@ export type DashboardSnapshot = {
 };
 export type DashboardController = {
   request: (url: string, options?: RequestInit) => Promise<unknown>;
+  setFleetQuery?: (query: FleetQuery) => void;
   refresh: () => Promise<void>; refreshSecurity?: () => Promise<void>; endOwnSession?: () => void; openAuditReport?: (event:{targetId:string;operationId:string}) => Promise<void>; select: (id: string) => void; navigate: (view: View) => void;
   openViewer: (id: string, viewOnly?: boolean) => void; notify: (message: string, error?: boolean) => void;
   repair: () => Promise<void>; resetVideo?: () => Promise<void>; restore: (id: string) => Promise<void>; disable: () => Promise<void>;

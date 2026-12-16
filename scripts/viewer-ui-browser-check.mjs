@@ -141,13 +141,30 @@ export async function checkFleetControls(page,browserName){
  }
  await page.setViewportSize(originalWidth);await page.evaluate(value=>document.documentElement.dataset.theme=value,theme||'dark');
  const snapshot=await page.evaluate(()=>structuredClone(window.__drawerSnapshot));
- await page.evaluate(snapshot=>{const device=snapshot.devices[0];const next={...snapshot,devices:Array.from({length:26},(_,i)=>({...device,id:'pagination-fixture-'+i,name:'Pagination device '+i}))};window.dispatchEvent(new CustomEvent('relaydesk:dashboard',{detail:next}))},snapshot);
- await page.locator('.fleet-pagination').getByRole('button',{name:'Next',exact:true}).waitFor();
- await page.locator('.fleet-pagination').getByRole('button',{name:'Next',exact:true}).click();
- await page.getByRole('button',{name:'Details for Pagination device 25',exact:true}).waitFor();
- assert.equal(await page.locator('.fleet-pagination').getByRole('button',{name:'Next',exact:true}).isDisabled(),true);
- await page.locator('.fleet-pagination').getByRole('button',{name:'Previous',exact:true}).click();
- await page.getByRole('button',{name:'Details for Pagination device 0',exact:true}).waitFor();
- await page.evaluate(snapshot=>window.dispatchEvent(new CustomEvent('relaydesk:dashboard',{detail:snapshot})),snapshot);
+ const devices=Array.from({length:26},(_,i)=>({...snapshot.devices[0],id:'pagination-fixture-'+i,name:'Pagination device '+i}));
+ const payload=pageNumber=>({...snapshot.overview,devices:devices.slice((pageNumber-1)*25,pageNumber*25),
+  fleet:{total:26,page:pageNumber,pages:2,enrolled:26,online:26,attention:0,groups:[]}});
+ const paging='**/api/admin/overview?fleet=1*';
+ const handler=route=>{
+  const params=new URL(route.request().url()).searchParams;
+  return route.fulfill({json:payload(Number(params.get('page'))||1)});
+ };
+ await page.route(paging,handler);
+ try{
+  const overview=payload(1);
+  await page.evaluate(({snapshot,overview})=>{
+   window.dispatchEvent(new CustomEvent('relaydesk:dashboard',{detail:{...snapshot,devices:overview.devices,overview}}));
+  },{snapshot,overview});
+  await page.locator('.fleet-pagination').getByRole('button',{name:'Next',exact:true}).click();
+  await page.getByRole('button',{name:'Details for Pagination device 25',exact:true}).waitFor();
+  assert.equal(await page.locator('.fleet-pagination').getByRole('button',{name:'Next',exact:true}).isDisabled(),true);
+  await page.locator('.fleet-pagination').getByRole('button',{name:'Previous',exact:true}).click();
+  await page.getByRole('button',{name:'Details for Pagination device 0',exact:true}).waitFor();
+ }finally{
+  await page.unroute(paging,handler);
+  const refreshed=page.waitForResponse(response=>new URL(response.url()).pathname==="/api/admin/overview"&&response.ok());
+  await page.getByRole("button",{name:"Refresh dashboard",exact:true}).click();
+  await refreshed;
+ }
  await page.getByRole('button',{name:'Details for Bravo device',exact:true}).waitFor();
 }
