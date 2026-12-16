@@ -1,13 +1,13 @@
-# Combined dashboard review — 2.5.49
+# Combined dashboard review — 2.5.50
 
-The combined candidate includes all six redesign stages, the startup/relay fix, command/upload hardening, Connect batching and video subscription batching. See `docs/releases/hotfix-2.5.49.md`. Screen selection is placed in the top header above the video and applies immediately, supports a queued return to the previous monitor, and remains accessible in compact mode. Production is not changed by the review runner.
+The combined candidate includes all six redesign stages, the startup/relay fix, command/upload hardening, Connect batching and video subscription batching. See `docs/releases/hotfix-2.5.50.md`. Screen selection is placed in the top header above the video and applies immediately, supports a queued return to the previous monitor, and remains accessible in compact mode. Production is not changed by the review runner.
 
 ## Start on Windows
 
 1. Download the combined review ZIP and extract it into a **new** folder.
 2. Double-click **Deploy-Staging.cmd**. Node.js 24 or newer is required. It installs the locked dependencies, checks source/build consistency and reuses the saved setup for `relaydesk-preview-3c7bd3fb`.
 3. If asked for a folder, select the **old RelayDesk preview setup folder**, whose `.relaydesk-preview` directory contains `resources.json` and `secrets.json`. Cloudflare login opens in your own browser only when the CLI is signed out.
-4. Open the printed staging URL and sign in with the **existing preview owner**. If no preview owner was ever created, open that URL followed by `/setup` and use the original `BOOTSTRAP_TOKEN` from the old private `secrets.json` file to create a test owner. Confirm Dashboard **2.5.49**. Production credentials and devices are separate.
+4. Open the printed staging URL and sign in with the **existing preview owner**. If no preview owner was ever created, open that URL followed by `/setup` and use the original `BOOTSTRAP_TOKEN` from the old private `secrets.json` file to create a test owner. Confirm Dashboard **2.5.50**. Production credentials and devices are separate.
 
 The runner automatically checks the current folder and the original preview locations under Downloads. For another location, select it in the folder picker or run:
 
@@ -32,7 +32,7 @@ If cloud sign-in is unavailable, **Review-Local.cmd** starts the synthetic revie
 | PR44 | 2.5.41 | Reviewed security policy and active-login revocation |
 | PR45 | 2.5.42 | Searchable security events, paginated audit history and filtered CSV |
 
-Application baseline: `bc084ac2b1e75505c379f34fce030952dd8c1392`. The review manifest hashes application source and review tooling with normalized LF line endings so Windows extraction is supported. It detects accidental source changes; it is not a signed release attestation. Agent remains **2.6.15**. No new application SQL migration or installer is required for these dashboard changes.
+This review uses application commit `1af1567011a3d41875afaa87fb5fe42b610218d1`. The review manifest hashes application source and review tooling with normalized LF line endings so Windows extraction is supported. It detects accidental source changes; it is not a signed release attestation. Agent **2.6.16** adds capture confirmation and resource reuse. An existing 2.6.15 agent can switch screens and reports request acceptance only. This review requires no SQL migration. Keep the published installer unchanged until Windows packaging and two-display tests pass.
 
 ## Manual review
 
@@ -40,7 +40,7 @@ Use test companies/accounts in the preview. Existing live users/devices are inte
 
 | Review | Expected result |
 | --- | --- |
-| Existing preview owner | Login works; version 2.5.49; existing staging data remains |
+| Existing preview owner | Login works; version 2.5.50; existing staging data remains |
 | Owner overview / Customers | Counts match staging data; search and customer detail links work |
 | Company creation | Create a test company and use its manual setup link when email is unconfigured |
 | Company administration | Company settings show that company; platform email/releases are unavailable to its administrator |

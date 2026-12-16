@@ -31,6 +31,8 @@ internal sealed partial class CloudflareRealtimePublisher : IAsyncDisposable
     private long _disconnectedAt;
     private long _lastWarningAt;
     private long _captureStartedAt;
+    private long _monitorRevision;
+    private long _reportedMonitorRevision;
     private string? _terminalFailure;
     private bool _iceInterrupted;
     private QualityTier? _profile;
@@ -67,6 +69,7 @@ internal sealed partial class CloudflareRealtimePublisher : IAsyncDisposable
         if (!state.DesiredActive) throw new InvalidOperationException("The native stream is not active.");
         Generation = state.Generation;
         MonitorId = state.MonitorId;
+        _monitorRevision = state.MonitorRevision;
         IceExpiresAt = state.IceExpiresAt;
         QualityProfile = ProfileFor(state.TargetFps, state.MaxWidth).Name;
         var initialProfile = ProfileFor(state.TargetFps, state.MaxWidth);
@@ -237,6 +240,7 @@ internal sealed partial class CloudflareRealtimePublisher : IAsyncDisposable
         if (peer is null) return;
         SetIdle(state.Idle, state.LeaseUntil);
         var profile = ProfileFor(state.TargetFps, state.MaxWidth);
+        _monitorRevision = state.MonitorRevision;
         if (!string.Equals(MonitorId, state.MonitorId, StringComparison.Ordinal))
         {
             _capture.Start(state.MonitorId, profile.FramesPerSecond, profile.MaxWidth);
@@ -252,6 +256,17 @@ internal sealed partial class CloudflareRealtimePublisher : IAsyncDisposable
         _log($"Native stream adapted to {profile.Name}: {profile.MaxWidth}px, {profile.FramesPerSecond} FPS, {profile.Bitrate / 1_000} kbps.");
     }
 
+    public async Task ReportMonitorReadyAsync(CancellationToken token)
+    {
+        if (_monitorRevision == _reportedMonitorRevision || Idle) return;
+        var started = Environment.TickCount64;
+        while (_capture.CapturedFrames == 0 && Environment.TickCount64 - started < 3000)
+            await Task.Delay(20, token);
+        if (_capture.CapturedFrames == 0) return; // Regular telemetry retries later.
+        _log($"Native monitor capture ready monitor={MonitorId} revision={_monitorRevision} elapsedMs={Environment.TickCount64 - started}");
+        await TryReportStatusAsync(Connected, token, confirmMonitor: true);
+    }
+
     private void SetIdle(bool idle, long leaseUntil)
     {
         var changed = _standby.Update(idle, leaseUntil, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), enabled =>
@@ -263,9 +278,9 @@ internal sealed partial class CloudflareRealtimePublisher : IAsyncDisposable
         _log(idle ? "Native warm standby: desktop track muted; transport retained until lease expiry." : $"Native warm resume generation={Generation}: existing SFU transport reused.");
     }
 
-    private async Task TryReportStatusAsync(bool connected, CancellationToken cancellationToken, int fps = 0, int bitrateKbps = 0)
+    private async Task TryReportStatusAsync(bool connected, CancellationToken cancellationToken, int fps = 0, int bitrateKbps = 0, bool confirmMonitor = false)
     {
-        try { await ReportStatusAsync(connected, cancellationToken, fps, bitrateKbps); }
+        try { await ReportStatusAsync(connected, cancellationToken, fps, bitrateKbps, confirmMonitor); }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (HttpRequestException error) when (error.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
         {
@@ -283,7 +298,7 @@ internal sealed partial class CloudflareRealtimePublisher : IAsyncDisposable
         _log($"Native telemetry temporarily unavailable; media is retained: {error.Message}");
     }
 
-    private async Task ReportStatusAsync(bool connected, CancellationToken cancellationToken, int fps = 0, int bitrateKbps = 0)
+    private async Task ReportStatusAsync(bool connected, CancellationToken cancellationToken, int fps = 0, int bitrateKbps = 0, bool confirmMonitor = false)
     {
         await _statusGate.WaitAsync(cancellationToken);
         try
@@ -291,9 +306,13 @@ internal sealed partial class CloudflareRealtimePublisher : IAsyncDisposable
             if (string.IsNullOrWhiteSpace(_sessionId)) return;
             // Snapshot idle state only after earlier reports finish. A delayed idle
             // report must not overwrite a later resume report on the Worker.
+            var revision = _monitorRevision;
+            var monitorReady = confirmMonitor && !Idle && _capture.CapturedFrames > 0 && revision > 0 && revision != _reportedMonitorRevision;
             await _transport.PostNativeRealtimeStatusAsync(new NativeRealtimeStatusRequest(
                 Generation, _sessionId, connected && Connected,
-                new NativeStreamTelemetry(fps, _capture.Width, _capture.Height, bitrateKbps, Idle ? "standby" : QualityProfile, $"Cloudflare SFU · {_capture.BackendName}")), cancellationToken);
+                new NativeStreamTelemetry(fps, _capture.Width, _capture.Height, bitrateKbps, Idle ? "standby" : QualityProfile, $"Cloudflare SFU · {_capture.BackendName}"),
+                MonitorId, revision, monitorReady), cancellationToken);
+            if (monitorReady) _reportedMonitorRevision = revision;
         }
         finally { _statusGate.Release(); }
     }

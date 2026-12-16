@@ -33,7 +33,7 @@ export const viewerLifecycleScript = String.raw`
   function openRealtimeSignal(ctx){
     if(typeof WebSocket!=="function"||ctx.signalSocket)return;
     var url=new URL(realtimeUrl(ctx,"signal"),location.href);url.protocol=url.protocol==="https:"?"wss:":"ws:";
-    try{var socket=new WebSocket(url);ctx.signalSocket=socket;socket.onmessage=function(){if(!realtimeCurrent(ctx))return;ctx.signalPending=true;if(ctx.wakeWait)ctx.wakeWait()};socket.onerror=function(){};socket.onclose=function(){if(ctx.signalSocket===socket)ctx.signalSocket=null;if(realtimeCurrent(ctx))ctx.signalRetry=setTimeout(function(){if(realtimeCurrent(ctx))openRealtimeSignal(ctx)},1000)};}catch(error){}
+    try{var socket=new WebSocket(url);ctx.signalSocket=socket;socket.onmessage=function(event){if(!realtimeCurrent(ctx))return;try{var signal=JSON.parse(event.data);if(typeof monitorCaptureReady==="function")monitorCaptureReady(ctx,signal.message||signal)}catch(error){}ctx.signalPending=true;if(ctx.wakeWait)ctx.wakeWait()};socket.onerror=function(){};socket.onclose=function(){if(ctx.signalSocket===socket)ctx.signalSocket=null;if(realtimeCurrent(ctx))ctx.signalRetry=setTimeout(function(){if(realtimeCurrent(ctx))openRealtimeSignal(ctx)},1000)};}catch(error){}
   }
   function waitRealtimeState(ctx,ms){
     if(ctx.signalPending){ctx.signalPending=false;return Promise.resolve()}

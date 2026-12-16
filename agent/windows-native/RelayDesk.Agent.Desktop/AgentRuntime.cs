@@ -21,7 +21,7 @@ internal interface ILocalAgentUi
 
 internal sealed class AgentRuntime : IDisposable
 {
-    public const string Version = "2.6.15";
+    public const string Version = "2.6.16";
     private AgentConfig _config;
     private DeviceAccessPolicy _accessPolicy = new();
     private readonly ILocalAgentUi _ui;
@@ -201,6 +201,7 @@ internal sealed class AgentRuntime : IDisposable
             Interlocked.Exchange(ref _lastRemoteStateAt, Environment.TickCount64);
             if (!state.DesiredActive && !_stream.Active) NativeDesktop.ReleaseInjectedInput();
             await _nativeMedia.SynchronizeAsync(state, cancellationToken);
+            if (state.DesiredActive) _stream.MonitorId = state.MonitorId;
             if (_nativeMedia.State == NativeMediaPipelineState.Capturing)
                 _ui.ReportStatus(_nativeMedia.Detail, true);
         }

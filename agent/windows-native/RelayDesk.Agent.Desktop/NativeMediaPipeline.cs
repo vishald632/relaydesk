@@ -102,6 +102,7 @@ internal sealed class NativeMediaPipeline : IAsyncDisposable
                 _publisher.UpdateSettings(state);
                 if (resuming) await _publisher.ReportCurrentStatusAsync(cancellationToken);
             }
+            if (_publisher is not null) await _publisher.ReportMonitorReadyAsync(cancellationToken);
             State = NativeMediaPipelineState.Capturing;
             Detail = _publisher?.Detail ?? "Native H.264 publisher active";
         }

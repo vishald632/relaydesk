@@ -1,7 +1,7 @@
 name: Live input Windows build
 on:
   push:
-    branches: [feature/public-enquiries, feature/self-service-trial-onboarding, main]
+    branches: [feature/public-enquiries, feature/self-service-trial-onboarding, main, upgrade/fast-monitor-switch]
     paths: ['agent/windows-native/**', 'viewer/windows-native/**', 'worker/installer-package.js', 'worker/release-*.js', 'worker/live-input*.js', 'worker/input-hub.js', 'worker/signal-hub.js', 'worker/index.js', 'scripts/prepare-release-metadata.mjs', 'scripts/check-native-release-gates.mjs', 'scripts/review-dashboard.ps1', 'Deploy-Staging.cmd', 'Review-Local.cmd', '.github/workflows/live-input-windows.yml']
   pull_request:
     paths: ['agent/windows-native/**', 'viewer/windows-native/**', 'worker/installer-package.js', 'worker/release-*.js', 'worker/live-input*.js', 'worker/input-hub.js', 'worker/signal-hub.js', 'worker/index.js', 'scripts/prepare-release-metadata.mjs', 'scripts/check-native-release-gates.mjs', 'scripts/review-dashboard.ps1', 'Deploy-Staging.cmd', 'Review-Local.cmd', '.github/workflows/live-input-windows.yml']
@@ -49,6 +49,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
       - uses: actions/upload-artifact@v4
         with:
-          name: RelayDesk-2.6.15-Controlled-Test-Installer
-          path: agent/windows-native/artifacts/RelayDesk-Native-2.6.15-win-x64.zip
+          name: RelayDesk-2.6.16-Controlled-Test-Installer
+          path: agent/windows-native/artifacts/RelayDesk-Native-2.6.16-win-x64.zip
           retention-days: 7
