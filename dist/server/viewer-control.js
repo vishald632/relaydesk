@@ -1,7 +1,16 @@
 // Browser input intent is separate from the server's exclusive control lease.
 export const viewerControlScript = String.raw`
   function syncViewerMode(){
-    var takeover=$("takeControl");if(takeover)takeover.disabled=!!state.controlPending||!(state.security&&state.security.current&&state.security.current.role==="administrator");
+    var takeover=$("takeControl");
+    if(takeover){
+      var role=state.security?.current?.role;
+      var paused=typeof inputRecoveryPaused==="function"&&inputRecoveryPaused();
+      var canRetry=paused&&!state.inputRecoveryDeviceId&&(role==="administrator"||role==="technician");
+      var canTakeOver=Boolean(state.controlOwner)&&state.controlMode!=="controller"&&role==="administrator";
+      takeover.hidden=!state.streaming||state.viewerReadOnly||(!canRetry&&!canTakeOver);
+      takeover.disabled=!!state.controlPending;
+      takeover.textContent=canRetry&&!canTakeOver?"Acquire control":"Take control";
+    }
     var button=$("viewerViewOnly");if(!button)return;
     var restricted=state.security&&state.security.current&&state.security.current.role==="viewer";
     button.setAttribute("aria-pressed",String(!!state.viewerReadOnly||!!restricted));
@@ -9,17 +18,15 @@ export const viewerControlScript = String.raw`
     button.disabled=!!restricted||!state.streaming;
     button.title=restricted?"Your account has view-only permission.":"Switch between viewing and mouse/keyboard control without reconnecting.";
   }
-  function updateControlState(control){
+  function updateControlState(control,recoveryAttempt=false){
     control=control||{mode:"available"};
     var restricted=state.security&&state.security.current&&state.security.current.role==="viewer";
     if(state.viewerReadOnly||restricted)control=Object.assign({},control,{mode:"view-only",isController:false});
     state.controlMode=control.mode||"available";state.controlOwner=control.controller||null;
-    if(control.isController&&state.selected){liveInput.start(state.selected.id)}
+    if(control.isController&&state.selected){liveInput.start(state.selected.id,recoveryAttempt)}
     else if(liveInput.deviceId)liveInput.stop();
-    var label=state.viewerReadOnly||restricted?"View only":state.controlMode==="controller"?"You have control":state.controlOwner?"Viewing · "+state.controlOwner.name+" controls":state.streaming?"Connecting control…":"Control available";
+    var label=state.viewerReadOnly||restricted?"View only":typeof inputRecoveryPaused==="function"&&inputRecoveryPaused()?(state.inputRecoveryDeviceId?"Input reconnecting":"Input paused"):state.controlMode==="controller"?"You have control":state.controlOwner?"Viewing · "+state.controlOwner.name+" controls":state.streaming?"Connecting control…":"Control available";
     $("controlState").textContent=label;$("controlState").className="pill "+(state.controlMode==="controller"?"good":"warn");
-    $("takeControl").hidden=!!restricted||!!state.viewerReadOnly||!state.streaming||!state.controlOwner||state.controlMode==="controller";
-    $("takeControl").textContent="Take control";$("takeControl").disabled=state.controlPending||!(state.security&&state.security.current&&state.security.current.role==="administrator");
     document.querySelectorAll('[data-key],#toolbarSendText,#toolbarSetClipboard,#toggleClipboardSync,#sendLocalClipboard,#copyRemoteClipboard,#secureAttention,#privacyButton,#toolbarPrivacy,#blockInputButton,#toolbarInputPause,#runOperation').forEach(function(element){element.disabled=state.controlMode!=="controller"});
     syncViewerMode();syncCapabilities();
     if(typeof syncMonitorConfirmation==="function")syncMonitorConfirmation();
@@ -36,6 +43,10 @@ export const viewerControlScript = String.raw`
         return;
       }
       if(control.isController){state.viewerReadOnly=false;state.wantsControl=true;if(state.realtimeContext)state.realtimeContext.hadControl=true;var url=new URL(location.href);url.searchParams.delete("access");history.replaceState(null,"",url)}
+      if(control.isController&&!automatic&&typeof cancelInputRecovery==="function"){
+        cancelInputRecovery();
+        state.inputRecoveryAttempts=0;
+      }
       updateControlState(control);
     }catch(error){
       if(state.selected&&state.selected.id===deviceId&&revision===(state.controlRevision||0)){
@@ -48,6 +59,7 @@ export const viewerControlScript = String.raw`
   async function setViewerReadOnly(enabled){
     if(!state.selected)return;
     if(!enabled&&state.security&&state.security.current&&state.security.current.role==="viewer")return;
+    if(typeof cancelInputRecovery==="function")cancelInputRecovery();
     state.controlRevision=(state.controlRevision||0)+1;state.wantsControl=!enabled;state.viewerReadOnly=!!enabled;state.acquireAfterVideo=false;
     var url=new URL(location.href);url.searchParams.delete("acquireAfterVideo");if(enabled)url.searchParams.set("access","view");else url.searchParams.delete("access");history.replaceState(null,"",url);
     if(!enabled){updateControlState({mode:"available"});return takeControl(false,false)}

@@ -1280,7 +1280,7 @@
     {
       "path": "scripts/test-input-recovery.mjs",
       "encoding": "text-lf",
-      "sha256": "7dbb9da15232b95c353ab6670c145a82fa3aa6f55bd82e56afa3f66abdd031a3"
+      "sha256": "0c5ec349f1a9eab63cf77318f589eb9d21fa91b81511676dcd4ed6710bbfc81f"
     },
     {
       "path": "scripts/test-installer-package.mjs",
@@ -1495,7 +1495,7 @@
     {
       "path": "scripts/test-viewer-control.mjs",
       "encoding": "text-lf",
-      "sha256": "089e237077eb02a7db307b89b204f1ce6f108eba5c7173007a25776c5fae04b1"
+      "sha256": "e7070b71d72a4064161094e7564d72a7e155bb485cb0c4ad5f1b9f900cd408cc"
     },
     {
       "path": "scripts/test-viewer-lifecycle.mjs",
@@ -1840,7 +1840,7 @@
     {
       "path": "worker/live-input-client.js",
       "encoding": "text-lf",
-      "sha256": "7cb51b5438b99169190a0771401a281054080b7c4dd371795809748f121f0c0c"
+      "sha256": "dc3eeae2b43632dcf03756fe978d6486eaef02710c36d1cc010aff78086b1176"
     },
     {
       "path": "worker/live-input.js",
@@ -1875,7 +1875,7 @@
     {
       "path": "worker/pages.js",
       "encoding": "text-lf",
-      "sha256": "4aa1bce512eed37754ac9980197ed5686bbf3f9ab12e9b325fc5068a1cf49f57"
+      "sha256": "615096747a01210f0f6588d0141b47f5730ac0fc35286fcde09e67ecd91c2c35"
     },
     {
       "path": "worker/password-hash.js",
@@ -2000,7 +2000,7 @@
     {
       "path": "worker/viewer-control.js",
       "encoding": "text-lf",
-      "sha256": "0c0ffa284b7bb7af5023b3e3cd86d3c7184173d0122b18848804c5bca09342b1"
+      "sha256": "9636e279cc3085fffc76db3ff902139ba794b6dbc5b86c786e0bc3b849398b13"
     },
     {
       "path": "worker/viewer-layout.js",
@@ -2010,7 +2010,7 @@
     {
       "path": "worker/viewer-lifecycle.js",
       "encoding": "text-lf",
-      "sha256": "55ecae4c5ebcc5bcdd1b98e339a233665b41c633f54404decb15c9d29434d704"
+      "sha256": "f4027ca40dc9c6cb7272544dc28f064fa957037683064e8c93767eb32f3422e9"
     },
     {
       "path": "wrangler.toml",

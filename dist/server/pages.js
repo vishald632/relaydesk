@@ -559,6 +559,7 @@ ${clipboardClientScript}
     var restore=payload&&payload.enabled===false&&(type==="privacy-screen"||type==="local-input");
     if(state.viewerReadOnly&&!restore)throw new Error("View only: acquire control before sending commands.");
     if(!deviceId)throw new Error("Select a device first.");
+    if(type==="input"&&inputRecoveryPaused(deviceId))return {status:"paused"};
     if(type==="input"&&state.controlMode!=="controller")throw new Error("Acquire control before sending input.");
     if((type==="input"||type==="secure-attention")&&state.selected?.id===deviceId&&monitorInputPaused()){
       if(payload?.pressed===false||payload?.action==="up"||payload?.action==="release")return {status:"paused"};
@@ -854,7 +855,7 @@ ${viewerLifecycleScript}
     return operation.promise;
   }
   async function saveCurrentFrame(){if(!state.selected)return toast("Select a device first.",true);try{var link=document.createElement("a");var safeName=String(state.selected.name||"remote-screen").replace(/[^a-z0-9_-]+/gi,"-").replace(/^-|-$/g,"")||"remote-screen";if(state.realtimeMode&&!$("realtimeScreen").hidden){var video=$("realtimeScreen");var canvas=document.createElement("canvas");canvas.width=video.videoWidth;canvas.height=video.videoHeight;canvas.getContext("2d").drawImage(video,0,0);link.href=canvas.toDataURL("image/jpeg",.9)}else{var response=await fetch("/api/admin/devices/"+encodeURIComponent(state.selected.id)+"/frame?t="+Date.now());if(response.status===401){location.href="/login";return}if(!response.ok){var detail=await response.json().catch(function(){return {}});throw new Error(detail.error||"No screen frame is available yet.")}var blob=await response.blob();link.href=URL.createObjectURL(blob);setTimeout(function(){URL.revokeObjectURL(link.href)},1000)}link.download=safeName+"-"+new Date().toISOString().replace(/[:.]/g,"-")+".jpg";link.click();toast("Screen image downloaded.")}catch(error){toast(error.message,true)}}
-  function sendRemoteText(inputId){var input=$(inputId);var value=input.value;if(!value)return;command("input",{action:"type",text:value}).then(function(){input.value=""}).catch(function(error){toast(error.message,true)})}
+  function sendRemoteText(inputId){var input=$(inputId);var value=input.value;if(!value)return;command("input",{action:"type",text:value}).then(function(result){if(!["paused","connecting"].includes(result?.status)&&input.value===value)input.value=""}).catch(function(error){toast(error.message,true)})}
   function fullscreenElement(){return document.fullscreenElement||document.webkitFullscreenElement||null}
   function updateFullscreenLabels(){var active=fullscreenElement();var deviceActive=active===$("deviceViewerCard")||$("deviceViewerCard").classList.contains("focus-mode");$("headerFullscreen").textContent=deviceActive?"Exit full screen":"Full screen";$("toolbarFullscreen").textContent=deviceActive?"Exit full screen":"Full screen";setTimeout(applyViewerScale,50)}
   function clearFocusModes(){document.querySelectorAll(".viewer-card.focus-mode").forEach(function(card){card.classList.remove("focus-mode")});document.body.classList.remove("viewer-focus-open")}

@@ -86,6 +86,7 @@ export const viewerLifecycleScript = String.raw`
     }).finally(function(){if(ctx.pc===pc)ctx.playPending=false});
   }
   async function acquireControlAfterVideo(ctx){
+    if(typeof inputRecoveryPaused==="function"&&inputRecoveryPaused(ctx.deviceId))return;
     if(!realtimeCurrent(ctx)||state.wantsControl===false||ctx.controlAfterVideoPending)return;
     if(state.wantsControl!==true&&!state.acquireAfterVideo&&!ctx.hadControl)return;
     if(ctx.lastControlAttemptAt&&Date.now()-ctx.lastControlAttemptAt<3000)return;
