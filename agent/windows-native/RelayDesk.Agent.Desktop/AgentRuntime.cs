@@ -468,9 +468,15 @@ internal sealed class AgentRuntime : IDisposable
         await _transport.PostResultAsync(result, cancellationToken);
     }
 
-    private LiveInputOutcome ExecuteLiveInput(JsonElement payload) =>
-        LiveInputExecution.Apply(Paused, _nativeMedia.State == NativeMediaPipelineState.Capturing,
+    private LiveInputOutcome ExecuteLiveInput(JsonElement payload)
+    {
+        var outcome = LiveInputExecution.Apply(Paused,
+            () => _nativeMedia.State == NativeMediaPipelineState.Capturing && DesktopReadiness.IsReady(),
             ConsentDialog.Active, () => ExecuteInput(payload), NativeDesktop.ReleaseInjectedInput);
+        if (outcome.Code == "INPUT_OS_BLOCKED")
+            Log($"Live input on the active desktop was rejected by Windows (Win32 error {outcome.WindowsError}).");
+        return outcome;
+    }
 
     private string ExecuteInput(JsonElement payload)
     {
