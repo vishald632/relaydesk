@@ -55,7 +55,16 @@ export function onlineBilling(env,{HttpError,json,license,origin,fetcher=fetch})
   const checkoutEnabled = env.RAZORPAY_CHECKOUT_ENABLED === "true";
   async function provider(path,body) {
     try { return await requestRazorpay(env,fetcher,path,body); }
-    catch { throw new HttpError(502,"Razorpay could not confirm this request. Check the billing status before trying again."); }
+    catch (error) {
+      const message = "Razorpay could not confirm this request. Check the billing status before trying again.";
+      if (mode !== "test") throw new HttpError(502,message);
+      const operation = path.startsWith("plans/") ? "plan lookup" : body?.cancel_at_cycle_end ? "cancellation" : "subscription creation";
+      const status = error?.providerStatus;
+      const reason = Number.isInteger(status) && status >= 300 && status <= 599 ? "HTTP " + status :
+        error?.name === "TimeoutError" ? "request timed out" :
+        error?.name === "SyntaxError" ? "invalid response" : "connection failed";
+      throw new HttpError(502,"Razorpay test " + operation + " failed (" + reason + "). " + message);
+    }
   }
   async function status(user) {
     if (!mode || user.workspaceId === "global") return json({available:false});

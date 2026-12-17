@@ -1340,7 +1340,7 @@
     {
       "path": "scripts/test-online-billing.mjs",
       "encoding": "text-lf",
-      "sha256": "14b9ffd8f4a3675117717d462f9bf2cd7e68b2086ea354fa7cbfdf5a6421a20d"
+      "sha256": "cfcf5d27560614c1cdaf399745e9c10a557fe4d21195ce9d55ff2ca718bdca1f"
     },
     {
       "path": "scripts/test-operation-reports.mjs",
@@ -1885,7 +1885,7 @@
     {
       "path": "worker/online-billing.js",
       "encoding": "text-lf",
-      "sha256": "5929fb655fbced8ccb77d558927f67c5f3e302032e1deca34f6c8d2abc7aeb8f"
+      "sha256": "a101d62090a8fa5af17371cf01dd01ff51b4af1ec27dfcfcfaebca819befdfb9"
     },
     {
       "path": "worker/operation-reports.js",
@@ -1930,7 +1930,7 @@
     {
       "path": "worker/razorpay.js",
       "encoding": "text-lf",
-      "sha256": "c790e86bed864d97d58c315a484018e05c48008c6ea162e7e6f200cb8feaf856"
+      "sha256": "fbd5f6c35335f974391678515913ed0d10ca8c0e68ae7d3386b14b2503a13135"
     },
     {
       "path": "worker/reauth-ui.js",

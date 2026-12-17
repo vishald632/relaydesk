@@ -30,6 +30,10 @@ export async function requestRazorpay(env, fetcher, path, body) {
     redirect: "error",
     signal: AbortSignal.timeout(10000),
   });
-  if (!response.ok) throw new Error("Razorpay rejected the request.");
+  if (!response.ok) {
+    const error = new Error("Razorpay rejected the request.");
+    error.providerStatus = response.status;
+    throw error;
+  }
   return response.json();
 }

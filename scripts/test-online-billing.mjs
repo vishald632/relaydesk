@@ -26,9 +26,12 @@ for (const company of [a,b]) {
 const license = id => sqlite.prepare(`SELECT s.*,w.status AS workspace_status,p.name AS plan_name,p.price_minor,p.currency,p.billing_interval
   FROM workspace_subscriptions s JOIN workspaces w ON w.id=s.workspace_id JOIN subscription_plans p ON p.id=s.plan_id WHERE w.id=?`).get(id);
 let created = 0, cancelCount = 0, simulateTimeout = false, mismatch = false;
+let providerStatus = 200;
 const fetcher = async (url,options) => {
   assert.equal(options.redirect,"error");
   assert.equal(options.headers.authorization,"Basic "+btoa("rzp_test_fixture:test fixture"));
+  if (url.endsWith("/plans/plan_fixture") && providerStatus !== 200)
+    return Response.json({error:{description:"private provider data"}},{status:providerStatus});
   if (url.endsWith("/plans/plan_fixture"))
     return Response.json({id:"plan_fixture",period:"monthly",interval:1,item:{currency:"INR",amount:mismatch?50000:49900}});
   const payload = JSON.parse(options.body);
@@ -56,6 +59,11 @@ assert.deepEqual(await (await onlineBilling(billingEnv,{...deps,origin:"https://
 assert.equal((await request("/api/admin/billing/razorpay")).status,401);
 assert.equal((await request("/api/admin/billing/razorpay",{cookie:a.cookie,method:"POST",body:quote,headers:{origin:"https://unrelated.test"}})).status,403);
 await assert.rejects(service.start(company,{...quote,amountMinor:1}),e=>e.status===409);
+providerStatus = 403;
+await assert.rejects(service.start(company,quote),e=>e.status===502 &&
+  e.message.includes("test plan lookup failed (HTTP 403)") && !e.message.includes("private provider data"));
+assert.equal((await get(company)).subscription,null);
+providerStatus = 200;
 mismatch = true;
 await assert.rejects(service.start(company,quote),e=>e.status===409);
 mismatch = false;
