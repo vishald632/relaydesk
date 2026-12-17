@@ -550,3 +550,61 @@ export const testBillingEvents = sqliteTable("test_billing_events", {
   index("idx_test_billing_event_subscription").on(table.providerSubscriptionId,table.eventAt),
   index("idx_test_billing_event_payment").on(table.providerPaymentId,table.eventAt),
 ]);
+
+export const razorpaySubscriptions = sqliteTable("razorpay_subscriptions", {
+  id: text("id").primaryKey().notNull(),
+  mode: text("mode").notNull(),
+  workspaceId: text("workspace_id").notNull().references(() => workspaces.id),
+  planId: text("plan_id").notNull().references(() => subscriptionPlans.id),
+  providerPlanId: text("provider_plan_id").notNull(),
+  providerId: text("provider_id"),
+  amountMinor: integer("amount_minor").notNull(),
+  billingInterval: text("billing_interval").notNull(),
+  billingCycles: integer("billing_cycles").notNull(),
+  licenseRevision: integer("license_revision").notNull(),
+  paidThrough: integer("paid_through").notNull().default(0),
+  status: text("status").notNull(),
+  checkoutUrl: text("checkout_url"),
+  cancelScheduled: integer("cancel_scheduled").notNull().default(0),
+  providerUpdatedAt: integer("provider_updated_at").notNull().default(0),
+  createdAt: integer("created_at").notNull(),
+}, (table) => [
+  uniqueIndex("idx_razorpay_provider").on(table.mode,table.providerId),
+  uniqueIndex("idx_razorpay_open_workspace").on(table.mode,table.workspaceId).where(sql`${table.status} NOT IN ('cancelled','completed','expired')`),
+  index("idx_razorpay_workspace").on(table.mode,table.workspaceId,table.createdAt),
+]);
+
+export const razorpayEvents = sqliteTable("razorpay_events", {
+  mode: text("mode").notNull(),
+  id: text("id").notNull(),
+  eventType: text("event_type").notNull(),
+  checkoutId: text("checkout_id").references(() => razorpaySubscriptions.id),
+  paymentId: text("payment_id"),
+  eventAt: integer("event_at").notNull(),
+}, (table) => [
+  primaryKey({columns:[table.mode,table.id]}),
+  index("idx_razorpay_events_checkout").on(table.checkoutId,table.eventAt),
+]);
+
+export const razorpayPayments = sqliteTable("razorpay_payments", {
+  mode: text("mode").notNull(),
+  id: text("id").notNull(),
+  checkoutId: text("checkout_id").notNull().references(() => razorpaySubscriptions.id),
+  amountMinor: integer("amount_minor").notNull(),
+  cycleEnd: integer("cycle_end").notNull(),
+  receipt: text("receipt").notNull(),
+  accessApplied: integer("access_applied").notNull().default(0),
+}, (table) => [
+  primaryKey({columns:[table.mode,table.id]}),
+  index("idx_razorpay_payments_checkout").on(table.checkoutId,table.cycleEnd),
+]);
+
+export const razorpayRefunds = sqliteTable("razorpay_refunds", {
+  mode: text("mode").notNull(),
+  id: text("id").notNull(),
+  paymentId: text("payment_id").notNull(),
+  amountMinor: integer("amount_minor").notNull(),
+}, (table) => [
+  primaryKey({columns:[table.mode,table.id]}),
+  index("idx_razorpay_refunds_payment").on(table.mode,table.paymentId),
+]);

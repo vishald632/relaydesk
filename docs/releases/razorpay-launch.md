@@ -1,0 +1,40 @@
+# RelayDesk Razorpay launch review
+
+## Launch offer for approval
+
+Pilot with the existing **Starter** plan at a proposed **₹499 per month**, 10 enrolled devices, 2 technician accounts and a 14-day trial. Billing begins when the first paid charge is confirmed. Checkout shows the charge and the maximum number of payments before redirecting to Razorpay. Confirm the final price, tax treatment, customer terms and refund policy before publishing the paid offer. The seed and live price stay under the platform owner's control.
+
+## Set up the test merchant
+
+1. In the Razorpay Dashboard, switch to **Test Mode**. Open **Subscriptions → Plans** and create **RelayDesk Starter** with a monthly interval of 1 and an INR amount of ₹499. The RelayDesk Starter price in the preview must be 49900 paise. Record the resulting `plan_…` ID.
+2. Generate Test Mode API keys in **Account & Settings → API Keys**. Keep the `rzp_test_…` key ID and key secret in the preview's protected configuration. Use the `acc_…` account identifier from the Razorpay webhook event for the same merchant. Keep merchant secrets out of Git, chat, screenshots and logs.
+3. With the original [isolated preview](../isolated-previews.md) setup, add the following to its existing protected secrets JSON. All values are JSON strings. Keep the preview bootstrap token and security key. The preview runner rejects live keys and other secret names.
+
+| Setting | Test value |
+| --- | --- |
+| `RAZORPAY_MODE` | `test` |
+| `RAZORPAY_CHECKOUT_ENABLED` | `true` for the test checkout |
+| `RAZORPAY_KEY_ID` | Test API key ID |
+| `RAZORPAY_KEY_SECRET` | Test API key secret |
+| `RAZORPAY_WEBHOOK_SECRET` | Independently generated secret also entered in Razorpay’s webhook settings |
+| `RAZORPAY_ACCOUNT_ID` | Merchant `acc_…` identifier |
+| `RAZORPAY_PLANS` | JSON map encoded as a string, for example `{"starter":"plan_ReplaceWithTestId"}` |
+
+4. Run `npm ci` and `npm run check`. Run `npm run preview:setup` from the authenticated workstation to apply migrations to its **preview D1**. Use `npm run review:deploy` with the same isolated state to verify served assets. The runner verifies the preview resource identities before using them.
+5. In Razorpay Test Mode, add an endpoint at `<preview origin>/api/billing/razorpay/webhook` under **Account & Settings → Webhooks**. Use the same webhook secret. Select `subscription.authenticated`, `subscription.activated`, `subscription.charged`, `subscription.pending`, `subscription.halted`, `subscription.paused`, `subscription.resumed`, `subscription.updated`, `subscription.cancelled`, `subscription.completed` and `refund.processed` wherever available. Check merchant account and successful delivery using a real Test Mode event.
+6. As platform owner, set the **preview** Starter price to ₹499/month. Create a test Starter workspace and log in as its company administrator. Use **Billing → Razorpay test subscription → Create Razorpay checkout → Continue to Razorpay**. Refresh payment status after completing the Test Mode payment.
+
+## Staging acceptance
+
+- Compare provider plan, price and cycle length with the RelayDesk quote. Exercise successful, failed and abandoned checkout. Verify that a second click keeps the same checkout.
+- Confirm that an authenticated mandate alone leaves workspace access unchanged. A verified captured subscription charge extends access through the billed period. Check the workspace expiry in Billing.
+- Verify a paid renewal, webhook redelivery, an older event arriving after a newer one, a scheduled cancellation and a refund. Failed renewals preserve the last paid expiry. Cancellations retain already-paid access. Refunds are recorded for operator review.
+- Compare the Razorpay payment and the RelayDesk receipt. For a checkout in review, check Razorpay before starting or replacing it. The checkout remains reserved after an ambiguous provider response.
+- Sign in to a second company and verify separation. Confirm company signup, administrator email and MFA, agent enrollment, remote input, the customized Windows privacy screen and managed access expiry with the actual release candidate.
+
+## Production approval and operation
+
+- Confirm Razorpay account onboarding, subscription payment methods, settlement details and the legal business identity. Review the public pricing, terms, privacy, refund and cancellation, digital service delivery and support information for your launch. Verify invoicing and tax handling with the business owner. Publish after approval.
+- Use a separate live plan and live server credentials. Live billing configuration requires `RAZORPAY_MODE=live`, a live key ID and the exact production origin `https://support.printnexas.com`. Keep `RAZORPAY_CHECKOUT_ENABLED=false` until the signed live webhook, plan configuration and launch acceptance are reviewed. Deploy the additive migrations before the Worker. Review separate dashboard and agent release changes before bundling them.
+- On launch, verify one authorized pilot payment end to end. Compare the provider charge, settlement record, receipt and access expiry. Review refunds or unapplied payments in RelayDesk Billing and Razorpay. An owner change to a company subscription stops automatic access changes for its existing checkout, so reconcile the charge or cancel the old mandate before switching plans.
+- If checkout needs to be paused, set `RAZORPAY_CHECKOUT_ENABLED=false`. Existing subscription webhooks and cancellations stay available. Keep the billing endpoint and database migrations in place for paid customers while reconciling Razorpay. A rollback of application code must preserve processing for already-created subscriptions.

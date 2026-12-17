@@ -1,4 +1,5 @@
 import {testBilling} from "./test-billing.js";
+import {onlineBilling} from "./online-billing.js";
 import {readBoundedBody,readBoundedJson} from './request-body.js';
 import {eventHistory} from './event-history.js';
 import {validateSecurityPolicy} from './security-policy.js';
@@ -3885,6 +3886,18 @@ async function router(request, env, ctx) {
     const user=await requireAdmin(request,env);if(user.nativeLaunchId)throw new HttpError(403,"Use browser sign-in.");
     const service=saas(env),license=await service.license(user.workspaceId);
     return json({role:user.role,platformAdmin:user.platformAdmin,name:user.name||user.email,workspace:{id:user.workspaceId,name:license.workspace_name},nextRoute:consoleLanding(user),entitlements:{active:service.entitled(license),features:planFeatures(license.features_json)}});
+  }
+  if (pathname === "/api/billing/razorpay/webhook" && request.method === "POST")
+    return onlineBilling(env,{HttpError,json,origin:url.origin}).webhook(request);
+  if ((pathname === "/api/admin/billing/razorpay" && ["GET","POST"].includes(request.method)) ||
+      (pathname === "/api/admin/billing/razorpay/cancel" && request.method === "POST")) {
+    const user = await requireAdmin(request,env);
+    if (user.nativeLaunchId) throw new HttpError(403,"Use browser sign-in.");
+    requireRole(user,["administrator"]);
+    const billing = onlineBilling(env,{HttpError,json,origin:url.origin,license:id=>saas(env).license(id)});
+    if (request.method === "GET") return billing.status(user);
+    const body = await parseBody(request,4096);
+    return pathname.endsWith("/cancel") ? billing.cancel(user,body.id) : billing.start(user,body);
   }
   if (pathname === "/api/billing/test/webhook" && request.method === "POST")
     return testBilling(env,{HttpError,json}).webhook(request);
