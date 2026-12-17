@@ -120,6 +120,33 @@ await ok(support,{cookie:a.cookie,method:"PUT",body:{email:"owner@example.test"}
 let delegated = await ok(scoped(alphaViewer),{cookie:owner});
 assert.equal(delegated.current.role,"viewer");
 assert.equal(delegated.device.permissions.canControl,false);
+// The company grant is reused for each attach. Different signed-in viewers share one publisher.
+env.REALTIME_SFU_APP_ID = "fixture-realtime-app";
+env.REALTIME_SFU_BEARER_TOKEN = "fixture-realtime-token";
+sqlite.prepare("UPDATE realtime_streams SET desired_active=1, generation=21, lease_until=? WHERE device_id=?")
+  .run(Date.now()+60_000,alphaDevice.agentId);
+const startPath = "/api/admin/devices/" + alphaDevice.agentId + "/realtime/start";
+try {
+  const viewers = await Promise.all([
+    ok(scoped(startPath), {cookie:owner,method:"POST",body:{viewerId:"approved-owner-view"}},202),
+    ok(startPath, {cookie:a.cookie,method:"POST",body:{viewerId:"company-view",viewOnly:true}},202),
+    ok(scoped(startPath), {cookie:owner,method:"POST",body:{viewerId:"approved-owner-second-view"}},202),
+  ]);
+  assert.ok(viewers.every(viewer=>viewer.generation===21 && !viewer.control.isController));
+  const attached = sqlite.prepare("SELECT owner_user_id FROM realtime_viewer_leases WHERE device_id=?").all(alphaDevice.agentId);
+  assert.equal(attached.length,3);
+  assert.equal(new Set(attached.map(viewer=>viewer.owner_user_id)).size,2);
+  const stopped = await ok(scoped(startPath.replace(/start$/, "stop")), {cookie:owner,method:"POST",body:{viewerId:"approved-owner-view",generation:21}});
+  assert.equal(stopped.streamStopped,false);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM realtime_viewer_leases WHERE device_id=?").get(alphaDevice.agentId).count,2);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM device_control_leases WHERE device_id=?").get(alphaDevice.agentId).count,0);
+} finally {
+  delete env.REALTIME_SFU_APP_ID;
+  delete env.REALTIME_SFU_BEARER_TOKEN;
+  sqlite.prepare("DELETE FROM realtime_viewer_leases WHERE device_id=?").run(alphaDevice.agentId);
+  sqlite.prepare("UPDATE realtime_streams SET desired_active=0, generation=0, lease_until=0 WHERE device_id=?").run(alphaDevice.agentId);
+}
+
 assert.equal((await request(scoped(bravoViewer),{cookie:owner})).status,404);
 assert.equal((await request(scoped(bravoViewer,b),{cookie:owner})).status,403);
 assert.equal((await request(scoped("/api/admin/security"),{cookie:owner})).status,403);
@@ -157,7 +184,7 @@ await ok(support,{cookie:a.cookie,method:"DELETE",body:{email:"owner@example.tes
 await assert.rejects(liveInputAuthority(env,inputIdentity));
 assert.equal((await request(scoped(alphaViewer),{cookie:owner})).status,403);
 assert.equal((await request(alphaViewer,{cookie:a.cookie})).status,200);
-console.log("Company support grants passed: tenant approval, view/control separation, scoped recording deletion, audit, and revocation.");
+console.log("Company support grants passed: tenant approval, simultaneous viewers, view/control separation, scoped recording deletion, audit, and revocation.");
 
 // Expiry blocks new remote actions without removing agents, credentials or reports.
 sqlite.prepare('UPDATE workspace_subscriptions SET expires_at=? WHERE workspace_id=?').run(now-1000,a.workspaceId);

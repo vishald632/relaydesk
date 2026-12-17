@@ -1390,7 +1390,7 @@
     {
       "path": "scripts/test-saas.mjs",
       "encoding": "text-lf",
-      "sha256": "dfece50747536db328c63c625f1328a9f685b3645c5bf3a1cd384e67853ae905"
+      "sha256": "6af00549d3e166e64054cf0f398aa2530d29ce79588f53b52b2ad2c3e954ef04"
     },
     {
       "path": "scripts/test-safety-controls.mjs",
