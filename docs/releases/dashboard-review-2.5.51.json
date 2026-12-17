@@ -150,7 +150,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Core/SecureConfigStore.cs",
       "encoding": "text-lf",
-      "sha256": "6d51d96d7b6cce68fbdf8688bc42bdcad19703d55d23f3e2b38c4e1b47b3af36"
+      "sha256": "3b5a8d1da2cfe5e598b4402962b0088c60badb8962f9da5dda3a83c6ae685c1d"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Core/ServiceEnrollment.cs",
