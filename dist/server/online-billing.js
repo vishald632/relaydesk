@@ -44,7 +44,7 @@ function chargePeriod(sub, payment, checkout) {
   return end * 1000;
 }
 
-export function onlineBilling(env,{HttpError,json,license,origin,fetcher=fetch}) {
+export function onlineBilling(env,{HttpError,json,license,origin,fetcher=(url,options)=>globalThis.fetch(url,options)}) {
   const mode = billingMode(env,origin);
   const enabled = () => { if (!mode) throw new HttpError(404,"Online checkout is disabled."); };
   const statement = (sql,...values) => env.DB.prepare(sql).bind(...values);
@@ -60,9 +60,18 @@ export function onlineBilling(env,{HttpError,json,license,origin,fetcher=fetch})
       if (mode !== "test") throw new HttpError(502,message);
       const operation = path.startsWith("plans/") ? "plan lookup" : body?.cancel_at_cycle_end ? "cancellation" : "subscription creation";
       const status = error?.providerStatus;
-      const reason = Number.isInteger(status) && status >= 300 && status <= 599 ? "HTTP " + status :
+      let reason = Number.isInteger(status) && status >= 300 && status <= 599 ? "HTTP " + status :
         error?.name === "TimeoutError" ? "request timed out" :
         error?.name === "SyntaxError" ? "invalid response" : "connection failed";
+      if (reason === "connection failed") {
+        let detail = String(error?.message || "");
+        const credentials = env.RAZORPAY_KEY_ID + ":" + env.RAZORPAY_KEY_SECRET;
+        for (const secret of [env.RAZORPAY_KEY_ID,env.RAZORPAY_KEY_SECRET,env.RAZORPAY_WEBHOOK_SECRET,credentials]) {
+          if (secret) detail = detail.replaceAll(secret,"[redacted]");
+        }
+        // Report transport failures without retaining headers, provider payloads or URLs.
+        if (/^[a-z0-9 .:'()_-]{1,160}$/i.test(detail)) reason += " / " + detail;
+      }
       throw new HttpError(502,"Razorpay test " + operation + " failed (" + reason + "). " + message);
     }
   }

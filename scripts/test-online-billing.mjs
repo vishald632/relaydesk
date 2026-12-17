@@ -28,7 +28,7 @@ const license = id => sqlite.prepare(`SELECT s.*,w.status AS workspace_status,p.
 let created = 0, cancelCount = 0, simulateTimeout = false, mismatch = false;
 let providerStatus = 200;
 const fetcher = async (url,options) => {
-  assert.equal(options.redirect,"error");
+  assert.equal(options.redirect,"manual");
   assert.equal(options.headers.authorization,"Basic "+btoa("rzp_test_fixture:test fixture"));
   if (url.endsWith("/plans/plan_fixture") && providerStatus !== 200)
     return Response.json({error:{description:"private provider data"}},{status:providerStatus});

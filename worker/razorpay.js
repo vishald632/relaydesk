@@ -27,7 +27,7 @@ export async function requestRazorpay(env, fetcher, path, body) {
     method: body ? "POST" : "GET",
     headers: {authorization:"Basic " + btoa(env.RAZORPAY_KEY_ID + ":" + env.RAZORPAY_KEY_SECRET), "content-type":"application/json"},
     body: body ? JSON.stringify(body) : undefined,
-    redirect: "error",
+    redirect: "manual",
     signal: AbortSignal.timeout(10000),
   });
   if (!response.ok) {
