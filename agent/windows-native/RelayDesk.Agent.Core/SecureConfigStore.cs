@@ -55,7 +55,8 @@ public static class SecureConfigStore
             throw new PlatformNotSupportedException("DPAPI configuration protection requires Windows.");
 
         path ??= DefaultPath;
-        var protectedBytes = await File.ReadAllBytesAsync(path, cancellationToken);
+        // Enrollment can load an existing profile before the WinForms message loop starts.
+        var protectedBytes = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
         var plain = ProtectedData.Unprotect(protectedBytes, Entropy, DataProtectionScope.CurrentUser);
         try
         {

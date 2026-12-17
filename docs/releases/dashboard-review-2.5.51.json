@@ -125,7 +125,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Core/LiveInputExecution.cs",
       "encoding": "text-lf",
-      "sha256": "e4b27d9b7f1fdbfcb9b483b675430dc788899a5702f4158683473a8e6b466960"
+      "sha256": "968f14f820155e69b270747cd4cac279c0c18c3bc31f9f959c7c9f112b0d4148"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Core/NativePublisherPolicy.cs",
@@ -150,7 +150,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Core/SecureConfigStore.cs",
       "encoding": "text-lf",
-      "sha256": "6d51d96d7b6cce68fbdf8688bc42bdcad19703d55d23f3e2b38c4e1b47b3af36"
+      "sha256": "3b5a8d1da2cfe5e598b4402962b0088c60badb8962f9da5dda3a83c6ae685c1d"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Core/ServiceEnrollment.cs",
@@ -170,7 +170,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/AgentRuntime.cs",
       "encoding": "text-lf",
-      "sha256": "f6b9b3a79b43b10b567cbd326e7c136ebd787b81784d100b3a32153264391c0e"
+      "sha256": "ab7550c2b43224c6f1af02faecc82b544a37596a0f60e6bdae8f2f61cbf182cb"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/CloudflareRealtimePublisher.cs",
@@ -185,7 +185,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/DesktopReadiness.cs",
       "encoding": "text-lf",
-      "sha256": "38cd75f364bae99943cbb4ea25e68bbc78f3edffe8017c7eb5b26856b53594e1"
+      "sha256": "df17c5ab930e5acaec96669d9e984144e3501fc02117d8b5a41c22073ccb7e61"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/DiagnosticsManager.cs",
@@ -315,7 +315,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.PolicyTests/Program.cs",
       "encoding": "text-lf",
-      "sha256": "f11d0daf0141d6854fc6b1e1d01c54e45711b6ece93577b5e7d7dca0585642d2"
+      "sha256": "5a74232976020d8597b4bf397f05a30ec98e2d4a2d682a606d82c7fd6bc4fad6"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.PolicyTests/RelayDesk.Agent.PolicyTests.csproj",
