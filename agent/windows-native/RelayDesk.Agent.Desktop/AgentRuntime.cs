@@ -8,6 +8,7 @@ namespace RelayDesk.Agent.Desktop;
 
 internal interface ILocalAgentUi
 {
+    Task<LiveInputOutcome> DispatchLiveInputAsync(Func<LiveInputOutcome> action, CancellationToken cancellationToken);
     bool RequestApproval(string title, string message, int timeoutSeconds = 45, CancellationToken cancellationToken = default);
     void ShowPrivacyScreen(int seconds);
     void ClosePrivacyScreen();
@@ -468,9 +469,45 @@ internal sealed class AgentRuntime : IDisposable
         await _transport.PostResultAsync(result, cancellationToken);
     }
 
-    private LiveInputOutcome ExecuteLiveInput(JsonElement payload) =>
-        LiveInputExecution.Apply(Paused, _nativeMedia.State == NativeMediaPipelineState.Capturing,
+    private async Task<LiveInputOutcome> ExecuteLiveInput(JsonElement payload, long deadline, CancellationToken cancellationToken)
+    {
+        var remaining = deadline - Environment.TickCount64;
+        if (remaining <= 0) return new(false, "INPUT_EXECUTION_BUDGET");
+        using var dispatch = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        dispatch.CancelAfter(TimeSpan.FromMilliseconds(remaining));
+        try
+        {
+            return await _ui.DispatchLiveInputAsync(() =>
+            {
+                if (dispatch.IsCancellationRequested || Environment.TickCount64 >= deadline)
+                    return new(false, "INPUT_EXECUTION_BUDGET");
+                return ApplyLiveInput(payload);
+            }, dispatch.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && dispatch.IsCancellationRequested)
+        {
+            return new(false, "INPUT_EXECUTION_BUDGET");
+        }
+    }
+
+    private LiveInputOutcome ApplyLiveInput(JsonElement payload)
+    {
+        var outcome = LiveInputExecution.Apply(Paused,
+            () => _nativeMedia.State == NativeMediaPipelineState.Capturing && DesktopReadiness.IsReady(),
             ConsentDialog.Active, () => ExecuteInput(payload), NativeDesktop.ReleaseInjectedInput);
+        if (outcome.Code == "INPUT_OS_BLOCKED")
+        {
+            var operation = GetString(payload, "action") switch
+            {
+                "click" when GetString(payload, "button") == "right" => "right click",
+                "click" or "double-click" or "move" or "down" or "up" => "pointer",
+                "wheel" => "wheel",
+                _ => "keyboard",
+            };
+            Log($"Live {operation} on the active desktop was rejected by Windows (Win32 error {outcome.WindowsError}).");
+        }
+        return outcome;
+    }
 
     private string ExecuteInput(JsonElement payload)
     {

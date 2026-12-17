@@ -101,14 +101,24 @@ foreach (var item in new[] {
     (Paused: false, Ready: false, Approval: false, Code: "INPUT_DESKTOP_NOT_READY"),
     (Paused: false, Ready: true, Approval: true, Code: "INPUT_CONSENT_PENDING") })
 {
-    var outcome = LiveInputExecution.Apply(item.Paused, item.Ready, item.Approval, () => appliedInput++, () => releasedInput++);
+    var outcome = LiveInputExecution.Apply(item.Paused, () => item.Ready, item.Approval, () => appliedInput++, () => releasedInput++);
     Check(!outcome.Applied && outcome.Code == item.Code, "Input state reason must be preserved.");
 }
 Check(appliedInput == 0 && releasedInput == 3, "Unavailable input must never be applied or held.");
-Check(LiveInputExecution.Apply(false, true, false, () => appliedInput++, () => releasedInput++).Applied && appliedInput == 1, "A ready desktop must accept new input.");
-var blockedInput = LiveInputExecution.Apply(false, true, false, () => throw new System.ComponentModel.Win32Exception(5), () => releasedInput++);
-Check(!blockedInput.Applied && blockedInput.Code == "INPUT_OS_BLOCKED" && releasedInput == 4, "Windows rejection must be distinct and release keys.");
-var failedInput = LiveInputExecution.Apply(false, true, false, () => throw new InvalidOperationException("private typed data"), () => releasedInput++);
+Check(LiveInputExecution.Apply(false, () => true, false, () => appliedInput++, () => releasedInput++).Applied && appliedInput == 1, "A ready desktop must accept new input.");
+var blockedInput = LiveInputExecution.Apply(false, () => true, false, () => throw new System.ComponentModel.Win32Exception(5), () => releasedInput++);
+Check(!blockedInput.Applied && blockedInput.Code == "INPUT_OS_BLOCKED" && blockedInput.WindowsError == 5 && releasedInput == 4, "Windows rejection on an active desktop must be distinct and release keys.");
+var readinessChecks = 0;
+var inputAttempts = 0;
+var desktopTransition = LiveInputExecution.Apply(false, () => ++readinessChecks == 1, false, () =>
+{
+    inputAttempts++;
+    throw new System.ComponentModel.Win32Exception(5);
+}, () => releasedInput++);
+Check(!desktopTransition.Applied && desktopTransition.Code == "INPUT_DESKTOP_NOT_READY" && releasedInput == 5,
+    "A desktop switch during input must pause without disconnecting the viewer.");
+Check(readinessChecks == 2 && inputAttempts == 1, "A rejected action must not be replayed during a desktop switch.");
+var failedInput = LiveInputExecution.Apply(false, () => true, false, () => throw new InvalidOperationException("private typed data"), () => releasedInput++);
 Check(failedInput.Code == "INPUT_ACTION_FAILED", "Failure results must contain fixed codes, not private exception text.");
 Console.WriteLine("Live input outcome policies passed: transient state, pause, approval, Windows rejection and no replay.");
 

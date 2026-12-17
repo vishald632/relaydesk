@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile,readdir} from 'node:fs/promises';
 import {DatabaseSync} from 'node:sqlite';
 import worker from '../dist/server/index.js';
+import {liveInputAuthority} from '../worker/live-input.js';
 // Verify the additive migration preserves existing agents and grants one platform operator.
 const legacy=new DatabaseSync(':memory:');
 const migrations=(await readdir(new URL('../drizzle/',import.meta.url))).filter(name=>name.endsWith('.sql')).sort();
@@ -102,6 +103,62 @@ for(const c of [a,b]){
  assert.equal((await request('/api/admin/installer-package',{cookie:c.cookie,method:'POST',body:{}})).status,403);
  assert.equal((await request('/api/admin/update-rollout',{cookie:c.cookie,method:'POST',body:{}})).status,403);
 }
+// A platform owner needs a current grant from the company before opening screens or deleting recordings.
+const support = "/api/admin/platform-support";
+const scoped = (path, company = a) => path + "?supportCompany=" + encodeURIComponent(company.workspaceId);
+const alphaViewer = "/api/admin/devices/" + alphaDevice.agentId + "/viewer-bootstrap";
+const bravoViewer = "/api/admin/devices/" + bravoDevice.agentId + "/viewer-bootstrap";
+const savedId = "saved-company-recording", savedKey = "recordings/test/saved.webm";
+sqlite.prepare("INSERT INTO session_recordings(id,device_id,actor_user_id,status,started_at,expires_at,object_key) VALUES(?,?,?,'completed',?,?,?)").run(savedId,alphaDevice.agentId,a.workspaceId,now,now+60_000,savedKey);
+await env.BUCKET.put(savedKey, "test data");
+const savedPath = "/api/admin/recordings/" + savedId;
+assert.equal((await request(scoped(alphaViewer), {cookie:owner})).status,403);
+assert.equal((await request(savedPath, {cookie:b.cookie,method:"DELETE"})).status,404);
+assert.equal((await request(scoped(alphaViewer), {cookie:a.cookie})).status,403);
+assert.equal((await request(support, {cookie:owner, method:"PUT",body:{email:"owner@example.test"}})).status,403);
+await ok(support,{cookie:a.cookie,method:"PUT",body:{email:"owner@example.test"}});
+let delegated = await ok(scoped(alphaViewer),{cookie:owner});
+assert.equal(delegated.current.role,"viewer");
+assert.equal(delegated.device.permissions.canControl,false);
+assert.equal((await request(scoped(bravoViewer),{cookie:owner})).status,404);
+assert.equal((await request(scoped(bravoViewer,b),{cookie:owner})).status,403);
+assert.equal((await request(scoped("/api/admin/security"),{cookie:owner})).status,403);
+assert.equal((await request(scoped(savedPath),{cookie:owner,method:"DELETE"})).status,403);
+await ok(support,{cookie:a.cookie,method:"PUT",body:{email:"owner@example.test",canControl:true,canRecord:true,canDeleteRecordings:true}});
+delegated = await ok(scoped(alphaViewer),{cookie:owner});
+assert.equal(delegated.current.role,"technician");
+assert.equal(delegated.device.permissions.canControl,true);
+assert.equal((await request(scoped("/api/admin/recording-policy"),{cookie:owner,method:"POST",body:{enabled:false}})).status,403);
+assert.equal((await request(scoped("/api/admin/devices/"+alphaDevice.agentId+"/commands"),{cookie:owner,method:"POST",body:{type:"privacy-screen",payload:{enabled:true}}})).status,403);
+assert.equal((await ok(scoped("/api/admin/recordings"),{cookie:owner})).recordings.some(row=>row.id===savedId),true);
+const originalDelete = env.BUCKET.delete;
+env.BUCKET.delete = async key => { if (key === savedKey) throw new Error("Temporary storage failure"); return originalDelete(key); };
+try {
+  const pending = await ok(scoped(savedPath),{cookie:owner,method:"DELETE"},202);
+  assert.equal(pending.storageDeletionPending,true);
+  assert.equal((await request(scoped(savedPath+"/content"),{cookie:owner})).status,404);
+  assert.ok(await env.BUCKET.get(savedKey));
+} finally { env.BUCKET.delete = originalDelete; }
+await ok(scoped(savedPath),{cookie:owner,method:"DELETE"});
+await ok(scoped(savedPath),{cookie:owner,method:"DELETE"});
+assert.equal(await env.BUCKET.get(savedKey),null);
+assert.equal((await request(scoped(savedPath+"/content"),{cookie:owner})).status,404);
+assert.equal((await ok(scoped("/api/admin/recordings"),{cookie:owner})).recordings.some(row=>row.id===savedId),false);
+assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM audit_events WHERE action='recording.deleted' AND workspace_id=?").get(a.workspaceId).count,1);
+const controllingOwner = sqlite.prepare("SELECT id, user_id FROM technicians WHERE email = 'owner@example.test'").get();
+const controllingSession = sqlite.prepare("SELECT id FROM security_sessions WHERE user_id=? AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1").get(controllingOwner.user_id);
+const inputIdentity = {supportAccess:true, workspaceId:a.workspaceId, deviceId:alphaDevice.agentId, technicianId:controllingOwner.id, sessionId:controllingSession.id, userId:controllingOwner.user_id};
+sqlite.prepare(`INSERT OR REPLACE INTO device_control_leases
+  (device_id, session_id, technician_id, technician_name, acquired_at, last_seen_at, expires_at) VALUES (?,?,?,?,?,?,?)`)
+  .run(alphaDevice.agentId, controllingSession.id, controllingOwner.id, "Owner", Date.now(), Date.now(), Date.now()+20_000);
+assert.ok(await liveInputAuthority(env,inputIdentity));
+await assert.rejects(liveInputAuthority(env,{...inputIdentity,supportAccess:false}));
+await ok(support,{cookie:a.cookie,method:"DELETE",body:{email:"owner@example.test"}});
+await assert.rejects(liveInputAuthority(env,inputIdentity));
+assert.equal((await request(scoped(alphaViewer),{cookie:owner})).status,403);
+assert.equal((await request(alphaViewer,{cookie:a.cookie})).status,200);
+console.log("Company support grants passed: tenant approval, view/control separation, scoped recording deletion, audit, and revocation.");
+
 // Expiry blocks new remote actions without removing agents, credentials or reports.
 sqlite.prepare('UPDATE workspace_subscriptions SET expires_at=? WHERE workspace_id=?').run(now-1000,a.workspaceId);
 assert.equal((await ok('/api/admin/subscription',{cookie:a.cookie})).subscription.status,'expired');
