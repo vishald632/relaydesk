@@ -1325,7 +1325,7 @@
     {
       "path": "scripts/test-offline-installer.mjs",
       "encoding": "text-lf",
-      "sha256": "a6fcb4f7f35cb5857cde5b2a346d12ab0f1c0058193561e3d764460025991b1f"
+      "sha256": "95e443a1794fc1c8af0f1a8e40dca0707d4427ca3383406f854b384710d7c6da"
     },
     {
       "path": "scripts/test-onboarding.mjs",
@@ -1830,7 +1830,7 @@
     {
       "path": "worker/index.js",
       "encoding": "text-lf",
-      "sha256": "1f8ac26e2f20f60112efe2fdfa1f5ab550428dc609cd62e9defe64903830c47e"
+      "sha256": "99441f05cf4e1614c118376b008e6d82ff6e7c634f19b4792acfe55e6ae7b573"
     },
     {
       "path": "worker/input-hub.js",
@@ -1885,7 +1885,7 @@
     {
       "path": "worker/pages.js",
       "encoding": "text-lf",
-      "sha256": "c5dae210309cade3d73e11a0e7dc358d84c775ce287741f4c39d50d1bbcce2b8"
+      "sha256": "d21c06d262dacb57bd7bab710c8278ec1c5423f6afc082813a7933b0c84cbfa2"
     },
     {
       "path": "worker/password-hash.js",
@@ -2025,7 +2025,7 @@
     {
       "path": "wrangler.toml",
       "encoding": "text-lf",
-      "sha256": "a6d63e6e9ab78aebfe60a366c180f458b8bf058b222a49bd7e1d5a9ca25b99b4"
+      "sha256": "586f75f950fe966427593cb868aa0252abaaaa034777a50c4320720eba72f2c6"
     }
   ]
 }
