@@ -1436,7 +1436,7 @@
     {
       "path": "scripts/test-viewer-workspace.mjs",
       "encoding": "text-lf",
-      "sha256": "9de6f7628430bf3e95efe3d60e44f7d466e63e92daad2cfa68e98b43e1462193"
+      "sha256": "9464d0ae4b1bba117c357497a0b3b8f32632fcb29233bc561457b5c019f5241a"
     },
     {
       "path": "scripts/test-worker-api.mjs",
@@ -1796,7 +1796,7 @@
     {
       "path": "worker/pages.js",
       "encoding": "text-lf",
-      "sha256": "8fd16b1b1dba7c31e5fa3d9322f96b46c48e598a4f2be3877c55b105b005cf5b"
+      "sha256": "a6f010b947cb3ca23471337953e3a5e47bbda4bb583ee6b1e4d4d150e04fdae8"
     },
     {
       "path": "worker/password-hash.js",
