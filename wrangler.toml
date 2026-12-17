@@ -4,13 +4,14 @@ compatibility_date = "2026-10-05"
 account_id = "978d2a48cd9ed3c273dcec6ec04fc908"
 workers_dev = true
 preview_urls = false
+keep_vars = true
 routes = [{ pattern = "support.printnexas.com", custom_domain = true }]
 
 [vars]
 AUTH_MODE = "password"
 REALTIME_WARM_IDLE_SECONDS = "60"
 PUBLIC_APP_URL = "https://support.printnexas.com"
-PUBLIC_SIGNUP_ENABLED = "false"
+PUBLIC_SIGNUP_ENABLED = "true"
 ADMIN_MFA_REQUIRED = "false" # Enable after administrators enroll and save recovery codes.
 PUBLIC_SIGNUP_PLAN_ID = "starter"
 # RESEND_API_KEY, RESEND_FROM and RESEND_WEBHOOK_SECRET are Worker secrets; never commit credentials.

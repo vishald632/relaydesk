@@ -7,7 +7,8 @@ export const viewerLifecycleScript = String.raw`
     if(typeof CustomEvent!=="function"||!window.dispatchEvent||!ctx||!ctx.deviceId)return;
     // Use fetch directly: telemetry must not open a login/reauthentication flow
     // or disturb the video lifecycle when its storage endpoint is unavailable.
-    fetch("/api/admin/devices/"+encodeURIComponent(ctx.deviceId)+"/connection-events",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({viewerId:ctx.viewerId,generation:ctx.generation||0,code:code,detail:detail||{}}),signal:AbortSignal.timeout(4000)}).then(function(response){if(response.ok)window.dispatchEvent(new CustomEvent("relaydesk:connection-event"))}).catch(function(){});
+    var eventPath="/api/admin/devices/"+encodeURIComponent(ctx.deviceId)+"/connection-events";
+    fetch(typeof scopedSupportUrl==="function"?scopedSupportUrl(eventPath):eventPath,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({viewerId:ctx.viewerId,generation:ctx.generation||0,code:code,detail:detail||{}}),signal:AbortSignal.timeout(4000)}).then(function(response){if(response.ok)window.dispatchEvent(new CustomEvent("relaydesk:connection-event"))}).catch(function(){});
   }
   function waitRealtime(ms){return new Promise(function(resolve){setTimeout(resolve,ms)})}
   function waitForIce(pc,timeout){
@@ -41,7 +42,7 @@ export const viewerLifecycleScript = String.raw`
   }
   function checkRealtime(ctx){if(!realtimeCurrent(ctx))throw new Error("Viewer closed")}
   function checkRealtimePeer(ctx,pc){checkRealtime(ctx);if(ctx.pc!==pc)throw new Error("Viewer replaced")}
-  function realtimeUrl(ctx,action){return "/api/admin/devices/"+encodeURIComponent(ctx.deviceId)+"/realtime/"+action}
+  function realtimeUrl(ctx,action){var path="/api/admin/devices/"+encodeURIComponent(ctx.deviceId)+"/realtime/"+action;return typeof scopedSupportUrl==="function"?scopedSupportUrl(path):path}
   function realtimePost(ctx,action,body){
     var payload=Object.assign({},body||{});
     if(ctx.viewerId)payload.viewerId=ctx.viewerId;

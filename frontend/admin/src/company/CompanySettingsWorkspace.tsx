@@ -1,3 +1,4 @@
+import {PlatformSupportCard} from "./PlatformSupportCard";
 import {useCallback} from 'react';
 import type {DashboardController,DashboardSnapshot} from '../types';
 import {Button,Empty,Status} from '../ui';
@@ -16,6 +17,6 @@ export function CompanySettingsWorkspace({controller,snapshot,active}:{controlle
    <section className="card settings-category"><h3>Session &amp; network policy</h3><p>Session timeout: {data.policy.sessionTimeoutMinutes} minutes</p><p className="muted">Allowed IPs or networks: {data.policy.ipAllowlist||'No IP restriction configured'}</p><a className="button" href="/app/security?section=team-policy">Manage company security policy</a></section>
    <section className="card settings-category"><h3>My account security</h3><p>{data.current.email}</p><p>MFA: {data.current.twoFactorEnabled?'Enabled':'Not enrolled'}</p><div className="row-actions"><a className="button" href="/account/mfa">Manage my MFA</a><a className="button" href="/account/password">Password &amp; sign out</a></div></section>
    <section className="card settings-category"><h3>Plan &amp; usage</h3><p className="muted">Review your company subscription, capacity and included features.</p><Button onClick={()=>controller?.navigate('billing')}>Open company billing</Button></section>
-  </div></>}
+  </div>{workspaceId && workspaceId!=="global" && <PlatformSupportCard controller={controller} active={active}/>}</>}
  </div>;
 }
