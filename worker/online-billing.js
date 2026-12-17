@@ -10,6 +10,7 @@ const lifecycleEvents = new Set([
 ]);
 const providerStates = new Set(["created","authenticated","active","pending","halted","paused",...terminal]);
 const day = 86400;
+const dayMs = day * 1000;
 const periods = {month:{provider:"monthly",cycles:12,maximumDays:32},year:{provider:"yearly",cycles:3,maximumDays:367}};
 
 function billingMode(env, origin) {
@@ -81,7 +82,8 @@ export function onlineBilling(env,{HttpError,json,license,origin,fetcher=(url,op
     const quote = quoteFor(env,access);
     const activity = row ? (await statement(`SELECT p.id,p.amount_minor,p.cycle_end,p.access_applied,
       COALESCE((SELECT SUM(r.amount_minor) FROM razorpay_refunds r WHERE r.mode=p.mode AND r.payment_id=p.id),0) AS refunded
-      FROM razorpay_payments p WHERE p.checkout_id=? ORDER BY p.cycle_end DESC,p.id DESC LIMIT 12`,row.id).all()).results : [];
+      FROM razorpay_payments p JOIN razorpay_subscriptions r ON r.id=p.checkout_id
+      WHERE p.mode=? AND r.workspace_id=? ORDER BY p.cycle_end DESC,p.id DESC LIMIT 12`,mode,user.workspaceId).all()).results : [];
     const invalidCharge = row ? await statement("SELECT id FROM razorpay_events WHERE checkout_id=? AND event_type='subscription.charge_review' LIMIT 1",row.id).first() : null;
     return json({available:Boolean(row || quote), mode, quote,
       canStart:Boolean(checkoutEnabled && quote && canPay(access) && (!row || terminal.has(row.status))),
@@ -153,6 +155,65 @@ export function onlineBilling(env,{HttpError,json,license,origin,fetcher=(url,op
     return status(user);
   }
 
+  function refundRecord(refund) {
+    if (!ids.refund.test(refund?.id || "") || !ids.payment.test(refund.payment_id || "") ||
+        !Number.isSafeInteger(refund.amount) || refund.amount <= 0 || (refund.currency && refund.currency !== "INR")) return null;
+    return {id:refund.id,payment:refund.payment_id,amount:refund.amount};
+  }
+
+  async function reconcile() {
+    if (!mode) return {checked:0,failed:0};
+    const now = Date.now(), next = now + dayMs, retryAt = now + 3600000;
+    const [checkouts,payments] = await Promise.all([
+      statement(`SELECT id,provider_id,provider_plan_id,reconcile_after,provider_updated_at,status,cancel_scheduled
+        FROM razorpay_subscriptions WHERE mode=? AND provider_id IS NOT NULL AND reconcile_after<=?
+        AND ${open} AND (status NOT IN ('created','authenticated') OR created_at<=?)
+        ORDER BY reconcile_after,created_at,id LIMIT 4`,mode,now,now-2*dayMs).all(),
+      statement(`SELECT p.id,p.amount_minor,p.reconcile_after FROM razorpay_payments p WHERE p.mode=?
+        AND p.reconcile_after<=? AND p.cycle_end>=?
+        AND COALESCE((SELECT SUM(amount_minor) FROM razorpay_refunds r WHERE r.mode=p.mode AND r.payment_id=p.id),0)<p.amount_minor
+        ORDER BY p.reconcile_after,p.cycle_end,p.id LIMIT 4`,mode,now,now-180*dayMs).all(),
+    ]);
+    const results = await Promise.allSettled([
+      ...checkouts.results.map(async row => {
+        if (!ids.subscription.test(row.provider_id)) return false;
+        const claim = await statement("UPDATE razorpay_subscriptions SET reconcile_after=? WHERE mode=? AND id=? AND reconcile_after=?",
+          retryAt,mode,row.id,row.reconcile_after).run();
+        if (!claim.meta?.changes) return false;
+        const sub = await provider("subscriptions/"+row.provider_id);
+        if (sub.id !== row.provider_id || sub.plan_id !== row.provider_plan_id || !providerStates.has(sub.status))
+          throw new Error("Razorpay subscription reconciliation returned unexpected data.");
+        if (terminal.has(sub.status)) {
+          await statement(`UPDATE razorpay_subscriptions SET status=?,reconcile_after=?,
+            cancel_scheduled=CASE WHEN ?='cancelled' AND cancel_scheduled=2 THEN 1 ELSE cancel_scheduled END
+            WHERE mode=? AND id=? AND reconcile_after=? AND provider_updated_at=? AND status=? AND cancel_scheduled=?`,
+            sub.status,next,sub.status,mode,row.id,retryAt,row.provider_updated_at,row.status,row.cancel_scheduled).run();
+        } else {
+          await statement("UPDATE razorpay_subscriptions SET reconcile_after=? WHERE mode=? AND id=? AND reconcile_after=?",
+            next,mode,row.id,retryAt).run();
+        }
+        return true;
+      }),
+      ...payments.results.map(async row => {
+        if (!ids.payment.test(row.id)) return false;
+        const claim = await statement("UPDATE razorpay_payments SET reconcile_after=? WHERE mode=? AND id=? AND reconcile_after=?",
+          retryAt,mode,row.id,row.reconcile_after).run();
+        if (!claim.meta?.changes) return false;
+        const refunds = await provider("payments/"+row.id+"/refunds?count=100");
+        if (!Array.isArray(refunds.items)) throw new Error("Razorpay refund reconciliation returned unexpected data.");
+        const receipts = refunds.items.slice(0,100).filter(refund=>refund?.status==="processed" && refund.payment_id===row.id &&
+          refund.amount<=row.amount_minor).map(refundRecord).filter(Boolean);
+        await env.DB.batch([statement(`INSERT OR IGNORE INTO razorpay_refunds (mode,id,payment_id,amount_minor)
+          SELECT ?,json_extract(value,'$.id'),json_extract(value,'$.payment'),json_extract(value,'$.amount') FROM json_each(?)`,
+          mode,JSON.stringify(receipts)),statement("UPDATE razorpay_payments SET reconcile_after=? WHERE mode=? AND id=? AND reconcile_after=?",
+          next,mode,row.id,retryAt)]);
+        return true;
+      }),
+    ]);
+    return {checked:results.filter(result=>result.status==="fulfilled" && result.value).length,
+      failed:results.filter(result=>result.status==="rejected").length};
+  }
+
   async function webhook(request) {
     enabled();
     const signature = request.headers.get("x-razorpay-signature") || "";
@@ -169,10 +230,10 @@ export function onlineBilling(env,{HttpError,json,license,origin,fetcher=(url,op
       return json({received:true});
 
     const sub = event.payload?.subscription?.entity, payment = event.payload?.payment?.entity, refund = event.payload?.refund?.entity;
-    if (event.event === "refund.processed" && ids.refund.test(refund?.id || "") &&
-        ids.payment.test(refund.payment_id || "") && Number.isSafeInteger(refund.amount) && refund.amount > 0) {
-      await statement("INSERT OR IGNORE INTO razorpay_refunds (mode,id,payment_id,amount_minor) VALUES (?,?,?,?)",
-        mode,refund.id,refund.payment_id,refund.amount).run();
+    if (event.event === "refund.processed") {
+      const receipt = refundRecord(refund);
+      if (receipt) await statement("INSERT OR IGNORE INTO razorpay_refunds (mode,id,payment_id,amount_minor) VALUES (?,?,?,?)",
+        mode,receipt.id,receipt.payment,receipt.amount).run();
       return json({received:true});
     }
     if (!lifecycleEvents.has(event.event) || !ids.subscription.test(sub?.id || "") ||
@@ -227,5 +288,5 @@ export function onlineBilling(env,{HttpError,json,license,origin,fetcher=(url,op
     await env.DB.batch(statements);
     return json({received:true});
   }
-  return {status,start,cancel,webhook};
+  return {status,start,cancel,webhook,reconcile};
 }

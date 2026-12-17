@@ -218,6 +218,13 @@
       "when": 1797494400000,
       "tag": "0030_razorpay_subscriptions",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1797494400001,
+      "tag": "0031_razorpay_reconciliation",
+      "breakpoints": true
     }
   ]
 }

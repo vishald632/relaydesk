@@ -567,11 +567,13 @@ export const razorpaySubscriptions = sqliteTable("razorpay_subscriptions", {
   checkoutUrl: text("checkout_url"),
   cancelScheduled: integer("cancel_scheduled").notNull().default(0),
   providerUpdatedAt: integer("provider_updated_at").notNull().default(0),
+  reconcileAfter: integer("reconcile_after").notNull().default(0),
   createdAt: integer("created_at").notNull(),
 }, (table) => [
   uniqueIndex("idx_razorpay_provider").on(table.mode,table.providerId),
   uniqueIndex("idx_razorpay_open_workspace").on(table.mode,table.workspaceId).where(sql`${table.status} NOT IN ('cancelled','completed','expired')`),
   index("idx_razorpay_workspace").on(table.mode,table.workspaceId,table.createdAt),
+  index("idx_razorpay_subscription_reconciliation").on(table.mode,table.reconcileAfter,table.createdAt),
 ]);
 
 export const razorpayEvents = sqliteTable("razorpay_events", {
@@ -594,9 +596,11 @@ export const razorpayPayments = sqliteTable("razorpay_payments", {
   cycleEnd: integer("cycle_end").notNull(),
   receipt: text("receipt").notNull(),
   accessApplied: integer("access_applied").notNull().default(0),
+  reconcileAfter: integer("reconcile_after").notNull().default(0),
 }, (table) => [
   primaryKey({columns:[table.mode,table.id]}),
   index("idx_razorpay_payments_checkout").on(table.checkoutId,table.cycleEnd),
+  index("idx_razorpay_payment_reconciliation").on(table.mode,table.reconcileAfter,table.cycleEnd),
 ]);
 
 export const razorpayRefunds = sqliteTable("razorpay_refunds", {

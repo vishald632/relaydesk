@@ -27,6 +27,8 @@ const license = id => sqlite.prepare(`SELECT s.*,w.status AS workspace_status,p.
   FROM workspace_subscriptions s JOIN workspaces w ON w.id=s.workspace_id JOIN subscription_plans p ON p.id=s.plan_id WHERE w.id=?`).get(id);
 let created = 0, cancelCount = 0, simulateTimeout = false, mismatch = false;
 let providerStatus = 200;
+const reconciliationCalls = new Map();
+let refundLookupFails = true;
 const fetcher = async (url,options) => {
   assert.equal(options.redirect,"manual");
   assert.equal(options.headers.authorization,"Basic "+btoa("rzp_test_fixture:test fixture"));
@@ -34,6 +36,24 @@ const fetcher = async (url,options) => {
     return Response.json({error:{description:"private provider data"}},{status:providerStatus});
   if (url.endsWith("/plans/plan_fixture"))
     return Response.json({id:"plan_fixture",period:"monthly",interval:1,item:{currency:"INR",amount:mismatch?50000:49900}});
+  if (options.method === "GET") {
+    reconciliationCalls.set(url,(reconciliationCalls.get(url)||0)+1);
+    if (url.endsWith("/subscriptions/sub_expired"))
+      return Response.json({id:"sub_expired",plan_id:"plan_fixture",status:"expired"});
+    if (url.endsWith("/subscriptions/sub_2"))
+      return Response.json({id:"sub_2",plan_id:"plan_fixture",status:"active"});
+    const payment = /payments\/(pay_[0-9]+)\/refunds\?count=100$/.exec(url)?.[1];
+    assert.ok(payment,url);
+    if (payment === "pay_4" && refundLookupFails) return Response.json({}, {status:503});
+    const items = payment === "pay_1" ? [
+      {id:"rfnd_missing",payment_id:payment,currency:"INR",amount:49900,status:"processed"},
+      {id:"rfnd_wrong",payment_id:"pay_4",currency:"INR",amount:500,status:"processed"},
+    ] : payment === "pay_2" ? [
+      {id:"rfnd_2",payment_id:payment,currency:"INR",amount:500,status:"processed"},
+      {id:"rfnd_pending",payment_id:payment,currency:"INR",amount:100,status:"pending"},
+    ] : [];
+    return Response.json({items});
+  }
   const payload = JSON.parse(options.body);
   if (url.endsWith("/subscriptions/sub_1/cancel")) {
     cancelCount++;
@@ -132,4 +152,24 @@ await webhook("late-second","subscription.charged",{subscription:late,payment:{.
 assert.equal(license(b.workspaceId).status,"trialing","Payment must not override a manual subscription change");
 assert.equal((await get(other)).needsReview,true);
 assert.equal((await get(other)).activity.length,2);
+sqlite.prepare(`INSERT INTO razorpay_subscriptions (id,mode,workspace_id,plan_id,provider_plan_id,provider_id,
+  amount_minor,billing_interval,billing_cycles,license_revision,status,created_at)
+  VALUES ('expired-checkout','test',?,'mini','plan_fixture','sub_expired',49900,'month',12,1,'created',?)`)
+  .run(a.workspaceId,Date.now()-3*86400000);
+const accessBeforeReconcile = license(a.workspaceId);
+const runs = await Promise.all([service.reconcile(),service.reconcile()]);
+assert.equal(runs.reduce((n,r)=>n+r.failed,0),1);
+assert.equal(runs.reduce((n,r)=>n+r.checked,0),4);
+assert.ok([...reconciliationCalls.values()].every(count=>count===1));
+assert.equal(sqlite.prepare("SELECT status FROM razorpay_subscriptions WHERE id='expired-checkout'").get().status,"expired");
+assert.ok(sqlite.prepare("SELECT 1 FROM razorpay_refunds WHERE id='rfnd_missing'").get());
+assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM razorpay_refunds WHERE id='rfnd_2'").get().count,1);
+assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM razorpay_refunds WHERE id IN ('rfnd_wrong','rfnd_pending')").get().count,0);
+assert.deepEqual(license(a.workspaceId),accessBeforeReconcile);
+assert.deepEqual(await service.reconcile(),{checked:0,failed:0});
+refundLookupFails = false;
+sqlite.prepare("UPDATE razorpay_payments SET reconcile_after=0 WHERE id='pay_4'").run();
+assert.deepEqual(await service.reconcile(),{checked:1,failed:0});
+assert.deepEqual(await onlineBilling({...billingEnv,RAZORPAY_MODE:"live"},deps).reconcile(),{checked:0,failed:0});
 console.log("Razorpay launch billing passed: sandbox isolation, price validation, concurrent checkout, signed charges, renewals, replay, cancellation, refund ordering and manual override.");
+console.log("Razorpay reconciliation passed: expired checkouts, missed refunds, no double credit, provider errors and bounded retries.");
