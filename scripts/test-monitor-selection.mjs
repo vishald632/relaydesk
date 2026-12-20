@@ -28,6 +28,17 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  f.pending[1].resolve({ok:true});await back;
  assert.equal(f.stored.get('relaydesk-monitor:pc-a'),'display-0');assert.equal(f.renders.at(-1),'display-0');assert.equal(f.select['aria-busy'],'false');
 }
+// View only has the same selector, with a lease-scoped request and no prompt to resume input.
+{
+ const f=fixture();f.state.controlMode='view-only';f.toolbar.value='display-1';f.toolbar.onchange();
+ assert.equal(f.pending[0].body.monitorId,'display-1');
+ assert.equal(f.pending[0].body.viewOnly,true);
+ f.pending[0].resolve({ok:true,generation:8,monitorRevision:100,captureConfirmation:false});await flush();
+ f.frameCallbacks[0]();
+ assert.equal(f.select.value,'display-1');
+ assert.equal(f.confirm.hidden,true);
+ assert.equal(f.status.textContent,'Video receiving on the selected screen.');
+}
 // Returning to Screen 1 while Screen 2 is pending must run last, not be discarded
 // because Screen 1 was still the last accepted selection at click time.
 {

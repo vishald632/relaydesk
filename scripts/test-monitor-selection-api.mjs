@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import {sqlite,env,request,owner} from './test-saas.mjs';
+import {randomUUID} from 'node:crypto';
+import {sqlite,env,request,owner,b} from './test-saas.mjs';
 async function result(path,options={},status=200){const response=await request(path,options);assert.equal(response.status,status,await response.clone().text());return response.json();}
 const signals=[];
 env.SIGNAL_HUB={idFromName:id=>id,get:id=>({fetch:async(url,options)=>{if(url.endsWith('/notify'))signals.push({deviceId:id,...JSON.parse(options.body)});return Response.json({ok:true});}})};
@@ -10,7 +11,7 @@ const heartbeat=agentVersion=>result('/api/agent/heartbeat?agentId='+device.agen
 await heartbeat('2.6.15');
 await result(root+'/viewer-bootstrap',{cookie:owner});
 sqlite.prepare('UPDATE realtime_streams SET agent_seen_at=? WHERE device_id=?').run(Date.now(),device.agentId);
-env.REALTIME_SFU_APP_ID='fixture-only';env.REALTIME_SFU_BEARER_TOKEN='fixture-only';
+env.REALTIME_SFU_APP_ID='fixture-only';env.REALTIME_SFU_BEARER_TOKEN=randomUUID();
 const start=await result(root+'/realtime/start',{cookie:owner,method:'POST',body:{viewerId:'two-screen-viewer',monitorId:'display-0'}},202);
 sqlite.prepare("UPDATE realtime_streams SET publisher_session_id='existing-publisher',publisher_mid='0',publisher_connected_at=? WHERE device_id=?").run(Date.now(),device.agentId);
 // Exercise the installed agent first, then the candidate with capture confirmations.
@@ -41,9 +42,21 @@ for(const [version,canConfirm] of [['2.6.15',false],['2.6.16',true]]){
 const acceptedSignalCount=signals.length;
 for(const monitorId of ['all','missing-screen'])await result(root+'/realtime/switch',{cookie:owner,method:'POST',body:{monitorId}},400);
 assert.equal(signals.length,acceptedSignalCount,'Invalid monitors must never wake capture');
-const login=await request('/api/auth/login',{method:'POST',body:{email:'owner@example.test',password:'Beta-test-password-2026!'}});assert.equal(login.status,200);
-const second=login.headers.get('set-cookie').split(';')[0];
-await result(root+'/realtime/start',{cookie:second,method:'POST',body:{viewerId:'two-screen-observer',viewOnly:true}},202);
-await result(root+'/realtime/switch',{cookie:second,method:'POST',body:{monitorId:'display-1'}},409);
-assert.equal(sqlite.prepare('SELECT monitor_id FROM realtime_streams WHERE device_id=?').get(device.agentId).monitor_id,'display-0','An observing browser cannot switch the shared publication');
-console.log('Two-monitor API passed: legacy and confirmation-capable agents, repeated screen 1→2→1, agent state and device selection agreement, same generation/publication, invalid-monitor rejection and exclusive-control enforcement.');
+await result(root+'/realtime/start',{cookie:owner,method:'POST',body:{viewerId:'two-screen-observer',viewOnly:true}},202);
+const changeAsObserver = (monitorId, status = 200, cookie = owner) => result(root+'/realtime/switch',{
+ cookie, method:'POST', body:{monitorId,viewerId:'two-screen-observer',viewOnly:true}
+},status);
+await changeAsObserver('display-1',409);
+assert.equal(sqlite.prepare('SELECT monitor_id FROM realtime_streams WHERE device_id=?').get(device.agentId).monitor_id,'display-0','A read-only viewer cannot change a shared publication while someone else controls it');
+
+await result(root+'/control/release',{cookie:owner,method:'POST'});
+await changeAsObserver('display-1',409);
+await result(root+'/realtime/stop',{cookie:owner,method:'POST',body:{viewerId:'two-screen-viewer',generation:start.generation}});
+await changeAsObserver('display-1',404,b.cookie);
+const viewerSwitch = await changeAsObserver('display-1');
+assert.equal(viewerSwitch.generation,start.generation);
+assert.equal(viewerSwitch.monitorId,'display-1');
+assert.equal(sqlite.prepare('SELECT publisher_session_id FROM realtime_streams WHERE device_id=?').get(device.agentId).publisher_session_id,'existing-publisher');
+assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM device_control_leases WHERE device_id=?').get(device.agentId).n,0);
+assert.equal((await changeAsObserver('display-0')).monitorId,'display-0');
+console.log('Two-monitor API passed: controller and solo read-only switching, same generation and publication, stale confirmation rejection, and shared-view protection.');
