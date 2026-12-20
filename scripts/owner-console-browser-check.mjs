@@ -9,7 +9,12 @@ export async function checkOwnerConsole(browser,browserName){
   await page.getByLabel('Search companies',{exact:true}).fill('bravo@example.test');await page.getByRole('button',{name:'Open Company Bravo',exact:true}).waitFor();
   await page.getByRole('button',{name:'Open Company Bravo',exact:true}).click();await page.waitForURL('**/owner/customers/'+company.id);await page.getByRole('heading',{name:'Company Bravo',exact:true}).waitFor();
   await page.getByRole('button',{name:'Users',exact:true}).click();await page.locator('.customer-workspace').getByText('bravo@example.test',{exact:true}).waitFor();assert.equal(await page.locator('.customer-workspace').getByText('alpha@example.test',{exact:true}).count(),0);
-  await page.getByRole('button',{name:'Devices',exact:true}).click();await page.locator('.customer-workspace').getByRole('cell',{name:'Bravo device',exact:false}).waitFor();assert.equal(await page.getByRole('button',{name:'Connect',exact:true}).count(),0,'Metadata page exposed a remote-control action');
+  await page.getByRole('button',{name:'Devices',exact:true}).click();
+  const deviceRow = page.getByRole('row').filter({hasText:'Bravo device'});
+  await deviceRow.waitFor();
+  assert.ok(await deviceRow.getByRole('button',{name:'View only',exact:true}).isDisabled());
+  assert.ok(await deviceRow.getByRole('button',{name:'Connect',exact:true}).isDisabled());
+  assert.equal(await deviceRow.getByRole('link',{name:'Connect',exact:true}).count(),0,'Device without support access exposed a remote-control link');
   await page.reload();await page.getByRole('heading',{name:'Company Bravo',exact:true}).waitFor();
   await page.getByRole('button',{name:'Subscription',exact:true}).click();await page.getByRole('button',{name:'Manage subscription',exact:true}).click();await page.getByRole('dialog',{name:'Company Bravo · subscription access',exact:true}).waitFor();await page.getByRole('button',{name:'Close',exact:true}).click();
   await page.goto('http://127.0.0.1:4178/owner/plans');await page.getByRole('heading',{name:'Subscription plans',exact:true}).waitFor();assert.equal(await page.getByRole('heading',{name:'Account emails',exact:true}).count(),0,'Plans page fetched/rendered unrelated operations');
@@ -27,12 +32,19 @@ export async function checkOwnerConsole(browser,browserName){
    if(width<760)assert.equal(await page.locator('.customer-workspace td[data-label="Ends"]').first().evaluate(cell=>{const content=getComputedStyle(cell,"::before").content;return content==="attr(data-label)"?JSON.stringify(cell.getAttribute("data-label")):content}),'"Ends"',"Customer card inherited a device-table label");
    if(width===390){await page.getByRole('button',{name:'Toggle navigation',exact:true}).click();await page.getByRole('dialog',{name:'Workspace navigation',exact:true}).waitFor();await page.keyboard.press('Escape');assert.equal(await page.getByRole('dialog',{name:'Workspace navigation',exact:true}).count(),0);}
   }
-  await page.setViewportSize({width:1440,height:1000});await page.goto('http://127.0.0.1:4178/owner/overview');await page.getByRole('button',{name:'Open my workspace',exact:true}).first().click();await page.waitForURL('**/app/devices');await page.locator('#devicesView').waitFor({state:'visible'});await page.getByRole('button',{name:'Back to platform',exact:true}).click();await page.waitForURL('**/owner/overview');
+  await page.setViewportSize({width:1440,height:1000});await page.goto('http://127.0.0.1:4178/owner/overview');await page.getByRole('button',{name:'Open my workspace',exact:true}).first().click();await page.waitForURL('**/app/devices');await page.locator('#devicesView').waitFor({state:'visible'});
+  await page.getByRole('button',{name:'Automation',exact:true}).click();await page.waitForURL('**/app/automation');
+  await page.getByRole('heading',{name:'Staged automatic updates',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Save rollout policy',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Back to platform',exact:true}).click();await page.waitForURL('**/owner/overview');
   await page.goto('http://127.0.0.1:4178/owner/customers');await page.getByLabel('Search companies',{exact:true}).fill('no such customer 987654');await page.getByText('No companies found',{exact:true}).waitFor();await page.screenshot({path:`test-results/relaydesk-owner-empty-${browserName}.png`,fullPage:true});
   await context.route('**/api/owner/companies?*',route=>route.fulfill({status:503,json:{error:'Customer fixture unavailable'}}));await page.getByRole('button',{name:'Refresh customers',exact:true}).click();await page.getByRole('alert').filter({hasText:'Customer fixture unavailable'}).waitFor();await page.screenshot({path:`test-results/relaydesk-owner-error-${browserName}.png`,fullPage:true});await context.unroute('**/api/owner/companies?*');await page.getByRole('button',{name:'Retry customers',exact:true}).click();await page.getByText('No companies found',{exact:true}).waitFor();
   // Switch only the disposable fixture's authentication, then verify customer isolation.
   await page.goto('http://127.0.0.1:4178/__test/login?workspace=bravo');await page.getByRole('heading',{name:'Company & subscription',exact:true}).waitFor();await page.goto('http://127.0.0.1:4178/app/overview');await page.getByRole('heading',{name:'Company Bravo',exact:true}).waitFor();assert.equal(await page.locator('[data-view="customers"]').count(),0);assert.equal(await page.locator('[data-view="plans"]').count(),0);
   await page.getByRole('button',{name:'View plan and usage',exact:true}).click();await page.waitForURL('**/app/billing');await page.getByRole('heading',{name:'Included features',exact:true}).waitFor();assert.equal(await page.getByRole('heading',{name:'Customer companies',exact:true}).count(),0);
+  await page.goto('http://127.0.0.1:4178/app/automation');
+  await page.getByRole('heading',{name:'Run an approved job across computers',exact:true}).waitFor();
+  assert.equal(await page.getByRole('heading',{name:'Staged automatic updates',exact:true}).count(),0);
   assert.equal(await page.evaluate(async()=>{const r=await fetch('/api/owner/overview');return r.status}),403);
   assert.deepEqual(errors,[],'Console page runtime errors');
   console.log(`${browserName}: owner/company landing, customer search/details, deep links, metadata-only access, guarded editors, workspace switch, responsive themes, empty/error recovery and company separation passed.`);

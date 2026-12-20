@@ -62,7 +62,7 @@ export const recordingClientScript = String.raw`
       if(!current.blob.size||current.blob.size>75*1024*1024){var sizeError=new Error(current.blob.size?"Recording exceeds 75 MB. Save its local copy if your policy permits.":"No video was captured.");sizeError.code=current.blob.size?"too_large":"empty";throw sizeError}
       await recordingState(current,"uploading");notifyRecordingChanged();
       await new Promise(function(resolve,reject){
-        var xhr=new XMLHttpRequest();xhr.open("PUT","/api/admin/recordings/"+encodeURIComponent(current.id)+"/content");xhr.timeout=300000;
+        var xhr=new XMLHttpRequest();xhr.open("PUT",typeof scopedSupportUrl==="function"?scopedSupportUrl("/api/admin/recordings/"+encodeURIComponent(current.id)+"/content"):"/api/admin/recordings/"+encodeURIComponent(current.id)+"/content");xhr.timeout=300000;
         xhr.setRequestHeader("content-type",current.mime);xhr.setRequestHeader("x-relaydesk-user-active","1");
         xhr.upload.onprogress=function(event){if(event.lengthComputable)$("recordingState").textContent=event.loaded===event.total?"Upload received · saving…":"Uploading "+Math.round(event.loaded*100/event.total)+"%"};
         xhr.onload=function(){var data={};try{data=JSON.parse(xhr.responseText||"{}")}catch(error){}if(xhr.status>=200&&xhr.status<300)resolve();else{var error=new Error(data.error||"Recording upload failed.");error.code=xhr.status===413?"too_large":xhr.status===401||xhr.status===403?"denied":"network";reject(error)}};

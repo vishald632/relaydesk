@@ -125,7 +125,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Core/LiveInputExecution.cs",
       "encoding": "text-lf",
-      "sha256": "e4b27d9b7f1fdbfcb9b483b675430dc788899a5702f4158683473a8e6b466960"
+      "sha256": "968f14f820155e69b270747cd4cac279c0c18c3bc31f9f959c7c9f112b0d4148"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Core/NativePublisherPolicy.cs",
@@ -150,7 +150,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Core/SecureConfigStore.cs",
       "encoding": "text-lf",
-      "sha256": "6d51d96d7b6cce68fbdf8688bc42bdcad19703d55d23f3e2b38c4e1b47b3af36"
+      "sha256": "3b5a8d1da2cfe5e598b4402962b0088c60badb8962f9da5dda3a83c6ae685c1d"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Core/ServiceEnrollment.cs",
@@ -170,7 +170,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/AgentRuntime.cs",
       "encoding": "text-lf",
-      "sha256": "f6b9b3a79b43b10b567cbd326e7c136ebd787b81784d100b3a32153264391c0e"
+      "sha256": "3588887e57b011fd26f5d930d9a533ef0d6c35f49720aca47cdc2e754c69deec"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/CloudflareRealtimePublisher.cs",
@@ -185,7 +185,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/DesktopReadiness.cs",
       "encoding": "text-lf",
-      "sha256": "38cd75f364bae99943cbb4ea25e68bbc78f3edffe8017c7eb5b26856b53594e1"
+      "sha256": "df17c5ab930e5acaec96669d9e984144e3501fc02117d8b5a41c22073ccb7e61"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/DiagnosticsManager.cs",
@@ -210,7 +210,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/LiveInputClient.cs",
       "encoding": "text-lf",
-      "sha256": "e58267c9481af25e5ac82fb6814a69cc69396c3edb1a96731e967d8d19265962"
+      "sha256": "853e97fe00d26c092ba43145a5401bdb4a0ff0ae04a7942c84e920d0e46b1fe2"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/LiveSignalClient.cs",
@@ -290,7 +290,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/TrayApplicationContext.cs",
       "encoding": "text-lf",
-      "sha256": "a7128cc5f726f5a3dd04d7b0c23e29801915fc2cce6bd6cbc653022aa3cb5cb7"
+      "sha256": "f6023f33f673b0c7d7f4bb56ff4386d29bd66bfe99824511b77ea92564cf64bd"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/WindowsGraphicsCaptureSource.cs",
@@ -315,7 +315,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.PolicyTests/Program.cs",
       "encoding": "text-lf",
-      "sha256": "f11d0daf0141d6854fc6b1e1d01c54e45711b6ece93577b5e7d7dca0585642d2"
+      "sha256": "5a74232976020d8597b4bf397f05a30ec98e2d4a2d682a606d82c7fd6bc4fad6"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.PolicyTests/RelayDesk.Agent.PolicyTests.csproj",
@@ -485,7 +485,7 @@
     {
       "path": "db/schema.ts",
       "encoding": "text-lf",
-      "sha256": "ab501fb7185b57c9da63fa8ad2d8662006079663a2510e001c90923fd42405dd"
+      "sha256": "d576de4c869a22eefbf0f3369a8be4feec927881e7e010a4ea9dfb63f992ba09"
     },
     {
       "path": "docs/releases/hotfix-2.5.43.md",
@@ -653,6 +653,11 @@
       "sha256": "3ab413480b4031db85ab92eb8571d25ff125aeed0cd2eb9d71ce50b59000a0ba"
     },
     {
+      "path": "drizzle/0030_platform_support_access.sql",
+      "encoding": "text-lf",
+      "sha256": "316fc1ed6fa2ebec8f70393f80cbcd254a65e84db992fbb288bfe0e20d9e61bb"
+    },
+    {
       "path": "drizzle/meta/0013_snapshot.json",
       "encoding": "text-lf",
       "sha256": "e72964229ec9541ece22e0c27021cbdc49aaf4957489e80bd256d20609fd7967"
@@ -660,7 +665,7 @@
     {
       "path": "drizzle/meta/_journal.json",
       "encoding": "text-lf",
-      "sha256": "a0e2ce3b0f0fb30cad6c53c52936e5a033bb324e71616a255a9facd9b5c342f6"
+      "sha256": "668ad46c31845c36835a7fbe7ed71f3fc64b9d3009535d3cc0cffe09639911d5"
     },
     {
       "path": "frontend/admin/index.html",
@@ -715,7 +720,7 @@
     {
       "path": "frontend/admin/src/RecordingsWorkspace.tsx",
       "encoding": "text-lf",
-      "sha256": "dee61ebbd90c2b7dad2513e5c4d0b0fe2ce5419f02c708e94ef418376e795c18"
+      "sha256": "0f27f1c7f42f0cf38445e7e297117d00d33d03542911ac113ab69e92857e3575"
     },
     {
       "path": "frontend/admin/src/StartupDiagnostics.tsx",
@@ -780,12 +785,17 @@
     {
       "path": "frontend/admin/src/company/CompanySettingsWorkspace.tsx",
       "encoding": "text-lf",
-      "sha256": "4db3661d2ad8a8b7d31cc5e954c7a8a753df42f62536a9d8d01c5926f30c4993"
+      "sha256": "df001c48cf57e8c6cb6eb7b6e83c118d355ae323b5fbc0a94e8e142bc5105c7c"
     },
     {
       "path": "frontend/admin/src/company/OnboardingProgress.tsx",
       "encoding": "text-lf",
       "sha256": "48c6d695762456181a3dc78b2f17d646342afc24e081f58b5ab9a73cd1762cc9"
+    },
+    {
+      "path": "frontend/admin/src/company/PlatformSupportCard.tsx",
+      "encoding": "text-lf",
+      "sha256": "0c094017711b78f90ec6f6b3c7a816a9111111411f69efb1f3f9d57aa409c0bc"
     },
     {
       "path": "frontend/admin/src/console.css",
@@ -820,7 +830,7 @@
     {
       "path": "frontend/admin/src/owner/CustomersWorkspace.tsx",
       "encoding": "text-lf",
-      "sha256": "4c5066ee8b1c4d36c16705cea5a4512a9dd8ecd13c7ec1c33b5ec51e88bc3045"
+      "sha256": "a0f18ba31478a575d43ad40af9b4f8ee636160cae3a098e22ee391e5793d3729"
     },
     {
       "path": "frontend/admin/src/owner/EnquiriesWorkspace.tsx",
@@ -1115,7 +1125,7 @@
     {
       "path": "scripts/owner-console-browser-check.mjs",
       "encoding": "text-lf",
-      "sha256": "d3a8a746095d662724e21ac029e6b2c4257262adde882b901fd790f972c056ef"
+      "sha256": "cbca4aa165db4b2fe264701567f83b14ad92888c099ea8f34f7bd855cf7c227b"
     },
     {
       "path": "scripts/parallel-transport-browser-check.mjs",
@@ -1305,17 +1315,17 @@
     {
       "path": "scripts/test-monitor-selection-api.mjs",
       "encoding": "text-lf",
-      "sha256": "dff7b0eead7b07dafe8c0a5b40b264f831c8b2bdc985e07676e357499be13a7a"
+      "sha256": "8405ae1313bb12429fe29160711f49533abb50ebba143ce3edcb46c0300625d5"
     },
     {
       "path": "scripts/test-monitor-selection.mjs",
       "encoding": "text-lf",
-      "sha256": "22c60e9f4dfddf50c79611478a7a3c8b09bb1eb59090209f15190dd6b57a3c88"
+      "sha256": "c12803c0f7599d73158e0be08ee37a2136d5b229d21f9a945de654b8b0f26ffa"
     },
     {
       "path": "scripts/test-offline-installer.mjs",
       "encoding": "text-lf",
-      "sha256": "a6fcb4f7f35cb5857cde5b2a346d12ab0f1c0058193561e3d764460025991b1f"
+      "sha256": "95e443a1794fc1c8af0f1a8e40dca0707d4427ca3383406f854b384710d7c6da"
     },
     {
       "path": "scripts/test-onboarding.mjs",
@@ -1380,7 +1390,7 @@
     {
       "path": "scripts/test-saas.mjs",
       "encoding": "text-lf",
-      "sha256": "ca73ad56866e71e0b2d36c6c47a475e16a3e45e58c2ffd02416450e192c7bf49"
+      "sha256": "6af00549d3e166e64054cf0f398aa2530d29ce79588f53b52b2ad2c3e954ef04"
     },
     {
       "path": "scripts/test-safety-controls.mjs",
@@ -1515,7 +1525,7 @@
     {
       "path": "scripts/test-viewer-workspace.mjs",
       "encoding": "text-lf",
-      "sha256": "90fafba57671bc79d0fa573b8b6fae7928c6a8789ef86dff3ed230ea9f9875fd"
+      "sha256": "0b8c3caeff9e0fa6e02aeb0fa27530d51b4ccb3bdbc374cb9664b30f85c71422"
     },
     {
       "path": "scripts/test-worker-api.mjs",
@@ -1820,7 +1830,7 @@
     {
       "path": "worker/index.js",
       "encoding": "text-lf",
-      "sha256": "dd1a2a02144d1cc3212f3203c600db458f2a96f7e5fbb517c190b89c0b69a5e8"
+      "sha256": "85785f001a1219bd942d0c45da3a5889f846eef73da8928152953356a094720a"
     },
     {
       "path": "worker/input-hub.js",
@@ -1840,12 +1850,12 @@
     {
       "path": "worker/live-input-client.js",
       "encoding": "text-lf",
-      "sha256": "dc3eeae2b43632dcf03756fe978d6486eaef02710c36d1cc010aff78086b1176"
+      "sha256": "4792b922a5f33557c0bc58144225fbdd6452b0516f67d8f2aa00c8ecad81385b"
     },
     {
       "path": "worker/live-input.js",
       "encoding": "text-lf",
-      "sha256": "49398e8ee529100d3b9e2f0cc87e5ab1b786228bb0dd1dddf0d85a300df2e6d1"
+      "sha256": "f5debcb6a59545fe1b0b96b84b84e63443bf111b0f8a13b7e148bb5fc978ab81"
     },
     {
       "path": "worker/mfa-pages.js",
@@ -1875,7 +1885,7 @@
     {
       "path": "worker/pages.js",
       "encoding": "text-lf",
-      "sha256": "615096747a01210f0f6588d0141b47f5730ac0fc35286fcde09e67ecd91c2c35"
+      "sha256": "7440c0af2aaecc3fcfea021592042f93fc4e8a40809334d4fd8c993a78622e06"
     },
     {
       "path": "worker/password-hash.js",
@@ -1910,7 +1920,7 @@
     {
       "path": "worker/recording-client.js",
       "encoding": "text-lf",
-      "sha256": "75abcc2e408e99faac733c16f8d2fa6be5eae57101a8b4a4dfae57efd7096227"
+      "sha256": "5d2feae5aeda89895a5762cf0be3481f2af6fe47ccc50187ee463ff6e640eee9"
     },
     {
       "path": "worker/release-metadata.js",
@@ -1935,7 +1945,7 @@
     {
       "path": "worker/retention-cleanup.js",
       "encoding": "text-lf",
-      "sha256": "f1f9d1cefae10c736f335b15788735770e2ac698d8f70b84de0d6ee941b2b93b"
+      "sha256": "85d95c5bfa709fe78a95bdfd432e4eff0bd3c2c60224833f0e3c80bb2cef693a"
     },
     {
       "path": "worker/saas.js",
@@ -2010,12 +2020,12 @@
     {
       "path": "worker/viewer-lifecycle.js",
       "encoding": "text-lf",
-      "sha256": "f4027ca40dc9c6cb7272544dc28f064fa957037683064e8c93767eb32f3422e9"
+      "sha256": "880223b16f21b55cdfcafccbe20840cf12f71278fa5fb337043f8debd3c6ebb1"
     },
     {
       "path": "wrangler.toml",
       "encoding": "text-lf",
-      "sha256": "a6d63e6e9ab78aebfe60a366c180f458b8bf058b222a49bd7e1d5a9ca25b99b4"
+      "sha256": "586f75f950fe966427593cb868aa0252abaaaa034777a50c4320720eba72f2c6"
     }
   ]
 }

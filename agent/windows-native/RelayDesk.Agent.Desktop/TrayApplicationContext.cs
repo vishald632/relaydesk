@@ -66,6 +66,9 @@ internal sealed class TrayApplicationContext : ApplicationContext, ILocalAgentUi
         BeginUi(() => _privacyOverlay.Close());
     }
 
+    public Task<LiveInputOutcome> DispatchLiveInputAsync(Func<LiveInputOutcome> action, CancellationToken cancellationToken)
+        => _dispatcher.InvokeAsync(action, cancellationToken);
+
     public bool PrivacyScreenActive => InvokeUi(() => _privacyOverlay.Active);
 
     public bool RequestApproval(string title, string message, int timeoutSeconds = 45, CancellationToken cancellationToken = default) =>

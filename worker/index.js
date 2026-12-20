@@ -433,6 +433,87 @@ function saas(env, request = null, user = null) {
     reconcile: workspaceId => reconcileWorkspaceAccess(env,workspaceId),
     audit: (action, detail) => request && user ? securityEvent(env, user, request, action, detail) : Promise.resolve() });
 }
+async function platformSupportGrant(request, env, user, ctx) {
+  requireRole(user, ["administrator"]);
+  if (user.nativeLaunchId || user.supportAccess || user.workspaceId === "global") throw new HttpError(403, "Use your company administrator account.");
+  const db = database(env);
+  if (request.method === "GET") {
+    const grants = await dbAll(env, `SELECT t.email, g.can_control AS canControl, g.can_record AS canRecord,
+      g.can_delete_recordings AS canDeleteRecordings, g.expires_at AS expiresAt
+      FROM platform_support_grants g JOIN technicians t ON t.id = g.owner_technician_id
+      WHERE g.workspace_id = ? AND g.expires_at > ? ORDER BY t.email`, user.workspaceId, Date.now());
+    return json({ grants });
+  }
+  requireReauth(user);
+  const body = await parseBody(request, 2048);
+  const email = cleanText(body.email, 254).toLowerCase();
+  const owner = await dbFirst(env, "SELECT id, user_id FROM technicians WHERE lower(email) = ? AND platform_admin = 1 AND status = 'active'", email);
+  if (!owner?.user_id) throw new HttpError(404, "No active platform owner matches that email.");
+  const now = Date.now();
+  const audit = (action, detail) => db.prepare(`INSERT INTO audit_events
+    (id, actor_type, actor_id, action, target_type, target_id, detail_json, created_at, workspace_id)
+    VALUES (?, 'admin', ?, ?, 'workspace', ?, ?, ?, ?)`)
+    .bind(randomToken("evt", 10), user.id, action, user.workspaceId, JSON.stringify({ ownerTechnicianId: owner.id, ...detail }), now, user.workspaceId);
+  const expireViewers = db.prepare(`UPDATE realtime_viewer_leases SET expires_at = 0
+    WHERE owner_user_id = ? AND device_id IN (SELECT id FROM devices WHERE workspace_id = ?)`)
+    .bind(owner.user_id, user.workspaceId);
+  if (request.method === "DELETE") {
+    await db.batch([
+      db.prepare("DELETE FROM platform_support_grants WHERE workspace_id = ? AND owner_technician_id = ?").bind(user.workspaceId, owner.id),
+      expireViewers,
+      audit("platform_support.revoked", {}),
+    ]);
+    await cleanupPasswordViewers(env, owner.user_id, ctx);
+    return json({ ok: true });
+  }
+  const expiresAt = now + 60 * 60_000;
+  const canControl = body.canControl === true;
+  const canRecord = canControl && body.canRecord === true;
+  const canDeleteRecordings = body.canDeleteRecordings === true;
+  await db.batch([
+    db.prepare(`INSERT INTO platform_support_grants
+      (workspace_id, owner_technician_id, granted_by, can_control, can_record, can_delete_recordings, expires_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(workspace_id, owner_technician_id) DO UPDATE SET granted_by=excluded.granted_by,
+        can_control=excluded.can_control,can_record=excluded.can_record,
+        can_delete_recordings=excluded.can_delete_recordings,expires_at=excluded.expires_at`)
+      .bind(user.workspaceId, owner.id, user.technicianId, Number(canControl), Number(canRecord), Number(canDeleteRecordings), expiresAt),
+    expireViewers,
+    audit("platform_support.granted", { canControl, canRecord, canDeleteRecordings, expiresAt }),
+  ]);
+  await cleanupPasswordViewers(env, owner.user_id, ctx);
+  return json({ ok: true, expiresAt });
+}
+
+async function scopedPlatformSupport(request, env, user, workspaceId) {
+  requirePlatform(user);
+  const url = new URL(request.url);
+  const path = url.pathname;
+  if (!/^\/api\/admin\/(?:recording-policy|recordings(?:\/[^/]+(?:\/(?:content|state))?)?|realtime\/ice|commands\/[^/]+|devices\/[^/]+\/(?:viewer-bootstrap|frame|access-policy|input-socket|commands|diagnostics|connection-events|realtime\/(?:start|state|subscribe|answer|stop|keepalive|close|switch|signal)|control\/(?:state|acquire|keepalive|release)))$/.test(path)) {
+    throw new HttpError(403, "Company support grants apply only to the remote viewer and recordings.");
+  }
+  if (path.endsWith("/access-policy") && request.method !== "GET" ||
+      path.endsWith("/recording-policy") && request.method !== "GET") {
+    throw new HttpError(403, "Only the company administrator can change company policy.");
+  }
+  if (/\/devices\/[^/]+\/commands$/.test(path) && request.method === "POST") {
+    const body = await parseBody(request.clone(), 4096);
+    if (body.type !== "input") throw new HttpError(403, "Company support commands are limited to keyboard and pointer input.");
+  }
+  const grant = await dbFirst(env, `SELECT g.*, COALESCE(p.ip_allowlist, '') AS ip_allowlist
+    FROM platform_support_grants g LEFT JOIN security_settings p ON p.id = g.workspace_id
+    WHERE g.workspace_id = ? AND g.owner_technician_id = ? AND g.expires_at > ?`, workspaceId, user.technicianId, Date.now());
+  if (!grant || !ipAllowed(requestIp(request), grant.ip_allowlist)) throw new HttpError(403, "Company support access has expired, been revoked, or is unavailable on this network.");
+  if (path === "/api/admin/recordings" && request.method === "GET" && !grant.can_record && !grant.can_delete_recordings) {
+    throw new HttpError(403, "This company has not granted access to saved recordings.");
+  }
+  if ((path === "/api/admin/recordings" && request.method === "POST" ||
+       /\/recordings\/[^/]+\/(?:content|state)$/.test(path) && request.method !== "GET") && !grant.can_record) {
+    throw new HttpError(403, "This company has not granted recording access.");
+  }
+  return { ...user, workspaceId, supportAccess: grant, role: grant.can_control ? "technician" : "viewer", platformAdmin: false };
+}
+
 async function requireAdmin(request, env) {
   const user = await authenticateAdministrator(request, env);
   const tech = user.technician || await dbFirst(env, "SELECT workspace_id,platform_admin FROM technicians WHERE id = ?", user.technicianId);
@@ -445,6 +526,12 @@ async function requireAdmin(request, env) {
     let release=request.method==='POST'&&(/\/realtime\/(stop|close)$|\/control\/release$/.test(path)||path==='/api/native/session/close');
     if(request.method==='POST'&&/\/devices\/[^/]+\/commands$/.test(path)){const body=await parseBody(request.clone(),4096);release=['privacy-screen','local-input'].includes(body.type)&&body.payload?.enabled===false;}
     if(!release&&!['/account/mfa','/api/admin/security/mfa','/api/admin/security/totp/setup','/api/admin/security/totp/confirm','/api/admin/security/reauth','/api/admin/security/password'].includes(path))throw new HttpError(403,'Administrator MFA is required. Set up your authenticator at /account/mfa.');
+  }
+  const supportWorkspace = new URL(request.url).searchParams.get("supportCompany");
+  if (supportWorkspace) {
+    const scoped = await scopedPlatformSupport(request, env, user, supportWorkspace);
+    env._workspaceId = scoped.workspaceId;
+    return scoped;
   }
   return user;
 }
@@ -1176,8 +1263,9 @@ async function nativeInstallerRequest(request, env) {
   if (!invite) throw new HttpError(404, "This installation code is invalid, expired, or already used.");
   await saas(env).requireFeature(invite.workspace_id,"enrollment");
   const msi = await activeInstaller(env,"msi");
-  const chosen = url.searchParams.get("full") === "1" ? release : msi&&msi.fullSha256===release.sha256?msi:release;
-  if (request.method === "POST") return json({ companyName:(await saas(env).license(invite.workspace_id)).workspace_name,deviceName:invite.device_name,expiresAt:invite.expires_at,version: release.version, signingProfile: release.signingProfile, size: chosen.size, bootstrap: false, format:chosen.kind==='msi'?'msi':'exe', downloadUrl: "/api/install/native/download?code=" + code });
+  const full = url.searchParams.get("full") === "1";
+  const chosen = full ? release : msi&&msi.fullSha256===release.sha256?msi:release;
+  if (request.method === "POST") return json({ companyName:(await saas(env).license(invite.workspace_id)).workspace_name,deviceName:invite.device_name,expiresAt:invite.expires_at,version: release.version, signingProfile: release.signingProfile, size: chosen.size, bootstrap: false, format:chosen.kind==='msi'?'msi':'exe', downloadUrl: "/api/install/native/download?code=" + code + (full ? "&full=1" : "") });
   return installerDownload(env, chosen, code, request);
 }
 
@@ -1403,8 +1491,12 @@ async function createEnrollment(request, env, user) {
 async function viewerBootstrap(env, user, deviceId) {
   const device = await ownedDevice(env, user, deviceId);
   const realtime = await ensureRealtimeRow(env, deviceId);
+  const features=planFeatures((await saas(env).license(user.workspaceId)).features_json);
   let canControl=false;if(user.role!=="viewer"){try{await ownedDevice(env,user,deviceId,false,"control");canControl=true;}catch(error){if(error.status!==403)throw error;}}
-  return json({ device: {...summarizeDevice(device, env),permissions:{canControl}}, current: { role: user.role, userId: user.id, name: user.name || "Technician", features:planFeatures((await saas(env).license(user.workspaceId)).features_json) }, readiness: { configured: realtimeConfig(env).configured, agentOnline: Date.now() - Number(realtime.agent_seen_at) < AGENT_ONLINE_MS, localPaused: Boolean(realtime.local_paused), nativeFallbackAvailable: Number(String(device.agent_version || "").split(".")[0]) >= 2 } });
+  return json({ device: {...summarizeDevice(device, env),permissions:{canControl}}, current: { role: user.role, userId: user.id, name: user.name || "Technician", features: { ...features, ...(user.supportAccess ? {
+    recording: Boolean(user.supportAccess.can_record) && features.recording,
+    clipboard: false, privacyScreen: false, localInput: false, fileTransfer: false, nativeViewer: false, operations: false,
+  } : {}) } }, readiness: { configured: realtimeConfig(env).configured, agentOnline: Date.now() - Number(realtime.agent_seen_at) < AGENT_ONLINE_MS, localPaused: Boolean(realtime.local_paused), nativeFallbackAvailable: Number(String(device.agent_version || "").split(".")[0]) >= 2 } });
 }
 
 async function adminOverview(env, user, searchParams) {
@@ -1722,7 +1814,7 @@ async function readOwnedDevice(env, user, deviceId, includeRevoked = false, capa
   let pending = reads?.get(key);
   if (!pending) {
     pending = (async () => {
-      const administrator = user.role === "administrator";
+      const administrator = user.role === "administrator" || Boolean(user.supportAccess);
       const permissions = administrator ? "" : `, (EXISTS (SELECT 1 FROM device_permissions dp WHERE dp.technician_id = ? AND dp.device_id = devices.id AND dp.can_view = 1) OR EXISTS (SELECT 1 FROM group_permissions gp JOIN device_group_members gm ON gm.group_id = gp.group_id WHERE gp.technician_id = ? AND gm.device_id = devices.id AND gp.can_view = 1)) AS startup_can_view, (EXISTS (SELECT 1 FROM device_permissions dp WHERE dp.technician_id = ? AND dp.device_id = devices.id AND dp.can_control = 1) OR EXISTS (SELECT 1 FROM group_permissions gp JOIN device_group_members gm ON gm.group_id = gp.group_id WHERE gp.technician_id = ? AND gm.device_id = devices.id AND gp.can_control = 1)) AS startup_can_control`;
       const result = await dbFirst(env, `SELECT *${permissions} FROM devices WHERE id = ? AND workspace_id = ?${includeRevoked ? "" : " AND revoked_at IS NULL"}`, ...(administrator ? [] : [user.technicianId, user.technicianId, user.technicianId, user.technicianId]), deviceId, workspaceId);
       if (!result) throw new HttpError(404, "Device not found.");
@@ -1732,6 +1824,7 @@ async function readOwnedDevice(env, user, deviceId, includeRevoked = false, capa
     reads?.set(key, pending);
   }
   const {device: row, canView, canControl} = await pending;
+  if (user.supportAccess && (capability === "view" || user.supportAccess.can_control)) return row;
   if (user.role === "administrator" || (capability === "view" && user.nativeViewOnly && user.nativeAccessRole === "administrator")) return row;
   if (capability === "control" && user.role === "viewer") throw new HttpError(403, "View-only technicians cannot control devices.");
   if (!(capability === "control" ? canControl : canView)) throw new HttpError(403, "You do not have permission to access this device.");
@@ -1932,12 +2025,15 @@ async function registerRealtimeViewer(env, user, deviceId, row, requestedId) {
   const now = Date.now();
   // Capacity and ownership are enforced by this one atomic statement. A failed
   // registration gets a diagnostic read; successful launches need no preflight.
-  const registered = await dbWriteFirst(env, "INSERT INTO realtime_viewer_leases (id, device_id, owner_user_id, security_session_id, generation, expires_at, updated_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM realtime_viewer_leases WHERE device_id = ? AND expires_at > ?) < MIN(100, MAX(4, (SELECT COUNT(*) FROM technicians WHERE workspace_id = ? AND status = 'active') * 2)) OR EXISTS (SELECT 1 FROM realtime_viewer_leases WHERE id = ?) ON CONFLICT(id) DO UPDATE SET generation = excluded.generation, expires_at = excluded.expires_at, updated_at = excluded.updated_at WHERE realtime_viewer_leases.device_id = excluded.device_id AND realtime_viewer_leases.owner_user_id = excluded.owner_user_id AND realtime_viewer_leases.security_session_id = excluded.security_session_id RETURNING id", viewerId, deviceId, user.id, user.securitySessionId, row.generation, now + REALTIME_LEASE_MS, now, deviceId, now, user.workspaceId, viewerId);
+  const supportGuard = user.supportAccess ? ` AND EXISTS (SELECT 1 FROM platform_support_grants
+      WHERE workspace_id = ? AND owner_technician_id = ? AND expires_at > ?)` : "";
+  const registered = await dbWriteFirst(env, "INSERT INTO realtime_viewer_leases (id, device_id, owner_user_id, security_session_id, generation, expires_at, updated_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE ((SELECT COUNT(*) FROM realtime_viewer_leases WHERE device_id = ? AND expires_at > ?) < MIN(100, MAX(4, (SELECT COUNT(*) FROM technicians WHERE workspace_id = ? AND status = 'active') * 2)) OR EXISTS (SELECT 1 FROM realtime_viewer_leases WHERE id = ?))" + supportGuard + " ON CONFLICT(id) DO UPDATE SET generation = excluded.generation, expires_at = excluded.expires_at, updated_at = excluded.updated_at WHERE realtime_viewer_leases.device_id = excluded.device_id AND realtime_viewer_leases.owner_user_id = excluded.owner_user_id AND realtime_viewer_leases.security_session_id = excluded.security_session_id RETURNING id", viewerId, deviceId, user.id, user.securitySessionId, row.generation, Math.min(now + REALTIME_LEASE_MS, user.supportAccess?.expires_at ?? Infinity), now, deviceId, now, user.workspaceId, viewerId, ...(user.supportAccess ? [user.workspaceId, user.technicianId, now] : []));
   if (!registered) {
     const existing = await dbFirst(env, "SELECT device_id, owner_user_id, security_session_id FROM realtime_viewer_leases WHERE id = ?", viewerId);
     if (existing && (existing.device_id !== deviceId || existing.owner_user_id !== user.id || existing.security_session_id !== user.securitySessionId)) throw new HttpError(403, "This viewer belongs to another browser session.");
     throw new HttpError(409, "The viewer limit was reached or this viewer belongs to another session.");
   }
+  if (user.supportAccess) await writeAudit(env, { actorType: "admin", actorId: user.id, action: "platform_support.viewer_opened", targetType: "device", targetId: deviceId });
   return viewerId;
 }
 
@@ -2012,22 +2108,42 @@ async function startRealtime(request, env, user, deviceId, ctx) {
 }
 
 async function switchRealtimeMonitor(request, env, user, deviceId) {
-  const device = await ownedDevice(env, user, deviceId, false, "control");
-  await requireControlLease(env, user, deviceId);
+  const body = await parseBody(request);
+  const viewOnly = body.viewOnly === true;
+  const device = await ownedDevice(env, user, deviceId, false, viewOnly ? "view" : "control");
+  let viewer;
+  if (viewOnly) {
+    await saas(env).requireFeature(user.workspaceId, "remoteView");
+    await saas(env).requireAccess(user.workspaceId);
+    viewer = await requireRealtimeViewer(env, user, deviceId, body.viewerId);
+  } else {
+    await requireControlLease(env, user, deviceId);
+  }
   const row = await ensureRealtimeRow(env, deviceId);
   if (!realtimeActive(row)) throw new HttpError(409, "Start the remote screen before switching monitors.");
-  const body = await parseBody(request);
+  if (viewer && Number(viewer.generation) !== Number(row.generation)) throw new HttpError(409, "This viewer is connected to an older screen session. Reopen the remote screen.");
   const monitorId = cleanText(body.monitorId, 64);
   if (monitorId === "all" && Number(String(device.agent_version).split(".")[0]) >= 2) throw new HttpError(400, "Select an individual monitor for the native capture engine.");
   const monitors = safeParse(device.monitors_json, []);
   if (!monitors.some((monitor) => monitor.id === monitorId) && !(monitorId === "all" && monitors.length > 1)) throw new HttpError(400, "This monitor is no longer available.");
-  const revision = Math.max(Date.now(), Number(row.updated_at || 0) + 1);
+  const now = Date.now();
+  const revision = Math.max(now, Number(row.updated_at || 0) + 1);
+  // One device publishes one display. A read-only viewer can change it only
+  // while it is the sole viewer and nobody holds the input control lease.
+  const viewerGuard = viewer ? ` AND EXISTS (SELECT 1 FROM realtime_viewer_leases
+      WHERE id = ? AND device_id = realtime_streams.device_id AND generation = realtime_streams.generation AND expires_at > ?)
+    AND NOT EXISTS (SELECT 1 FROM realtime_viewer_leases
+      WHERE device_id = realtime_streams.device_id AND generation = realtime_streams.generation AND id != ? AND expires_at > ?)
+    AND NOT EXISTS (SELECT 1 FROM device_control_leases
+      WHERE device_id = realtime_streams.device_id AND expires_at > ?)` : "";
   const [changed] = await dbWriteBatch(env, [
-    {sql: "UPDATE realtime_streams SET monitor_id = ?, updated_at = ? WHERE device_id = ? AND generation = ? AND desired_active = 1 AND updated_at = ?", values: [monitorId, revision, deviceId, row.generation, row.updated_at]},
-    {sql: "UPDATE devices SET selected_monitor_id = ? WHERE id = ? AND EXISTS (SELECT 1 FROM realtime_streams WHERE device_id = ? AND generation = ? AND updated_at = ?)", values: [monitorId, deviceId, deviceId, row.generation, revision]},
-    {sql: "INSERT INTO audit_events (id, actor_type, actor_id, action, target_type, target_id, detail_json, created_at, workspace_id) SELECT ?, 'admin', ?, 'realtime.monitor_switched', 'device', ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM realtime_streams WHERE device_id = ? AND generation = ? AND updated_at = ?)", values: [randomToken("evt", 10), user.id, deviceId, JSON.stringify({monitorId, seamless: true, revision}), revision, device.workspace_id, deviceId, row.generation, revision]},
+    {sql: "UPDATE realtime_streams SET monitor_id = ?, updated_at = ? WHERE device_id = ? AND generation = ? AND desired_active = 1 AND updated_at = ?" + viewerGuard, values: [monitorId, revision, deviceId, row.generation, row.updated_at, ...(viewer ? [viewer.id, now, viewer.id, now, now] : [])]},
+    {sql: "UPDATE devices SET selected_monitor_id = ? WHERE id = ? AND changes() = 1 AND EXISTS (SELECT 1 FROM realtime_streams WHERE device_id = ? AND generation = ? AND updated_at = ?)", values: [monitorId, deviceId, deviceId, row.generation, revision]},
+    {sql: "INSERT INTO audit_events (id, actor_type, actor_id, action, target_type, target_id, detail_json, created_at, workspace_id) SELECT ?, 'admin', ?, 'realtime.monitor_switched', 'device', ?, ?, ?, ? WHERE changes() = 1 AND EXISTS (SELECT 1 FROM realtime_streams WHERE device_id = ? AND generation = ? AND updated_at = ?)", values: [randomToken("evt", 10), user.id, deviceId, JSON.stringify({monitorId, seamless: true, revision}), revision, device.workspace_id, deviceId, row.generation, revision]},
   ]);
-  if (!changed.meta?.changes) throw new HttpError(409, "The stream changed while switching screens. Try again.");
+  if (!changed.meta?.changes) throw new HttpError(409, viewer
+    ? "View-only monitor switching requires a current connection and no other active viewer or controller."
+    : "The stream changed while switching screens. Try again.");
   const notified = await notifySignalHub(env, deviceId, { type: "realtime.changed", generation: Number(row.generation), monitorId, monitorRevision: revision });
   return json({ ok: true, generation: Number(row.generation), monitorId, monitorRevision: revision, captureConfirmation: compareVersions(device.agent_version || "0", "2.6.16") >= 0, notified, status: "switching_track" });
 }
@@ -2277,7 +2393,7 @@ async function keepRealtimeAlive(request, env, user, deviceId) {
   const alive="EXISTS(SELECT 1 FROM realtime_streams r WHERE r.device_id=? AND r.generation=? AND r.desired_active=1 AND r.local_paused=0 AND r.lease_until>?)";
   const [result]=await dbWriteBatch(env,[
     {sql:"UPDATE realtime_streams SET lease_until = ? WHERE device_id = ? AND generation = ? AND desired_active = 1 AND local_paused = 0 AND lease_until > ?",values:[now+REALTIME_LEASE_MS,deviceId,generation,now]},
-    {sql:"UPDATE realtime_viewer_leases SET expires_at = ?, updated_at = ? WHERE id = ? AND "+alive,values:[now+REALTIME_LEASE_MS,now,viewerId,deviceId,generation,now]},
+    {sql:"UPDATE realtime_viewer_leases SET expires_at = ?, updated_at = ? WHERE id = ? AND expires_at > ? AND "+alive,values:[Math.min(now+REALTIME_LEASE_MS,user.supportAccess?.expires_at??Infinity),now,viewerId,now,deviceId,generation,now]},
     {sql:"UPDATE device_control_leases SET last_seen_at = ?, expires_at = ? WHERE device_id = ? AND session_id = ? AND expires_at > ? AND "+alive,values:[now,now+CONTROL_LEASE_MS,deviceId,user.securitySessionId,now,deviceId,generation,now]},
   ]);
   if (!result.meta?.changes) throw new HttpError(409, "Screen sharing stopped or was paused on the customer computer. Start a new view after they resume support.");
@@ -2803,9 +2919,9 @@ async function recordings(request, env, user) {
   if(request.method!=="GET")await saas(env).requireFeature(user.workspaceId,"recording");
   await cleanupExpiredRecordings(env);
   if (request.method === "GET") {
-    const conditions = ["d.revoked_at IS NULL", "d.workspace_id = ?"], values = [user.workspaceId];
+    const conditions = ["d.revoked_at IS NULL", "d.workspace_id = ?", "r.status != 'deleted'"], values = [user.workspaceId];
     if (user.nativeDeviceId) { conditions.push("r.device_id = ?"); values.push(user.nativeDeviceId); }
-    if (user.role !== "administrator") {
+    if (user.role !== "administrator" && !user.supportAccess) {
       conditions.push("(EXISTS (SELECT 1 FROM device_permissions dp WHERE dp.device_id = r.device_id AND dp.technician_id = ? AND dp.can_view = 1) OR EXISTS (SELECT 1 FROM group_permissions gp JOIN device_group_members gm ON gm.group_id = gp.group_id WHERE gm.device_id = r.device_id AND gp.technician_id = ? AND gp.can_view = 1))");
       values.push(user.technicianId, user.technicianId);
     }
@@ -2828,9 +2944,33 @@ async function recordings(request, env, user) {
   return json({ recordingId: id, maxDurationMinutes: Number(policy.max_duration_minutes), expiresAt }, { status: 201 });
 }
 
+async function deleteRecording(env, user, recordingId) {
+  requireReauth(user);
+  if (!user.supportAccess?.can_delete_recordings) requireRole(user, ["administrator"]);
+  if (user.nativeLaunchId) throw new HttpError(403, "Use the browser recordings workspace.");
+  const row = await dbFirst(env, `SELECT r.device_id, r.status FROM session_recordings r
+    JOIN devices d ON d.id = r.device_id WHERE r.id = ? AND d.workspace_id = ?`, recordingId, user.workspaceId);
+  if (!row) throw new HttpError(404, "Recording not found.");
+  if (!["completed", "deleted"].includes(row.status)) throw new HttpError(409, "Only saved recordings can be deleted.");
+  const now = Date.now();
+  const db = database(env);
+  // Commit the audit record and access revocation together. Keep the object key until storage confirms deletion.
+  await db.batch([
+    db.prepare(`INSERT INTO audit_events (id, actor_type, actor_id, action, target_type, target_id, detail_json, created_at, workspace_id)
+      SELECT ?, 'admin', ?, 'recording.deleted', 'device', device_id, ?, ?, ?
+      FROM session_recordings WHERE id = ? AND status = 'completed'`)
+      .bind(randomToken("evt", 10), user.id, JSON.stringify({ recordingId }), now, user.workspaceId, recordingId),
+    db.prepare("UPDATE session_recordings SET status = 'deleted', expires_at = ? WHERE id = ? AND status = 'completed'")
+      .bind(now, recordingId),
+  ]);
+  await cleanupExpiredPayloads(env, "recordings", recordingId);
+  const pending = await dbFirst(env, "SELECT object_key FROM session_recordings WHERE id = ? AND status = 'deleted'", recordingId);
+  return json({ ok: true, storageDeletionPending: Boolean(pending?.object_key) }, { status: pending?.object_key ? 202 : 200 });
+}
+
 async function recordingUploadState(request, env, user, recordingId) {
   const row = await dbFirst(env, "SELECT * FROM session_recordings WHERE id = ?", recordingId);
-  if (!row) throw new HttpError(404, "Recording not found.");
+  if (!row || row.status === "deleted") throw new HttpError(404, "Recording not found.");
   await ownedDevice(env, user, row.device_id);
   requireRole(user, ["administrator", "technician"]);
   if (row.actor_user_id !== user.id && user.role !== "administrator") throw new HttpError(403, "Only the recording technician or an administrator can update this recording.");
@@ -2847,12 +2987,12 @@ async function recordingUploadState(request, env, user, recordingId) {
 async function recordingContent(request, env, user, recordingId) {
   await saas(env).requireFeature(user.workspaceId,request.method==="GET" ? "recordingDownload" : "recording");
   const row = await dbFirst(env, "SELECT * FROM session_recordings WHERE id = ?", recordingId);
-  if (!row) throw new HttpError(404, "Recording not found.");
+  if (!row || row.status === "deleted") throw new HttpError(404, "Recording not found.");
   await ownedDevice(env, user, row.device_id, false, "view");
   if (row.status === "expired" || row.expires_at <= Date.now()) throw new HttpError(410, "This recording has expired.");
   const policy = await dbFirst(env, "SELECT * FROM recording_policies WHERE id = ?", user.workspaceId);
   if (request.method === "GET") {
-    if (!policy?.allow_download || user.role !== "administrator") throw new HttpError(403, "Recording downloads are disabled by policy.");
+    if (!policy?.allow_download || user.role !== "administrator" && !user.supportAccess?.can_record) throw new HttpError(403, "Recording downloads are disabled by policy.");
     const playback = new URL(request.url).searchParams.get("playback") === "1";
     const range = request.headers.get("range");
     let offset = 0, length = Number(row.size_bytes), partial = false;
@@ -2880,9 +3020,19 @@ async function recordingContent(request, env, user, recordingId) {
   if (!bytes.byteLength || bytes.byteLength > MAX_RECORDING_BYTES) throw new HttpError(413, "Recording is empty or exceeds the 75 MB session limit.");
   const mimeType = cleanText(request.headers.get("content-type") || "video/webm", 100);
   if (!/^video\/(?:webm|mp4)(?:;|$)/i.test(mimeType)) throw new HttpError(415, "RelayDesk browser recordings must use WebM or MP4 format.");
-  const objectKey = `recordings/${row.device_id}/${recordingId}.${mimeType.toLowerCase().startsWith("video/mp4") ? "mp4" : "webm"}`;
+  const objectKey = `recordings/${row.device_id}/${recordingId}-${randomToken("upload", 10)}.${mimeType.toLowerCase().startsWith("video/mp4") ? "mp4" : "webm"}`;
   await bucket(env).put(objectKey, bytes, { httpMetadata: { contentType: mimeType, cacheControl: "private, no-store" }, customMetadata: { recordingId, deviceId: row.device_id, actorUserId: row.actor_user_id } });
-  await dbRun(env, "UPDATE session_recordings SET status = 'completed', error_message = NULL, object_key = ?, mime_type = ?, size_bytes = ?, completed_at = ? WHERE id = ?", objectKey, mimeType, bytes.byteLength, Date.now(), recordingId);
+  const completedAt = Date.now();
+  const completed = await dbWriteFirst(env, `UPDATE session_recordings SET status = 'completed', error_message = NULL,
+    object_key = ?, mime_type = ?, size_bytes = ?, completed_at = ?
+    WHERE id = ? AND status IN ('recording', 'uploading', 'failed') AND expires_at > ? RETURNING id`,
+    objectKey, mimeType, bytes.byteLength, completedAt, recordingId, completedAt);
+  if (!completed) {
+    await bucket(env).delete(objectKey);
+    const current = await dbFirst(env, "SELECT status, size_bytes FROM session_recordings WHERE id = ?", recordingId);
+    if (current?.status === "completed") return json({ ok: true, sizeBytes: Number(current.size_bytes), alreadySaved: true });
+    throw new HttpError(409, "This recording can no longer accept an upload.");
+  }
   await writeAudit(env, { actorType: "admin", actorId: user.id, action: "recording.completed", targetType: "device", targetId: row.device_id, detail: { recordingId, sizeBytes: bytes.byteLength } });
   return json({ ok: true, sizeBytes: bytes.byteLength });
 }
@@ -3904,7 +4054,22 @@ async function router(request, env, ctx) {
     const service=ownerConsole(env,{HttpError,json,invitationSummary:id=>teamInvite(env).summary(id),invitationListing:(id,url)=>teamInvite(env).listing(id,url),saas:saas(env),readFirst:(sql,...values)=>dbFirst(env,sql,...values),readAll:(sql,...values)=>dbAll(env,sql,...values)});
     if(pathname==="/api/owner/overview")return service.overview(user);
     if(pathname==="/api/owner/companies")return service.companies(user,url);
-    const match=pathname.match(/^\/api\/owner\/companies\/([^/]+)$/);if(match)return service.details(user,decodeURIComponent(match[1]),url);
+    const match=pathname.match(/^\/api\/owner\/companies\/([^/]+)$/);
+    if(match) {
+      const id=decodeURIComponent(match[1]);
+      const response=await service.details(user,id,url);
+      const detail=await response.json();
+      const grant=await dbFirst(env, `SELECT can_control AS canControl, can_record AS canRecord, can_delete_recordings AS canDeleteRecordings, expires_at AS expiresAt
+        FROM platform_support_grants WHERE workspace_id=? AND owner_technician_id=? AND expires_at>?`, id,user.technicianId,Date.now());
+      if (detail.tab === "devices") {
+        const now = Date.now();
+        detail.items = detail.items.map(device => ({
+          ...device,
+          online: !device.revokedAt && Boolean(device.lastSeenAt && now - device.lastSeenAt < AGENT_ONLINE_MS),
+        }));
+      }
+      return json({...detail,remoteAccessGranted:Boolean(grant),supportGrant:grant||null});
+    }
     throw new HttpError(404,"Endpoint not found.");
   }
   if (pathname === "/app/quick-support" && request.method === "GET") {
@@ -4045,9 +4210,13 @@ async function router(request, env, ctx) {
   if (pathname === "/api/admin/audit" && request.method === "GET") return auditLog(env, await requireAdmin(request, env), url);
   if (pathname === "/api/admin/audit.csv" && request.method === "GET") return auditCsv(env, await requireAdmin(request, env), url);
   if (pathname === "/api/admin/realtime/ice" && request.method === "GET") return adminIceConfiguration(env, await requireAdmin(request, env));
+  if (pathname === "/api/admin/platform-support" && ["GET", "PUT", "DELETE"].includes(request.method))
+    return platformSupportGrant(request, env, await requireAdmin(request, env), ctx);
   if (pathname === "/api/admin/recording-policy" && ["GET", "POST"].includes(request.method)) return recordingPolicy(request, env, await requireAdmin(request, env));
   if (pathname === "/api/admin/recordings" && ["GET", "POST"].includes(request.method)) return recordings(request, env, await requireAdmin(request, env));
   if (pathname === "/api/admin/automations" && ["GET", "POST"].includes(request.method)) return fleetAutomations(request, env, await requireAdmin(request, env));
+  const recordingDeleteRoute = pathname.match(/^\/api\/admin\/recordings\/([^/]+)$/);
+  if (recordingDeleteRoute && request.method === "DELETE") return deleteRecording(env, await requireAdmin(request, env), decodeURIComponent(recordingDeleteRoute[1]));
   const recordingContentId = routeRecordingContent(pathname);
   const recordingStateRoute = pathname.match(/^\/api\/admin\/recordings\/([^/]+)\/state$/);
   if (recordingStateRoute && request.method === "POST") return recordingUploadState(request, env, await requireAdmin(request, env), decodeURIComponent(recordingStateRoute[1]));
@@ -4084,7 +4253,7 @@ async function router(request, env, ctx) {
   const inputDevice=pathname.match(/^\/api\/admin\/devices\/([^/]+)\/input-socket$/);
   if(inputDevice&&request.method==='GET'){
     const user=await requireAdmin(request,env);if(user.nativeViewOnly||user.role==='viewer'||request.headers.get('x-relaydesk-view-only')==='1')throw new HttpError(403,'Acquire browser control before using live input.');
-    const identity={role:'input-viewer',deviceId:decodeURIComponent(inputDevice[1]),workspaceId:user.workspaceId,technicianId:user.technicianId,sessionId:user.securitySessionId,userId:user.id,ip:requestIp(request),nativeLaunchId:user.nativeLaunchId};
+    const identity={role:'input-viewer',deviceId:decodeURIComponent(inputDevice[1]),workspaceId:user.workspaceId,technicianId:user.technicianId,sessionId:user.securitySessionId,userId:user.id,ip:requestIp(request),nativeLaunchId:user.nativeLaunchId,supportAccess: Boolean(user.supportAccess)};
     await ownedDevice(env,user,identity.deviceId,false,'control');await liveInputAuthority(env,identity);
     return openLiveInput(request,env,identity);
   }

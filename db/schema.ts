@@ -550,3 +550,18 @@ export const testBillingEvents = sqliteTable("test_billing_events", {
   index("idx_test_billing_event_subscription").on(table.providerSubscriptionId,table.eventAt),
   index("idx_test_billing_event_payment").on(table.providerPaymentId,table.eventAt),
 ]);
+
+export const platformSupportGrants = sqliteTable("platform_support_grants", {
+  workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  ownerTechnicianId: text("owner_technician_id").notNull().references(() => technicians.id, { onDelete: "cascade" }),
+  grantedBy: text("granted_by").notNull(),
+  canControl: integer("can_control").notNull().default(0),
+  canRecord: integer("can_record").notNull().default(0),
+  canDeleteRecordings: integer("can_delete_recordings").notNull().default(0),
+  expiresAt: integer("expires_at").notNull(),
+}, table => [
+  primaryKey({ columns: [table.workspaceId, table.ownerTechnicianId] }),
+  check("support_can_control", sql`${table.canControl} IN (0, 1)`),
+  check("support_can_record", sql`${table.canRecord} IN (0, 1)`),
+  check("support_can_delete_recordings", sql`${table.canDeleteRecordings} IN (0, 1)`),
+]);
