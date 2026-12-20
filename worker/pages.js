@@ -673,7 +673,7 @@ ${viewerLifecycleScript}
   }
   function syncMonitorConfirmation(){
     var button=$("confirmMonitor"),message=$("monitorSwitchMessage"),operation=monitorSwitch;
-    if(message)message.hidden=!monitorInputPaused();
+    if(message)message.hidden=state.controlMode!=="controller"||!monitorInputPaused();
     if(button)button.hidden=!(monitorInputPaused()&&state.controlMode==="controller"&&operation.capture?.canConfirm&&operation.desired===operation.capture.target);
   }
   function confirmVisibleMonitor(){
@@ -716,14 +716,14 @@ ${viewerLifecycleScript}
       clearMonitorObservation(operation);
       capture.nextFrameMs=Date.now()-capture.startedAt;
       capture.canConfirm=true;
-      capture.label="Video receiving. Resume input when you see the selected screen.";
+      capture.label=state.controlMode==="controller"?"Video receiving. Resume input when you see the selected screen.":"Video receiving on the selected screen.";
       monitorProgress(operation);
       recordMonitorTiming(capture,capture.confirmation?"frame_observed":"legacy_frame_observed");
     };
     if(video?.requestVideoFrameCallback)capture.frameHandle=video.requestVideoFrameCallback(frameAvailable);
     else{
       capture.canConfirm=true;
-      capture.label="Check the visible screen before resuming input.";
+      capture.label=state.controlMode==="controller"?"Check the visible screen before resuming input.":"Check that the selected screen is visible.";
       clearMonitorObservation(operation);
       monitorProgress(operation);
       recordMonitorTiming(capture,"visual_confirmation_required");
@@ -800,7 +800,7 @@ ${viewerLifecycleScript}
           operation.capture=capture;
           try{
             if(operation.streaming&&operation.context){
-              var switched=await realtimePost(operation.context,"switch",{monitorId:target});
+              var switched=await realtimePost(operation.context,"switch",{monitorId:target,viewOnly:state.controlMode!=="controller"});
               if(!currentMonitorSwitch(operation))return;
               capture.confirmation=switched.captureConfirmation;
               capture.acceptedMs=Date.now()-capture.startedAt;
@@ -828,7 +828,7 @@ ${viewerLifecycleScript}
               state.frameEtag="";
               await refreshFrame(true);
               capture.canConfirm=true;
-              capture.label="Check the visible screen before resuming input.";
+              capture.label=state.controlMode==="controller"?"Check the visible screen before resuming input.":"Check that the selected screen is visible.";
             }
             if(!currentMonitorSwitch(operation))return;
             operation.confirmed=target;
@@ -841,7 +841,7 @@ ${viewerLifecycleScript}
             toast(error.message,true);
             var denied=error.status===401||error.status===403||/acquire control|permission/i.test(error.message);
             var latestStillValid=Array.from(select.options).some(function(option){return option.value===operation.desired});
-            if(!denied&&operation.desired!==target&&latestStillValid&&state.controlMode==="controller"){
+            if(!denied&&operation.desired!==target&&latestStillValid){
               operation.forceSelection=true;
               continue;
             }

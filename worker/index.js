@@ -2108,22 +2108,42 @@ async function startRealtime(request, env, user, deviceId, ctx) {
 }
 
 async function switchRealtimeMonitor(request, env, user, deviceId) {
-  const device = await ownedDevice(env, user, deviceId, false, "control");
-  await requireControlLease(env, user, deviceId);
+  const body = await parseBody(request);
+  const viewOnly = body.viewOnly === true;
+  const device = await ownedDevice(env, user, deviceId, false, viewOnly ? "view" : "control");
+  let viewer;
+  if (viewOnly) {
+    await saas(env).requireFeature(user.workspaceId, "remoteView");
+    await saas(env).requireAccess(user.workspaceId);
+    viewer = await requireRealtimeViewer(env, user, deviceId, body.viewerId);
+  } else {
+    await requireControlLease(env, user, deviceId);
+  }
   const row = await ensureRealtimeRow(env, deviceId);
   if (!realtimeActive(row)) throw new HttpError(409, "Start the remote screen before switching monitors.");
-  const body = await parseBody(request);
+  if (viewer && Number(viewer.generation) !== Number(row.generation)) throw new HttpError(409, "This viewer is connected to an older screen session. Reopen the remote screen.");
   const monitorId = cleanText(body.monitorId, 64);
   if (monitorId === "all" && Number(String(device.agent_version).split(".")[0]) >= 2) throw new HttpError(400, "Select an individual monitor for the native capture engine.");
   const monitors = safeParse(device.monitors_json, []);
   if (!monitors.some((monitor) => monitor.id === monitorId) && !(monitorId === "all" && monitors.length > 1)) throw new HttpError(400, "This monitor is no longer available.");
-  const revision = Math.max(Date.now(), Number(row.updated_at || 0) + 1);
+  const now = Date.now();
+  const revision = Math.max(now, Number(row.updated_at || 0) + 1);
+  // One device publishes one display. A read-only viewer can change it only
+  // while it is the sole viewer and nobody holds the input control lease.
+  const viewerGuard = viewer ? ` AND EXISTS (SELECT 1 FROM realtime_viewer_leases
+      WHERE id = ? AND device_id = realtime_streams.device_id AND generation = realtime_streams.generation AND expires_at > ?)
+    AND NOT EXISTS (SELECT 1 FROM realtime_viewer_leases
+      WHERE device_id = realtime_streams.device_id AND generation = realtime_streams.generation AND id != ? AND expires_at > ?)
+    AND NOT EXISTS (SELECT 1 FROM device_control_leases
+      WHERE device_id = realtime_streams.device_id AND expires_at > ?)` : "";
   const [changed] = await dbWriteBatch(env, [
-    {sql: "UPDATE realtime_streams SET monitor_id = ?, updated_at = ? WHERE device_id = ? AND generation = ? AND desired_active = 1 AND updated_at = ?", values: [monitorId, revision, deviceId, row.generation, row.updated_at]},
-    {sql: "UPDATE devices SET selected_monitor_id = ? WHERE id = ? AND EXISTS (SELECT 1 FROM realtime_streams WHERE device_id = ? AND generation = ? AND updated_at = ?)", values: [monitorId, deviceId, deviceId, row.generation, revision]},
-    {sql: "INSERT INTO audit_events (id, actor_type, actor_id, action, target_type, target_id, detail_json, created_at, workspace_id) SELECT ?, 'admin', ?, 'realtime.monitor_switched', 'device', ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM realtime_streams WHERE device_id = ? AND generation = ? AND updated_at = ?)", values: [randomToken("evt", 10), user.id, deviceId, JSON.stringify({monitorId, seamless: true, revision}), revision, device.workspace_id, deviceId, row.generation, revision]},
+    {sql: "UPDATE realtime_streams SET monitor_id = ?, updated_at = ? WHERE device_id = ? AND generation = ? AND desired_active = 1 AND updated_at = ?" + viewerGuard, values: [monitorId, revision, deviceId, row.generation, row.updated_at, ...(viewer ? [viewer.id, now, viewer.id, now, now] : [])]},
+    {sql: "UPDATE devices SET selected_monitor_id = ? WHERE id = ? AND changes() = 1 AND EXISTS (SELECT 1 FROM realtime_streams WHERE device_id = ? AND generation = ? AND updated_at = ?)", values: [monitorId, deviceId, deviceId, row.generation, revision]},
+    {sql: "INSERT INTO audit_events (id, actor_type, actor_id, action, target_type, target_id, detail_json, created_at, workspace_id) SELECT ?, 'admin', ?, 'realtime.monitor_switched', 'device', ?, ?, ?, ? WHERE changes() = 1 AND EXISTS (SELECT 1 FROM realtime_streams WHERE device_id = ? AND generation = ? AND updated_at = ?)", values: [randomToken("evt", 10), user.id, deviceId, JSON.stringify({monitorId, seamless: true, revision}), revision, device.workspace_id, deviceId, row.generation, revision]},
   ]);
-  if (!changed.meta?.changes) throw new HttpError(409, "The stream changed while switching screens. Try again.");
+  if (!changed.meta?.changes) throw new HttpError(409, viewer
+    ? "View-only monitor switching requires a current connection and no other active viewer or controller."
+    : "The stream changed while switching screens. Try again.");
   const notified = await notifySignalHub(env, deviceId, { type: "realtime.changed", generation: Number(row.generation), monitorId, monitorRevision: revision });
   return json({ ok: true, generation: Number(row.generation), monitorId, monitorRevision: revision, captureConfirmation: compareVersions(device.agent_version || "0", "2.6.16") >= 0, notified, status: "switching_track" });
 }
