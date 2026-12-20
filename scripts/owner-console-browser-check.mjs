@@ -9,7 +9,12 @@ export async function checkOwnerConsole(browser,browserName){
   await page.getByLabel('Search companies',{exact:true}).fill('bravo@example.test');await page.getByRole('button',{name:'Open Company Bravo',exact:true}).waitFor();
   await page.getByRole('button',{name:'Open Company Bravo',exact:true}).click();await page.waitForURL('**/owner/customers/'+company.id);await page.getByRole('heading',{name:'Company Bravo',exact:true}).waitFor();
   await page.getByRole('button',{name:'Users',exact:true}).click();await page.locator('.customer-workspace').getByText('bravo@example.test',{exact:true}).waitFor();assert.equal(await page.locator('.customer-workspace').getByText('alpha@example.test',{exact:true}).count(),0);
-  await page.getByRole('button',{name:'Devices',exact:true}).click();await page.locator('.customer-workspace').getByRole('cell',{name:'Bravo device',exact:false}).waitFor();assert.equal(await page.getByRole('button',{name:'Connect',exact:true}).count(),0,'Metadata page exposed a remote-control action');
+  await page.getByRole('button',{name:'Devices',exact:true}).click();
+  const deviceRow = page.getByRole('row').filter({hasText:'Bravo device'});
+  await deviceRow.waitFor();
+  assert.ok(await deviceRow.getByRole('button',{name:'View only',exact:true}).isDisabled());
+  assert.ok(await deviceRow.getByRole('button',{name:'Connect',exact:true}).isDisabled());
+  assert.equal(await deviceRow.getByRole('link',{name:'Connect',exact:true}).count(),0,'Device without support access exposed a remote-control link');
   await page.reload();await page.getByRole('heading',{name:'Company Bravo',exact:true}).waitFor();
   await page.getByRole('button',{name:'Subscription',exact:true}).click();await page.getByRole('button',{name:'Manage subscription',exact:true}).click();await page.getByRole('dialog',{name:'Company Bravo · subscription access',exact:true}).waitFor();await page.getByRole('button',{name:'Close',exact:true}).click();
   await page.goto('http://127.0.0.1:4178/owner/plans');await page.getByRole('heading',{name:'Subscription plans',exact:true}).waitFor();assert.equal(await page.getByRole('heading',{name:'Account emails',exact:true}).count(),0,'Plans page fetched/rendered unrelated operations');

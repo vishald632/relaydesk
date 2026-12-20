@@ -785,7 +785,7 @@
     {
       "path": "frontend/admin/src/company/CompanySettingsWorkspace.tsx",
       "encoding": "text-lf",
-      "sha256": "b874453107c1942e7bd2b6d0c2abe2ed685b2a5539ad1be4e7b1ed62f168b736"
+      "sha256": "df001c48cf57e8c6cb6eb7b6e83c118d355ae323b5fbc0a94e8e142bc5105c7c"
     },
     {
       "path": "frontend/admin/src/company/OnboardingProgress.tsx",
@@ -830,7 +830,7 @@
     {
       "path": "frontend/admin/src/owner/CustomersWorkspace.tsx",
       "encoding": "text-lf",
-      "sha256": "bebc367d55400d017f5603a07e3dbb6ce9f4d6e93948989f7a0d58d6f835074d"
+      "sha256": "a0f18ba31478a575d43ad40af9b4f8ee636160cae3a098e22ee391e5793d3729"
     },
     {
       "path": "frontend/admin/src/owner/EnquiriesWorkspace.tsx",
@@ -1125,7 +1125,7 @@
     {
       "path": "scripts/owner-console-browser-check.mjs",
       "encoding": "text-lf",
-      "sha256": "d3a8a746095d662724e21ac029e6b2c4257262adde882b901fd790f972c056ef"
+      "sha256": "3550402f0104ae288fedbb1de23899da1a085245c91d41bdbc06511ae5283a2f"
     },
     {
       "path": "scripts/parallel-transport-browser-check.mjs",
@@ -1830,7 +1830,7 @@
     {
       "path": "worker/index.js",
       "encoding": "text-lf",
-      "sha256": "99441f05cf4e1614c118376b008e6d82ff6e7c634f19b4792acfe55e6ae7b573"
+      "sha256": "91ea52a10b1ce355dbf2e0f112f872882b60b5ee5357ebd6ec58081c44b50345"
     },
     {
       "path": "worker/input-hub.js",

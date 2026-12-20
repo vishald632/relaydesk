@@ -4041,6 +4041,13 @@ async function router(request, env, ctx) {
       const detail=await response.json();
       const grant=await dbFirst(env, `SELECT can_control AS canControl, can_record AS canRecord, can_delete_recordings AS canDeleteRecordings, expires_at AS expiresAt
         FROM platform_support_grants WHERE workspace_id=? AND owner_technician_id=? AND expires_at>?`, id,user.technicianId,Date.now());
+      if (detail.tab === "devices") {
+        const now = Date.now();
+        detail.items = detail.items.map(device => ({
+          ...device,
+          online: !device.revokedAt && Boolean(device.lastSeenAt && now - device.lastSeenAt < AGENT_ONLINE_MS),
+        }));
+      }
       return json({...detail,remoteAccessGranted:Boolean(grant),supportGrant:grant||null});
     }
     throw new HttpError(404,"Endpoint not found.");

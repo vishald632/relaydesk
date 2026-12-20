@@ -9,7 +9,7 @@ import type {DashboardController} from '../types';
 import type {Company} from '../billing/types';
 import {BillingWorkspace} from '../BillingWorkspace';
 import {WorkspaceTabs} from '../workspace/WorkspaceUI';
-import {Button,Empty,Status,formatTime} from '../ui';
+import {Button,Empty,Icon,Status,formatTime} from '../ui';
 type Listing={companies:Company[];nextCursor:string|null};
 type Detail={supportGrant?: {canControl:number;canRecord:number;canDeleteRecordings:number;expiresAt:number}|null;invitationSummary?:{pending:number;accepted:number;revoked:number;expired:number;deliveryIssues:number};company:Company;tab:string;items:Array<Record<string,unknown>>;nextCursor:string|null};
 const detailId=()=>{if(typeof location==="undefined")return "";const match=location.pathname.match(/^\/owner\/customers\/([^/]+)$/);try{return match?decodeURIComponent(match[1]):''}catch{return ''}};
@@ -23,6 +23,9 @@ export function CustomersWorkspace({controller,active}:{controller:DashboardCont
   },query&&!id?250:0);return()=>{abort.abort();clearTimeout(timer)};
  },[active,controller,id,tab,query,filter,cursors,retry]);
  const current=detail?.company.id===id&&detail.tab===tab?detail.company:undefined;
+ const subscription = current?.subscription;
+ const canView = Boolean(detail?.supportGrant && subscription?.active && subscription.features.remoteView);
+ const canControl = Boolean(canView && detail?.supportGrant?.canControl && subscription?.features.remoteControl);
  function manage(){if(!current)return;history.pushState(null,'','/owner/subscriptions?company='+encodeURIComponent(current.id));window.dispatchEvent(new PopStateEvent('popstate'));}
  return <div className="console-stack customer-workspace"><div className="section-intro"><div><h2>{id?'Customer details':'Customer companies'}</h2><p className="muted">Manage customer onboarding, people, devices and subscription access.</p></div><div className="row-actions">{id?<Button onClick={()=>openCustomer('')}>Back to customers</Button>:<Button onClick={()=>setCreate(v=>!v)}>{create?'Close company form':'Create a company'}</Button>}<Button onClick={()=>setRetry(n=>n+1)}>Refresh customers</Button></div></div>
  {!id&&create&&<BillingWorkspace active={active} controller={controller} mode="create"/>}
@@ -40,8 +43,40 @@ export function CustomersWorkspace({controller,active}:{controller:DashboardCont
  {tab==='subscription'&&current.id!=='global'&&<SubscriptionRemindersCard key={current.id} controller={controller} companyId={current.id}/>}
  {tab==='users'&&<div className="table-wrap"><table className="fleet-table customer-table"><thead><tr><th>User</th><th>Role / status</th><th>Account security</th></tr></thead><tbody>{detail?.items.map(user=><tr key={String(user.id)}><td data-label="User">{String(user.name)}<small>{String(user.email)}</small></td><td data-label="Role / status">{String(user.role)} · {String(user.status)}</td><td data-label="Account security">{user.mfaEnabled?'MFA enrolled':'MFA not enrolled'} · {user.setupComplete?'Password configured':'Setup pending'}</td></tr>)}</tbody></table></div>}
  {tab==='invitations'&&<InvitationTable items={(detail?.items||[]) as unknown as Invitation[]}/>}
- {tab==='devices'&&<p className="muted">{detail?.supportGrant ? `Company support is approved until ${formatTime(detail.supportGrant.expiresAt)}.` : "A company administrator can grant screen access in Company settings."}</p>}
- {tab==='devices'&&<div className="table-wrap"><table className="fleet-table customer-table"><thead><tr><th>Device</th><th>Agent version</th><th>Last seen</th></tr></thead><tbody>{detail?.items.map(device=><tr key={String(device.id)}><td data-label="Device">{String(device.name)}<small>{String(device.hostname||'')}{device.revokedAt?' · Disabled':''}</small>{detail?.supportGrant && !device.revokedAt && <a className="button small" href={`/admin?viewer=${encodeURIComponent(String(device.id))}&supportCompany=${encodeURIComponent(current.id)}&access=view`} target="_blank" rel="noopener">Open screen</a>}</td><td data-label="Agent version">{String(device.agentVersion||'Not reported')}</td><td data-label="Last seen">{formatTime(Number(device.lastSeenAt)||undefined)}</td></tr>)}</tbody></table></div>}
+ {tab==='devices'&&<>
+  {detail?.supportGrant
+   ? <p><Status tone="good">Support access active</Status> Until {formatTime(detail.supportGrant.expiresAt)}. Multiple authorized users can watch the same screen at once.</p>
+   : <p><Status tone="warning">Support access required</Status> An administrator at <strong>{current.name}</strong> can configure access for your platform account in <strong>Company settings → Platform support access</strong>. Select <strong>Refresh customers</strong> after access is granted.</p>}
+  <div className="table-wrap">
+   <table className="fleet-table customer-table">
+    <thead><tr><th>Device</th><th>Status</th><th>Agent version</th><th>Last seen</th><th>Screen access</th></tr></thead>
+    <tbody>{detail?.items.map(device => {
+      const name = String(device.name);
+      const online = Boolean(device.online && !device.revokedAt);
+      const viewerUrl = `/admin?viewer=${encodeURIComponent(String(device.id))}&supportCompany=${encodeURIComponent(current.id)}`;
+      const viewReason = device.revokedAt ? "Device disabled" : !online ? "Device offline" : !detail.supportGrant
+        ? "Support access required" : !canView ? "Screen viewing is unavailable on this subscription" : "";
+      const controlReason = viewReason || (!canControl ? "Keyboard and pointer control is unavailable" : "");
+      return <tr key={String(device.id)}>
+        <td data-label="Device"><strong>{name}</strong><small>{String(device.hostname||'')}</small></td>
+        <td data-label="Status"><Status tone={online ? "good" : "neutral"}>{device.revokedAt ? "Disabled" : online ? "Online" : "Offline"}</Status></td>
+        <td data-label="Agent version">{String(device.agentVersion||'Not reported')}</td>
+        <td data-label="Last seen">{formatTime(Number(device.lastSeenAt)||undefined)}</td>
+        <td data-label="Screen access">
+          <div className="fleet-row-actions">
+            {viewReason
+              ? <Button className="small" disabled title={viewReason}>View only</Button>
+              : <a className="button small" href={viewerUrl+"&access=view"} target="_blank" rel="noopener">View only</a>}
+            {controlReason
+              ? <Button className="small connect-button" disabled title={controlReason}><Icon name="sessions"/>Connect</Button>
+              : <a className="button small connect-button" href={viewerUrl} target="_blank" rel="noopener"><Icon name="sessions"/>Connect</a>}
+          </div>
+        </td>
+      </tr>;
+    })}</tbody>
+   </table>
+  </div>
+ </>}
  {(tab==='activity'||tab==='subscription')&&<div className="table-wrap"><table className="fleet-table customer-table"><thead><tr><th>Time</th><th>Subscription action</th><th>Reason / reference</th></tr></thead><tbody>{detail?.items.map(event=><tr key={String(event.id)}><td data-label="Time">{formatTime(Number(event.createdAt))}</td><td data-label="Subscription action">{String(event.action)}</td><td data-label="Reason / reference"><SubscriptionChange detail={(event.detail as Record<string,unknown>)||{}}/></td></tr>)}</tbody></table></div>}
  {tab==='devices'&&detail?.supportGrant&&(detail.supportGrant.canRecord||detail.supportGrant.canDeleteRecordings)?<RecordingsWorkspace key={current.id} controller={controller} role="technician" active={active} support={{workspaceId:current.id,canRecord:Boolean(detail.supportGrant.canRecord),canDeleteRecordings:Boolean(detail.supportGrant.canDeleteRecordings)}}/>:null}
  {tab!=='overview'&&!detail?.items.length&&<p className="muted">No records for this section.</p>}
