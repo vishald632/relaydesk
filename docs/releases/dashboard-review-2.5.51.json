@@ -1125,7 +1125,7 @@
     {
       "path": "scripts/owner-console-browser-check.mjs",
       "encoding": "text-lf",
-      "sha256": "3550402f0104ae288fedbb1de23899da1a085245c91d41bdbc06511ae5283a2f"
+      "sha256": "cbca4aa165db4b2fe264701567f83b14ad92888c099ea8f34f7bd855cf7c227b"
     },
     {
       "path": "scripts/parallel-transport-browser-check.mjs",
@@ -1885,7 +1885,7 @@
     {
       "path": "worker/pages.js",
       "encoding": "text-lf",
-      "sha256": "5f9bf5679bf9809c48f8e9148d653ea1a44477e19ebebf99f5731310b5549c9f"
+      "sha256": "7440c0af2aaecc3fcfea021592042f93fc4e8a40809334d4fd8c993a78622e06"
     },
     {
       "path": "worker/password-hash.js",
