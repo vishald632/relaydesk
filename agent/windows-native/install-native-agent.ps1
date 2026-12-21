@@ -34,7 +34,7 @@ if ($Uninstall) {
   exit 0
 }
 
-Write-Host "RelayDesk Native Agent 2.6.17" -ForegroundColor Cyan
+Write-Host "RelayDesk Native Agent 2.6.19" -ForegroundColor Cyan
 Write-Host "This installs a visible tray application for the current Windows account."
 Write-Host "Remote activity is authenticated and audited. Privacy, clipboard, and local-input requests require approval here."
 $answer = Read-Host "Continue with persistent remote-support installation? [Y/N]"
@@ -60,7 +60,7 @@ New-Item -Path $runKey -Force | Out-Null
 Set-ItemProperty -Path $runKey -Name $runValueName -Value "`"$installedWatchdogPath`""
 New-Item -Path $uninstallKey -Force | Out-Null
 Set-ItemProperty -Path $uninstallKey -Name "DisplayName" -Value "RelayDesk Remote Support"
-Set-ItemProperty -Path $uninstallKey -Name "DisplayVersion" -Value "2.6.17"
+Set-ItemProperty -Path $uninstallKey -Name "DisplayVersion" -Value "2.6.19"
 Set-ItemProperty -Path $uninstallKey -Name "Publisher" -Value "RelayDesk"
 Set-ItemProperty -Path $uninstallKey -Name "InstallLocation" -Value $installDirectory
 Set-ItemProperty -Path $uninstallKey -Name "DisplayIcon" -Value $installedAgentPath

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "dashboard": "2.5.51",
-  "agent": "2.6.17",
+  "agent": "2.6.19",
   "baseCommit": "141db10c779e9ac913051af5b0a78488960d9225",
   "reviewBranch": "upgrade/reliability-and-release",
   "previewWorker": "relaydesk-preview-3c7bd3fb",
@@ -10,7 +10,7 @@
     {
       "path": ".github/workflows/live-input-windows.yml",
       "encoding": "text-lf",
-      "sha256": "562320ba9a74a9d85c1b4e39f958525d20b79e4d92230a951523ab7a52a749cb"
+      "sha256": "b6c4d6296c54275ded818e81df46bcb3ca12e8a8c15bdbd537b5c219d84b69d1"
     },
     {
       "path": ".github/workflows/saas-beta.yml",
@@ -60,12 +60,12 @@
     {
       "path": "agent/windows-native/Build-RelayDeskTestMsi.ps1",
       "encoding": "text-lf",
-      "sha256": "00c384c461e44efc0ae763b53929c491c0940d3f1fec32dc723c8b76c8712717"
+      "sha256": "8ec1aa7655b09c4727d5630b8d908785bf287ed65dc19ee5e502281a379efd79"
     },
     {
       "path": "agent/windows-native/Directory.Build.props",
       "encoding": "text-lf",
-      "sha256": "385a2098fa4a65e225b0a62bb44acf001390ff7412e1b05c5dfa0ee1cc8422d3"
+      "sha256": "c6d70152c386ebfed3c80390379e24bfbac9af47fca91d1aef495b1e47b556a7"
     },
     {
       "path": "agent/windows-native/Install-HostViewer.ps1",
@@ -90,7 +90,7 @@
     {
       "path": "agent/windows-native/README.md",
       "encoding": "text-lf",
-      "sha256": "bb740f34c99b16c1ae3f348be77f799085cb622ffc7bfe4d70e53de9efe7722c"
+      "sha256": "dfb80bbd4405eda310f883946f74e82ea5603c90b676d17f7e0023fe20ce9939"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Core/AdaptiveQualityController.cs",
@@ -145,7 +145,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Core/RelayDeskApiClient.cs",
       "encoding": "text-lf",
-      "sha256": "e4bff03cc7329eacc1c533a13742731baa2779f1d09d429db090093894206857"
+      "sha256": "4a1d12a14e2c6238aeb912280130cef10da22dadb7ad2f2bd4f4083dcb3732ae"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Core/SecureConfigStore.cs",
@@ -170,7 +170,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/AgentRuntime.cs",
       "encoding": "text-lf",
-      "sha256": "ef0f5d6e24fe5c2d5e7e031e5a884e5ec515882d93e9feca8ffe43ea8cad1235"
+      "sha256": "8d1c63f0d8fad6aa48629f1d7eb388f84602d9d11598f6a29ebe4c18cebe7eff"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/CloudflareRealtimePublisher.cs",
@@ -385,7 +385,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Bootstrap/Bootstrap.cs",
       "encoding": "text-lf",
-      "sha256": "a68458e59f4ca295c5197267ac87a76a1b14ee59c82b497150ccd7cf09d50d7b"
+      "sha256": "6bf8054ce7ae34b68f19b7857d0862894d9cc1f2d7f742ab17e7ba0d1c81c19e"
     },
     {
       "path": "agent/windows-native/RelayDesk.Host.Viewer/Program.cs",
@@ -405,7 +405,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Setup/Program.cs",
       "encoding": "text-lf",
-      "sha256": "f57e1766810a1be93bdec89db773b66288f68433c876dd59abbab9f49c16e15a"
+      "sha256": "0eb7bf5f32c0a1fc4244d96404615a45b091225375fb018efacb6e12ea38cd3a"
     },
     {
       "path": "agent/windows-native/RelayDesk.Setup/RelayDesk.Setup.csproj",
@@ -435,22 +435,22 @@
     {
       "path": "agent/windows-native/build-msi.ps1",
       "encoding": "text-lf",
-      "sha256": "5e337876dbe7d6eee3ebcd04173e7e840330379e330e18272696e7ab1e68a48e"
+      "sha256": "76eed74f1203d4c6469d2f36971e142c4ab6b64381d245600b5a7ec2af988f3c"
     },
     {
       "path": "agent/windows-native/build-release.ps1",
       "encoding": "text-lf",
-      "sha256": "6488577f62172697e742d50f44242da4bcf34e853487de2b1709765c0815de85"
+      "sha256": "fd43fe9ed097accb2f68b591afafc429fbdb0900ae10e38ceb9293df67f42337"
     },
     {
       "path": "agent/windows-native/install-native-agent.ps1",
       "encoding": "text-lf",
-      "sha256": "a1ea949270b485ca7fb238491645b9ecec36868dd2c03a81b6a32f3c20fc3c17"
+      "sha256": "f34d5a1a8277c24e215d41e2f16b16004b65d77dfc1f70dc0a683609c7c5bc2f"
     },
     {
       "path": "agent/windows-native/installer/RelayDesk.wxs",
       "encoding": "text-lf",
-      "sha256": "c25d78864cbe66d4240e7155ed9adb0e622efed4388f35975773177a0c670455"
+      "sha256": "1b2d97342e7f11e77df8a5c7495b1e33e77583b4f45eb5ea077135cd9b548a6c"
     },
     {
       "path": "agent/windows-native/release-gates.json",
@@ -460,7 +460,7 @@
     {
       "path": "agent/windows-native/test-windows-vm.ps1",
       "encoding": "text-lf",
-      "sha256": "85116680a6acc792eb51f60771b0871ee4e9f83fd9daa28604c5390be2c62714"
+      "sha256": "fc0a745dc373f8f6e26983144886bd405172d49893fb82a5c20ea9cd79c58bc9"
     },
     {
       "path": "agent/windows-node/README.md",
@@ -1035,7 +1035,7 @@
     {
       "path": "scripts/dashboard-review.mjs",
       "encoding": "text-lf",
-      "sha256": "3c4af1266cd4e0360f3f0b09d3de7d8ae2ca31ecf6b066523aff09537ebbeb80"
+      "sha256": "d4caa403d6c17a641a0708b253fced7c11b724900b1f531a44be80cb3ddfbb5b"
     },
     {
       "path": "scripts/deploy-account-email.ps1",
@@ -1935,7 +1935,7 @@
     {
       "path": "worker/release-metadata.js",
       "encoding": "text-lf",
-      "sha256": "7c6c227efc659e5299a62d8b661be419e528bda8129d1513cb25ff707dd5ffe8"
+      "sha256": "3cb7aa65c6af714fb408c02b0391c39f529bfd552aa6f2b6e2aa867e981f6993"
     },
     {
       "path": "worker/release-qualification.js",
