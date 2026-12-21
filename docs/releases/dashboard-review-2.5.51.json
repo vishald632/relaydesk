@@ -170,7 +170,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/AgentRuntime.cs",
       "encoding": "text-lf",
-      "sha256": "3588887e57b011fd26f5d930d9a533ef0d6c35f49720aca47cdc2e754c69deec"
+      "sha256": "ef0f5d6e24fe5c2d5e7e031e5a884e5ec515882d93e9feca8ffe43ea8cad1235"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/CloudflareRealtimePublisher.cs",
@@ -210,7 +210,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/LiveInputClient.cs",
       "encoding": "text-lf",
-      "sha256": "853e97fe00d26c092ba43145a5401bdb4a0ff0ae04a7942c84e920d0e46b1fe2"
+      "sha256": "4f0cfa5773fbf166cfef762d4687316e0e8da05d656bddc7120c9d08a6baada8"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/LiveSignalClient.cs",
@@ -230,7 +230,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/NativeDesktop.cs",
       "encoding": "text-lf",
-      "sha256": "e83103e72433e183d89542ca2ef212e38d7f436250a14d06224469f84b3e877a"
+      "sha256": "07df77c2e7b2c82f7c8912d81469684709e24c72b86dbd07b4f0e0b227898bb1"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/NativeDeviceReport.cs",
@@ -255,7 +255,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/NativeOperations.cs",
       "encoding": "text-lf",
-      "sha256": "36657e88e64bead312de6b36f4490c08b87cbb02f685844b0e819c705c251a7a"
+      "sha256": "a03b23f036c08552ef150c744ac291447126fa1546d33392551c8f11834e80b0"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/Program.cs",
@@ -485,7 +485,7 @@
     {
       "path": "db/schema.ts",
       "encoding": "text-lf",
-      "sha256": "d576de4c869a22eefbf0f3369a8be4feec927881e7e010a4ea9dfb63f992ba09"
+      "sha256": "d735c17237f0fb16e8c74564ae95d2a68261e6b701955976969ad46499a35917"
     },
     {
       "path": "docs/releases/hotfix-2.5.43.md",
@@ -658,6 +658,11 @@
       "sha256": "316fc1ed6fa2ebec8f70393f80cbcd254a65e84db992fbb288bfe0e20d9e61bb"
     },
     {
+      "path": "drizzle/0031_shared_browser_input.sql",
+      "encoding": "text-lf",
+      "sha256": "de9ddcdfe7f100c248348f22fcd86e6bfcb825134c87b122043009eae887a160"
+    },
+    {
       "path": "drizzle/meta/0013_snapshot.json",
       "encoding": "text-lf",
       "sha256": "e72964229ec9541ece22e0c27021cbdc49aaf4957489e80bd256d20609fd7967"
@@ -665,7 +670,7 @@
     {
       "path": "drizzle/meta/_journal.json",
       "encoding": "text-lf",
-      "sha256": "668ad46c31845c36835a7fbe7ed71f3fc64b9d3009535d3cc0cffe09639911d5"
+      "sha256": "f08d8059d745d55963e8aa9e27ffccb7f0ec459de424f9a86079d30ff73b5309"
     },
     {
       "path": "frontend/admin/index.html",
@@ -990,7 +995,7 @@
     {
       "path": "package.json",
       "encoding": "text-lf",
-      "sha256": "6ba1dd533eb89bc53f545abfe6ddfe323fcf58821c2e40d430e9d4beb02b0240"
+      "sha256": "65d953e176176109a49ef5266f63f5283cbb0c9ae55e720fda0e953b7f4ec950"
     },
     {
       "path": "scripts/account-email-browser-check.mjs",
@@ -1413,6 +1418,11 @@
       "sha256": "079c11138a053812a691a2d423b8bf3e8ef4a0cc8b344575fdd1ecaeae101d7d"
     },
     {
+      "path": "scripts/test-shared-browser-input.mjs",
+      "encoding": "text-lf",
+      "sha256": "ac5f8f5059c00693f463ed3ef8c7c38df013c267b01eaf57a23cf6e804a8afc2"
+    },
+    {
       "path": "scripts/test-stability.mjs",
       "encoding": "text-lf",
       "sha256": "13a7ed1adf770b648f940fdaf071ccaea0e6995da8d0c0a0f440c3a8c46f83cd"
@@ -1510,7 +1520,7 @@
     {
       "path": "scripts/test-viewer-lifecycle.mjs",
       "encoding": "text-lf",
-      "sha256": "77ada74521f32b1e69574a47b677466653207c92d112a20e744c1fd2217acec3"
+      "sha256": "52c77710c3de28c5dc9a2144af5b04611de5c51d272b46bfe85f11f0d2a3ada4"
     },
     {
       "path": "scripts/test-viewer-sharing.mjs",
@@ -1830,12 +1840,12 @@
     {
       "path": "worker/index.js",
       "encoding": "text-lf",
-      "sha256": "85785f001a1219bd942d0c45da3a5889f846eef73da8928152953356a094720a"
+      "sha256": "5eddb01705587738dd19acc7907e6c141f793748c152c8e2431a6b2fbcd7db95"
     },
     {
       "path": "worker/input-hub.js",
       "encoding": "text-lf",
-      "sha256": "0d596d3e91d7f0f3212798614977a149f696d93331c5ac26f23748cb42e12719"
+      "sha256": "ba15e22bfcda0ca1ab3e2d6b21e11de4840248d20f9194c2ddf57069211efd6a"
     },
     {
       "path": "worker/installer-package.js",
@@ -1850,12 +1860,12 @@
     {
       "path": "worker/live-input-client.js",
       "encoding": "text-lf",
-      "sha256": "4792b922a5f33557c0bc58144225fbdd6452b0516f67d8f2aa00c8ecad81385b"
+      "sha256": "b62d407117b5cb3221eb9c8b172dc1a99c64ac2713aa2b0d6aeef81f4dc58309"
     },
     {
       "path": "worker/live-input.js",
       "encoding": "text-lf",
-      "sha256": "f5debcb6a59545fe1b0b96b84b84e63443bf111b0f8a13b7e148bb5fc978ab81"
+      "sha256": "d2c7cefe4c17bfc8659e7fb0f17e7ede7e2da2d58a54a44a04f6d46ad5290320"
     },
     {
       "path": "worker/mfa-pages.js",
@@ -1885,7 +1895,7 @@
     {
       "path": "worker/pages.js",
       "encoding": "text-lf",
-      "sha256": "7440c0af2aaecc3fcfea021592042f93fc4e8a40809334d4fd8c993a78622e06"
+      "sha256": "867488207fa4b386cafff494d36874dae8379bcd333f69a61c8cf64bf465bd5f"
     },
     {
       "path": "worker/password-hash.js",
@@ -2010,7 +2020,7 @@
     {
       "path": "worker/viewer-control.js",
       "encoding": "text-lf",
-      "sha256": "9636e279cc3085fffc76db3ff902139ba794b6dbc5b86c786e0bc3b849398b13"
+      "sha256": "5f6f8e52f25c1ba463a367f0300579d668a8b92f11ba57122606faea3d08e70a"
     },
     {
       "path": "worker/viewer-layout.js",
@@ -2020,7 +2030,7 @@
     {
       "path": "worker/viewer-lifecycle.js",
       "encoding": "text-lf",
-      "sha256": "880223b16f21b55cdfcafccbe20840cf12f71278fa5fb337043f8debd3c6ebb1"
+      "sha256": "610a947e3c55d96125e2267924be6b674a6516215a1037c31dc7beb21b576e72"
     },
     {
       "path": "wrangler.toml",

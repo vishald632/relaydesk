@@ -188,6 +188,7 @@ export const realtimeViewerLeases = sqliteTable("realtime_viewer_leases", {
   subscriberSessionId: text("subscriber_session_id"),
   expiresAt: integer("expires_at").notNull(),
   updatedAt: integer("updated_at").notNull(),
+  sharedInput: integer("shared_input").notNull().default(0),
 }, (table) => [index("idx_realtime_viewers_device_expiry").on(table.deviceId, table.expiresAt), index("idx_realtime_viewers_security_session").on(table.securitySessionId)]);
 
 export const technicians = sqliteTable("technicians", {

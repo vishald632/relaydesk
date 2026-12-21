@@ -9,7 +9,7 @@ export class LiveInputHub {
     const identity=JSON.parse(request.headers.get('x-relaydesk-input-identity')||'{}');
     if(!identity.deviceId||!['input-agent','input-viewer'].includes(identity.role))return new Response('Invalid input identity',{status:403});
     const agent=identity.role==='input-viewer'?this.sockets('input-agent')[0]:null;
-    if(identity.role==='input-viewer'&&!agent)return Response.json({available:false},{status:409});
+    if(identity.role==='input-viewer'&&(!agent||identity.sharedInput&&!this.identity(agent).sharedInput))return Response.json({available:false},{status:409});
     if(agent)identity.agentSocketId=this.identity(agent).id;
     const pair=new WebSocketPair();identity.id=crypto.randomUUID();identity.sequence=0;identity.connectedAt=Date.now();identity.rateAt=Date.now();identity.rateCount=0;
     this.state.acceptWebSocket(pair[1]);pair[1].serializeAttachment(identity);
@@ -65,7 +65,7 @@ export class LiveInputHub {
       if(elapsed>500)events=events.filter(event=>event.action!=='move');
       if(elapsed>2000&&events.length)throw Error('Input fell behind');
       const agent=this.sockets('input-agent').find(s=>this.identity(s).secretHash===authority.secret_hash&&this.identity(s).id===identity.agentSocketId);
-      if(!agent)throw Error('Input agent disconnected');
+      if(!agent||authority.sharedInput&&!this.identity(agent).sharedInput)throw Error('Input agent disconnected');
       // A parallel heartbeat may have closed this viewer while authorization was in progress.
       if(socket.readyState===2||socket.readyState===3)throw Error('Input viewer disconnected');
       identity.sequence=message.sequence;
@@ -91,7 +91,7 @@ export class LiveInputHub {
       const reason=String(error?.message||'');
       const code=reason.includes('permission expired')?'INPUT_AUTHORITY':reason.includes('event rate')?'INPUT_RATE_LIMIT':reason.includes('fell behind')?'INPUT_BACKLOG':reason.includes('Input agent disconnected')?'INPUT_AGENT_OFFLINE':reason.startsWith('Invalid')||reason.startsWith('Unsupported')?'INPUT_PROTOCOL':'INPUT_SERVER_ERROR';
       console.warn('Live input rejected',{role:identity.role,code});
-      this.release(identity);try{this.send(socket,{type:'input.error',code,message:'Live input stopped. Reconnect and acquire control.'});}catch{}socket.close(1008,code);return true;
+      this.release(identity,true);try{this.send(socket,{type:'input.error',code,message:'Live input stopped. Reconnect and acquire control.'});}catch{}socket.close(1008,code);return true;
     }
   }
   clipboardCapable(identity){const v=String(identity?.agentVersion||'0').split('.').map(Number);return v[0]>2||v[0]===2&&(v[1]>6||v[1]===6&&v[2]>=13);}
@@ -107,7 +107,7 @@ export class LiveInputHub {
     const latest=this.identity(socket);identity.clipboardRequested=latest.clipboardRequested;identity.clipboardEnabled=latest.clipboardEnabled;identity.clipboardSyncId=latest.clipboardSyncId;
     if(message.type==='clipboard.stop'){this.stopClipboard(socket,identity);return true;}
     try{
-      if(!this.clipboardAllowed(authority))throw Error('Clipboard sharing is disabled by your plan or device policy.');
+      if(authority.sharedInput||!this.clipboardAllowed(authority))throw Error('Clipboard sharing is disabled by your plan or device policy.');
       const agent=this.sockets('input-agent').find(s=>this.identity(s).id===identity.agentSocketId&&this.identity(s).secretHash===authority.secret_hash);
       if(!agent||!this.clipboardCapable(this.identity(agent)))throw Error('Upgrade this computer to agent 2.6.13 for clipboard sync.');
       const now=Date.now();if(now-(identity.clipboardRateAt||0)>=1000){identity.clipboardRateAt=now;identity.clipboardRateCount=0;}
@@ -132,7 +132,7 @@ export class LiveInputHub {
     if(identity.agentSocketId!==agent.id||!identity.clipboardRequested||identity.clipboardSyncId!==message.syncId)return true;
     try{
       const authority=await liveInputAuthority(this.env,identity);
-      if(!this.clipboardAllowed(authority)||authority.secret_hash!==agent.secretHash)throw Error('Clipboard permission changed.');
+      if(authority.sharedInput||!this.clipboardAllowed(authority)||authority.secret_hash!==agent.secretHash)throw Error('Clipboard permission changed.');
       identity=this.identity(viewer);
       if(!identity.clipboardRequested||identity.clipboardSyncId!==message.syncId||identity.agentSocketId!==agent.id)return true;
       const detail=message.detail||{};
@@ -149,7 +149,7 @@ export class LiveInputHub {
     }catch{this.stopClipboard(viewer,identity,'Clipboard sync stopped because permission or control changed.');}
     return true;
   }
-  release(identity){for(const agent of this.sockets('input-agent'))try{this.send(agent,{type:'input.release',channelId:identity.id});}catch{}}
+  release(identity,closed=false){for(const agent of this.sockets('input-agent'))if(this.identity(agent).id===identity.agentSocketId)try{this.send(agent,{type:'input.release',channelId:identity.id,closed});}catch{}}
   async audit(identity){await this.env.DB.prepare('INSERT INTO audit_events(id,actor_type,actor_id,action,target_type,target_id,detail_json,created_at,workspace_id) VALUES(?,?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),'admin',identity.userId,'live_input.activity','device',identity.deviceId,JSON.stringify({eventCount:identity.auditCount||0}),Date.now(),identity.workspaceId).run();}
-  async close(socket){const identity=this.identity(socket);if(identity?.role==='input-viewer'){this.release(identity);if(identity.auditCount)await this.audit(identity).catch(()=>{});}if(identity?.role==='input-agent')for(const viewer of this.sockets('input-viewer'))if(this.identity(viewer).agentSocketId===identity.id)viewer.close(1011,'Input agent disconnected');}
+  async close(socket){const identity=this.identity(socket);if(identity?.role==='input-viewer'){this.release(identity,true);if(identity.auditCount)await this.audit(identity).catch(()=>{});}if(identity?.role==='input-agent')for(const viewer of this.sockets('input-viewer'))if(this.identity(viewer).agentSocketId===identity.id)viewer.close(1011,'Input agent disconnected');}
 }

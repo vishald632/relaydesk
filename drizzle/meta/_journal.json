@@ -218,6 +218,13 @@
       "when": 1797465600000,
       "tag": "0030_platform_support_access",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1797811200000,
+      "tag": "0031_shared_browser_input",
+      "breakpoints": true
     }
   ]
 }

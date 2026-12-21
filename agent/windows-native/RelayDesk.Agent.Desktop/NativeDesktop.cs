@@ -16,15 +16,26 @@ internal static class NativeDesktop
     private const uint MouseHorizontalWheel = 0x01000;
     private const uint KeyUp = 0x0002;
     private static readonly object InjectedInputGate = new();
-    private static readonly Dictionary<byte, uint> HeldKeys = new();
-    private static readonly HashSet<uint> HeldMouseUps = new();
-    public static void ReleaseInjectedInput()
+    private static readonly Dictionary<byte, (uint Flags, HashSet<string> Owners)> HeldKeys = new();
+    private static readonly Dictionary<uint, string> HeldMouseUps = new();
+    public static void ReleaseInjectedInput() => ReleaseInjectedInput(null);
+
+    public static void ReleaseInjectedInput(string? channel)
     {
         lock (InjectedInputGate)
         {
-            foreach (var key in HeldKeys) keybd_event(key.Key, 0, KeyUp | key.Value, UIntPtr.Zero);
-            foreach (var up in HeldMouseUps) mouse_event(up, 0, 0, 0, UIntPtr.Zero);
-            HeldKeys.Clear(); HeldMouseUps.Clear();
+            foreach (var (key, held) in HeldKeys.ToArray())
+            {
+                if (channel is not null && (!held.Owners.Remove(channel) || held.Owners.Count > 0)) continue;
+                keybd_event(key, 0, KeyUp | held.Flags, UIntPtr.Zero);
+                HeldKeys.Remove(key);
+            }
+            foreach (var (up, owner) in HeldMouseUps.ToArray())
+            {
+                if (channel is not null && owner != channel) continue;
+                mouse_event(up, 0, 0, 0, UIntPtr.Zero);
+                HeldMouseUps.Remove(up);
+            }
         }
     }
     private static readonly object InputPauseGate = new();
@@ -79,13 +90,11 @@ internal static class NativeDesktop
 
     public static void Click(string monitorId, double xRatio, double yRatio, bool rightButton) => Pointer(monitorId, xRatio, yRatio, rightButton ? "right" : "left", "click");
 
-    public static void Pointer(string monitorId, double xRatio, double yRatio, string button, string action)
+    public static void Pointer(string monitorId, double xRatio, double yRatio, string button, string action, string channel = "")
     {
         var screen = ResolveScreen(monitorId);
         var x = screen.Bounds.Left + (int)Math.Round((screen.Bounds.Width - 1) * Math.Clamp(xRatio, 0, 1));
         var y = screen.Bounds.Top + (int)Math.Round((screen.Bounds.Height - 1) * Math.Clamp(yRatio, 0, 1));
-        if (!SetCursorPos(x, y)) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
-        if (action == "move") return;
         var (down, up) = button.ToLowerInvariant() switch
         {
             "right" => (MouseRightDown, MouseRightUp),
@@ -94,21 +103,38 @@ internal static class NativeDesktop
         };
         lock (InjectedInputGate)
         {
-            if (action is "down" or "click" or "double-click") { mouse_event(down, 0, 0, 0, UIntPtr.Zero); HeldMouseUps.Add(up); }
-            if (action is "up" or "click" or "double-click") { mouse_event(up, 0, 0, 0, UIntPtr.Zero); HeldMouseUps.Remove(up); }
-        }
-        if (action == "double-click")
-        {
-            Thread.Sleep(Math.Min(80, SystemInformation.DoubleClickTime / 3));
-            mouse_event(down, 0, 0, 0, UIntPtr.Zero);
-            mouse_event(up, 0, 0, 0, UIntPtr.Zero);
+            // All remote users share the Windows cursor. Keep an in-progress
+            // drag with the input source that pressed the button.
+            if (HeldMouseUps.Values.Any(owner => owner != channel)) return;
+            if (action == "up" && !HeldMouseUps.ContainsKey(up)) return;
+            if (!SetCursorPos(x, y)) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+            if (action is "down" or "click" or "double-click")
+            {
+                mouse_event(down, 0, 0, 0, UIntPtr.Zero);
+                HeldMouseUps[up] = channel;
+            }
+            if (action is "up" or "click" or "double-click")
+            {
+                mouse_event(up, 0, 0, 0, UIntPtr.Zero);
+                HeldMouseUps.Remove(up);
+            }
+            if (action == "double-click")
+            {
+                Thread.Sleep(Math.Min(80, SystemInformation.DoubleClickTime / 3));
+                mouse_event(down, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(up, 0, 0, 0, UIntPtr.Zero);
+            }
         }
     }
 
-    public static void Wheel(int deltaX, int deltaY)
+    public static void Wheel(int deltaX, int deltaY, string channel = "")
     {
-        if (deltaY != 0) mouse_event(MouseWheel, 0, 0, unchecked((uint)Math.Clamp(deltaY, -2400, 2400)), UIntPtr.Zero);
-        if (deltaX != 0) mouse_event(MouseHorizontalWheel, 0, 0, unchecked((uint)Math.Clamp(deltaX, -2400, 2400)), UIntPtr.Zero);
+        lock (InjectedInputGate)
+        {
+            if (HeldMouseUps.Values.Any(owner => owner != channel)) return;
+            if (deltaY != 0) mouse_event(MouseWheel, 0, 0, unchecked((uint)Math.Clamp(deltaY, -2400, 2400)), UIntPtr.Zero);
+            if (deltaX != 0) mouse_event(MouseHorizontalWheel, 0, 0, unchecked((uint)Math.Clamp(deltaX, -2400, 2400)), UIntPtr.Zero);
+        }
     }
 
     public static void TypeText(string text) => SendKeys.SendWait(EscapeSendKeys(text[..Math.Min(text.Length, 2_000)]));
@@ -145,7 +171,7 @@ internal static class NativeDesktop
         SendKeys.SendWait(sequence);
     }
 
-    public static void SetKeyState(string key, bool pressed)
+    public static void SetKeyState(string key, bool pressed, string channel = "")
     {
         var virtualKey = key.ToUpperInvariant() switch
         {
@@ -177,9 +203,23 @@ internal static class NativeDesktop
         var extended = key.ToUpperInvariant() is "WIN" or "INSERT" or "DELETE" or "HOME" or "END" or "PAGEUP" or "PAGEDOWN" or "UP" or "DOWN" or "LEFT" or "RIGHT";
         lock (InjectedInputGate)
         {
-            keybd_event((byte)virtualKey, 0, (pressed ? 0u : KeyUp) | (extended ? 1u : 0u), UIntPtr.Zero);
-            if (pressed) HeldKeys[(byte)virtualKey] = extended ? 1u : 0u;
-            else HeldKeys.Remove((byte)virtualKey);
+            var code = (byte)virtualKey;
+            if (pressed)
+            {
+                if (HeldKeys.TryGetValue(code, out var held))
+                {
+                    if (held.Owners.Add(channel)) return;
+                }
+                else
+                {
+                    HeldKeys[code] = (extended ? 1u : 0u, new HashSet<string> { channel });
+                }
+                keybd_event(code, 0, extended ? 1u : 0u, UIntPtr.Zero);
+                return;
+            }
+            if (!HeldKeys.TryGetValue(code, out var previous) || !previous.Owners.Remove(channel) || previous.Owners.Count > 0) return;
+            keybd_event(code, 0, KeyUp | previous.Flags, UIntPtr.Zero);
+            HeldKeys.Remove(code);
         }
     }
 

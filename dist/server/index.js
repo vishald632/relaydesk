@@ -1965,14 +1965,43 @@ async function acquireControlLease(env, user, deviceId, force = false, knownLeas
   return controlLeaseJson(acquired || await currentControlLease(env, deviceId), user);
 }
 
+function supportsSharedBrowserInput(device) {
+  return safeParse(device.diagnostics_json, {}).capabilities?.commands?.includes("shared-browser-input") === true;
+}
+
+async function sharedBrowserControl(env, user, device, control, viewerId, acquire = false) {
+  if (!viewerId || user.nativeLaunchId || user.role === "viewer" || !supportsSharedBrowserInput(device)) return control;
+  if (control.isController) {
+    if (acquire) await dbRun(env, "UPDATE realtime_viewer_leases SET shared_input = 0 WHERE id = ? AND device_id = ? AND owner_user_id = ? AND security_session_id = ? AND shared_input = 1", cleanText(viewerId, 100), device.id, user.id, user.securitySessionId);
+    return control;
+  }
+  const now = Date.now();
+  const match = `id = ? AND device_id = ? AND owner_user_id = ? AND security_session_id = ? AND expires_at > ?
+    AND EXISTS (SELECT 1 FROM realtime_streams r WHERE r.device_id = realtime_viewer_leases.device_id
+      AND r.generation = realtime_viewer_leases.generation AND r.desired_active = 1 AND r.local_paused = 0 AND r.lease_until > ?)`;
+  const values = [cleanText(viewerId, 100), device.id, user.id, user.securitySessionId, now, now];
+  if (acquire) {
+    await saas(env).requireFeature(user.workspaceId, "remoteView");
+    await saas(env).requireFeature(user.workspaceId, "remoteControl");
+    await saas(env).requireAccess(user.workspaceId);
+    await ownedDevice(env, user, device.id, false, "control");
+    const enabled = await dbWriteFirst(env, "UPDATE realtime_viewer_leases SET shared_input = 1 WHERE shared_input = 0 AND " + match + " RETURNING id", ...values);
+    if (enabled) await writeAudit(env, { actorType: "admin", actorId: user.id, action: "control.shared_joined", targetType: "device", targetId: device.id });
+  }
+  const viewer = await dbFirst(env, "SELECT id FROM realtime_viewer_leases WHERE shared_input = 1 AND " + match, ...values);
+  return viewer ? { ...control, mode: "controller", isController: true, sharedInput: true } : control;
+}
+
 async function controlLease(request, env, user, deviceId, action) {
-  await ownedDevice(env,user,deviceId);
+  const device = await ownedDevice(env,user,deviceId);
   if (action === "state") return json(controlLeaseJson(await currentControlLease(env, deviceId), user));
   if (action === "acquire") {
     await saas(env).requireFeature(user.workspaceId,"remoteView");
     await saas(env).requireFeature(user.workspaceId,"remoteControl");
     const body = await request.json().catch(() => ({}));
-    return json(await acquireControlLease(env, user, deviceId, Boolean(body.force)));
+    const shared = body.viewerId && !user.nativeLaunchId && supportsSharedBrowserInput(device);
+    const control = await acquireControlLease(env, user, deviceId, !shared && Boolean(body.force));
+    return json(await sharedBrowserControl(env, user, device, control, body.viewerId, true));
   }
   if (action === "keepalive") {
     await saas(env).requireFeature(user.workspaceId,"remoteView");
@@ -1983,6 +2012,14 @@ async function controlLease(request, env, user, deviceId, action) {
     return json(controlLeaseJson(await currentControlLease(env, deviceId), user));
   }
   if (action === "release") {
+    const body = await request.json().catch(() => ({}));
+    if (body.viewerId) {
+      const shared = await dbRun(env, "UPDATE realtime_viewer_leases SET shared_input = 0 WHERE id = ? AND device_id = ? AND owner_user_id = ? AND security_session_id = ? AND shared_input = 1", cleanText(body.viewerId, 100), deviceId, user.id, user.securitySessionId);
+      if (shared.meta?.changes) {
+        await writeAudit(env, { actorType: "admin", actorId: user.id, action: "control.shared_left", targetType: "device", targetId: deviceId });
+        return json({ mode: "view-only", controller: null, isController: false });
+      }
+    }
     const released = await dbRun(env, "DELETE FROM device_control_leases WHERE device_id = ? AND session_id = ?", deviceId, user.securitySessionId);
     if (released.meta?.changes) await queueSafetyRelease(env, { deviceId, deviceName: "Remote device", actorId: user.id, actorType: "admin", reason: "control_released" });
     await writeAudit(env, { actorType: "admin", actorId: user.id, action: "control.released", targetType: "device", targetId: deviceId });
@@ -2056,9 +2093,10 @@ async function startRealtime(request, env, user, deviceId, ctx) {
   // Pruning may release control. Never use the earlier snapshot in that case.
   const initialControl = pruned ? await currentControlLease(env, deviceId) : startupReads[1].results?.[0] || null;
   let control = controlLeaseJson(initialControl, user);
+  let canShare = !viewOnly;
   if (!viewOnly) {
-    try { control = await acquireControlLease(env, user, deviceId, Boolean(body.forceControl), initialControl); }
-    catch (error) { if (error.status !== 403) throw error; control = { ...control, isController: false, mode: "view-only" }; }
+    try { control = await acquireControlLease(env, user, deviceId, Boolean(body.forceControl) && (!body.viewerId || user.nativeLaunchId || !supportsSharedBrowserInput(device)), initialControl); }
+    catch (error) { if (error.status !== 403) throw error; canShare = false; control = { ...control, isController: false, mode: "view-only" }; }
   }
   if (viewOnly) control = { ...control, isController: false, mode: "view-only" };
   const targetFps = [15, 30, 60].includes(Number(body.fps)) ? Number(body.fps) : 60;
@@ -2070,6 +2108,8 @@ async function startRealtime(request, env, user, deviceId, ctx) {
     const priorViewers = await dbFirst(env, "SELECT COUNT(*) AS n FROM realtime_viewer_leases WHERE device_id = ? AND generation = ? AND expires_at > ?", deviceId, previous.generation, Date.now());
     const warmResume = Number(priorViewers.n) === 0 && Boolean(previous.publisher_connected_at) && warmIdleMs(env, device) > 0;
     const viewerId = await registerRealtimeViewer(env, user, deviceId, previous, body.viewerId);
+    if (canShare) control = await sharedBrowserControl(env, user, device, control, viewerId, true);
+    else if (viewOnly) await dbRun(env, "UPDATE realtime_viewer_leases SET shared_input = 0 WHERE id = ? AND shared_input = 1", viewerId);
     await dbRun(env, "UPDATE realtime_streams SET lease_until = ? WHERE device_id = ? AND generation = ? AND desired_active = 1", Date.now() + REALTIME_LEASE_MS, deviceId, previous.generation);
     await notifySignalHub(env, deviceId, { type: "realtime.changed", generation: Number(previous.generation) });
     return json({ ok: true, viewerId, warmResume, generation: Number(previous.generation), targetFps: Number(previous.target_fps), maxWidth: Number(previous.max_width), monitorId: previous.monitor_id, status: control.isController ? "attached" : "view_only", control }, { status: 202 });
@@ -2199,7 +2239,7 @@ function monitorCaptureState(row) {
   return {type:"monitor.capture_ready",generation:Number(row.generation),monitorId:row.monitor_id,monitorRevision:Number(row.monitor_ready_revision)};
 }
 
-async function adminRealtimeState(env, user, deviceId, startupOnly = false) {
+async function adminRealtimeState(env, user, deviceId, startupOnly = false, viewerId = null) {
   const device = await ownedDevice(env, user, deviceId);
   if (startupOnly) {
     const snapshot=await dbFirst(env, `SELECT r.*,
@@ -2207,7 +2247,7 @@ async function adminRealtimeState(env, user, deviceId, startupOnly = false) {
       FROM realtime_streams r LEFT JOIN device_control_leases c ON c.device_id=r.device_id AND c.expires_at>?
       WHERE r.device_id=?`,Date.now(),deviceId);
     const row=snapshot||await ensureRealtimeRow(env,deviceId);
-    return json({desiredActive: realtimeActive(row), localPaused: Boolean(row.local_paused), generation: Number(row.generation), publisherReady: Boolean(realtimeActive(row) && row.publisher_session_id && row.publisher_connected_at && row.quality_profile !== "standby"), publisherSessionId: row.publisher_session_id || null, lastError: row.last_error || null, monitorCapture: monitorCaptureState(row), control: controlLeaseJson(safeParse(snapshot?.control_json,null), user)});
+    return json({desiredActive: realtimeActive(row), localPaused: Boolean(row.local_paused), generation: Number(row.generation), publisherReady: Boolean(realtimeActive(row) && row.publisher_session_id && row.publisher_connected_at && row.quality_profile !== "standby"), publisherSessionId: row.publisher_session_id || null, lastError: row.last_error || null, monitorCapture: monitorCaptureState(row), control: await sharedBrowserControl(env, user, device, controlLeaseJson(safeParse(snapshot?.control_json,null), user), viewerId)});
   }
   const row = await ensureRealtimeRow(env, deviceId);
   const diagnostics = safeParse(device.diagnostics_json, {});
@@ -2242,7 +2282,7 @@ async function adminRealtimeState(env, user, deviceId, startupOnly = false) {
     publisherSessionId: row.publisher_session_id || null,
     publisherConnectedAt: row.publisher_connected_at ? Number(row.publisher_connected_at) : null,
     lastError: row.last_error || null,
-    control: controlLeaseJson(lease, user),
+    control: await sharedBrowserControl(env, user, device, controlLeaseJson(lease, user), viewerId),
     safety: { privacy: latestSafety["privacy-screen"] || null, localInput: latestSafety["local-input"] || null },
     diagnostics: { controller: diagnostics.controller || null, autoHd: diagnostics.autoHd || null, update: diagnostics.update || null, generatedAt: diagnostics.generatedAt || null },
     nativeTelemetry: row.telemetry_at ? {
@@ -2407,7 +2447,7 @@ async function keepRealtimeAlive(request, env, user, deviceId) {
     // native capture acknowledgement is scoped to updated_at, not profile changes.
     await dbRun(env, "UPDATE realtime_streams SET target_fps = ?, max_width = ? WHERE device_id = ? AND generation = ? AND desired_active = 1", fps, width, deviceId, Number(body.generation));
   }
-  return adminRealtimeState(env, user, deviceId, body.summaryOnly === true);
+  return adminRealtimeState(env, user, deviceId, body.summaryOnly === true, viewerId);
 }
 
 async function closeRealtimeViewer(request, env, user, deviceId, ctx) {
@@ -4253,8 +4293,9 @@ async function router(request, env, ctx) {
   const inputDevice=pathname.match(/^\/api\/admin\/devices\/([^/]+)\/input-socket$/);
   if(inputDevice&&request.method==='GET'){
     const user=await requireAdmin(request,env);if(user.nativeViewOnly||user.role==='viewer'||request.headers.get('x-relaydesk-view-only')==='1')throw new HttpError(403,'Acquire browser control before using live input.');
-    const identity={role:'input-viewer',deviceId:decodeURIComponent(inputDevice[1]),workspaceId:user.workspaceId,technicianId:user.technicianId,sessionId:user.securitySessionId,userId:user.id,ip:requestIp(request),nativeLaunchId:user.nativeLaunchId,supportAccess: Boolean(user.supportAccess)};
-    await ownedDevice(env,user,identity.deviceId,false,'control');await liveInputAuthority(env,identity);
+    const identity={role:'input-viewer',deviceId:decodeURIComponent(inputDevice[1]),workspaceId:user.workspaceId,technicianId:user.technicianId,sessionId:user.securitySessionId,userId:user.id,ip:requestIp(request),nativeLaunchId:user.nativeLaunchId,supportAccess: Boolean(user.supportAccess),viewerId:cleanText(url.searchParams.get("viewerId"),100)};
+    await ownedDevice(env,user,identity.deviceId,false,'control');
+    identity.sharedInput = (await liveInputAuthority(env,identity)).sharedInput;
     return openLiveInput(request,env,identity);
   }
   const deviceRoute = routeDevice(pathname);
@@ -4287,7 +4328,7 @@ async function router(request, env, ctx) {
       return openLiveSignal(request, env, realtimeDeviceRoute.id, "viewer");
     }
     if (realtimeDeviceRoute.action === "start" && request.method === "POST") return startRealtime(request, env, user, realtimeDeviceRoute.id, ctx);
-    if (realtimeDeviceRoute.action === "state" && request.method === "GET") return adminRealtimeState(env, user, realtimeDeviceRoute.id, url.searchParams.get("startup") === "1");
+    if (realtimeDeviceRoute.action === "state" && request.method === "GET") return adminRealtimeState(env, user, realtimeDeviceRoute.id, url.searchParams.get("startup") === "1", url.searchParams.get("viewerId"));
     if (realtimeDeviceRoute.action === "subscribe" && request.method === "POST") return subscribeRealtime(request, env, user, realtimeDeviceRoute.id, ctx);
     if (realtimeDeviceRoute.action === "answer" && request.method === "POST") return answerRealtime(request, env, user, realtimeDeviceRoute.id);
     if (realtimeDeviceRoute.action === "stop" && request.method === "POST") return stopRealtime(request, env, user, realtimeDeviceRoute.id, ctx);
@@ -4331,7 +4372,7 @@ async function router(request, env, ctx) {
   if (pathname === "/api/agent/realtime/state" && ["GET", "POST"].includes(request.method)) return agentRealtimeState(request, env, agentId, ctx);
   if(pathname==='/api/agent/input'&&request.method==='GET'){
     const device=await authenticateAgent(request,env,agentId);
-    return openLiveInput(request,env,{role:'input-agent',deviceId:agentId,workspaceId:device.workspace_id,secretHash:device.secret_hash,agentVersion:String(request.headers.get("x-relaydesk-agent-version")||device.agent_version).slice(0,32)});
+    return openLiveInput(request,env,{role:'input-agent',deviceId:agentId,workspaceId:device.workspace_id,secretHash:device.secret_hash,sharedInput:request.headers.get("x-relaydesk-shared-input")==="1",agentVersion:String(request.headers.get("x-relaydesk-agent-version")||device.agent_version).slice(0,32)});
   }
   if (pathname === "/api/agent/signal" && request.method === "GET") {
     await authenticateAgent(request, env, agentId);
