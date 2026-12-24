@@ -1,7 +1,7 @@
 // One local-only release rehearsal for CI and developer machines. Windows
 // packaging and physical acceptance remain separate, required release evidence.
 import {spawn} from 'node:child_process';
-import {mkdir, mkdtemp, rm, writeFile, readdir} from 'node:fs/promises';
+import {mkdir, mkdtemp, rm, writeFile, readFile, readdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {once} from 'node:events';
@@ -40,7 +40,15 @@ try {
     await check(script,['scripts/'+script]);
   }
   if(built){
-    await check('Release source audit',['scripts/release-audit.mjs','--output','test-results/release-source-audit.json']);
+    const auditPath='test-results/release-source-audit.json';
+    if(await check('Release source audit',['scripts/release-audit.mjs','--output',auditPath])){
+      const {checkout}=JSON.parse(await readFile(auditPath,'utf8'));
+      const passed=Boolean(checkout.head && checkout.tree && checkout.clean &&
+        (!process.env.GITHUB_SHA || checkout.head===process.env.GITHUB_SHA));
+      checks.push({name:'Clean build matches the committed candidate',passed,commit:checkout.head,tree:checkout.tree});
+      console.log(passed?'PASS clean candidate':'FAIL build or working tree differs from the committed candidate. Check git status.');
+      await record();
+    }
     await check('Worker dry run',[wrangler,'deploy','--dry-run','--outdir',join(workspace,'worker')]);
     const server=spawn(process.execPath,['scripts/saas-browser-server.mjs','--host','127.0.0.1'],{
       stdio:['ignore','pipe','inherit'],env:{...process.env,PORT:'4178'}

@@ -15,7 +15,7 @@
     {
       "path": ".github/workflows/saas-beta.yml",
       "encoding": "text-lf",
-      "sha256": "0c761436f8f1f02457247a4fee0ed26ff7cc78876e3fc8cb9c4bef4ba51f7768"
+      "sha256": "09775a5781d7884b907098ea262de7f5e05a2d83cf37037543fcf48586582dce"
     },
     {
       "path": ".github/workflows/staging-preview.yml",
@@ -500,7 +500,7 @@
     {
       "path": "docs/release-testing.md",
       "encoding": "text-lf",
-      "sha256": "7597f204cc772e48283d08d3757c3404e2aded52a791880e583cd1c10af438a7"
+      "sha256": "22d3328c9640d783affd3618ae3608257455e9438acefa29db41364d033c208d"
     },
     {
       "path": "docs/releases/hotfix-2.5.43.md",
@@ -1405,7 +1405,7 @@
     {
       "path": "scripts/test-release.mjs",
       "encoding": "text-lf",
-      "sha256": "392a2223fd72af52375024614b2e32ef76dfbccf4ca6b6e1f70d1fd9ba1a70e6"
+      "sha256": "a589fbcd3b2b694e26bdf03ba7b88723292e2cf77ac4ac2f0546fc6fccc70a26"
     },
     {
       "path": "scripts/test-repair-api.mjs",

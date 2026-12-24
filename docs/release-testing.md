@@ -4,7 +4,7 @@
 
 ## Automated rehearsal
 
-Run `npm ci`, install the Playwright version pinned in the Subscription release checks workflow and its Chromium runtime, then run `npm run test:release` with Node 24. The pull request workflow runs this command. It builds the app, checks access and product behavior, migrates a fresh local D1 database, exercises Worker fixtures, performs a deployment dry run and runs the browser tests. See `test-results/release-checks.json` for stage results. A missing, incomplete or failed report blocks release.
+Start with a clean Git checkout and Node 24. Run `npm ci`, then follow the Subscription release checks workflow to install Playwright and Chromium separately from the app dependencies. Run `npm run test:release` on that checkout. A rebuild that changes the committed files fails the check. The pull request workflow runs this command. It builds the app, checks access and product behavior, migrates a fresh local D1 database, exercises Worker fixtures, performs a deployment dry run and runs the browser tests. See `test-results/release-checks.json` for stage results. A missing, incomplete or failed report blocks release.
 
 Check the Windows build workflow on the same candidate. It builds the desktop agent and viewer, runs policy and input tests, and packages a development installer for controlled testing. The simulated input tests never operate a real PC. Record the source commit, installer version and SHA-256, test environment, operator, date and result for each row below. Use disposable accounts, a blank editor and nonsensitive test data. Keep passwords, typed content and screen captures of customer data out of evidence.
 
