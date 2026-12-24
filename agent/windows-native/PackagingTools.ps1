@@ -124,12 +124,19 @@ function Invoke-RelayDeskFileLockRetry {
 function Set-RelayDeskAuthenticodeSignature {
   param([Parameter(Mandatory)][string]$FilePath, [Parameter(Mandatory)]$Certificate)
   Invoke-RelayDeskFileLockRetry -FilePath $FilePath -Operation {
-    $signature = Set-AuthenticodeSignature -FilePath $FilePath -Certificate $Certificate -HashAlgorithm SHA256 -ErrorAction Stop
+    $options = @{}
+    if ($env:RELAYDESK_TIMESTAMP_SERVER) {
+      $tsa = [uri]$env:RELAYDESK_TIMESTAMP_SERVER
+      if (!$tsa.IsAbsoluteUri -or $tsa.Scheme -notin @('http','https') -or $tsa.UserInfo -or $tsa.Fragment) { throw 'Invalid timestamp server URL.' }
+      $options.TimestampServer = $tsa.AbsoluteUri
+    }
+    $signature = Set-AuthenticodeSignature @options -FilePath $FilePath -Certificate $Certificate -HashAlgorithm SHA256 -ErrorAction Stop
     if ($signature.Status -ne 'Valid') { throw "Signing failed for ${FilePath}: $($signature.StatusMessage)" }
     $verified = Get-AuthenticodeSignature -FilePath $FilePath -ErrorAction Stop
     $expected = $Certificate.Thumbprint.Replace(' ', '').ToUpperInvariant()
     $actual = if ($verified.SignerCertificate) { $verified.SignerCertificate.Thumbprint.Replace(' ', '').ToUpperInvariant() } else { '' }
     if ($verified.Status -ne 'Valid' -or $actual -ne $expected) { throw "Signature verification failed for ${FilePath}: $($verified.StatusMessage)" }
+    if ($options.Count -and !$verified.TimeStamperCertificate) { throw "Missing trusted timestamp for $FilePath" }
     return $verified
   }
 }

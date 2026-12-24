@@ -8,6 +8,7 @@ keep_vars = true
 routes = [{ pattern = "support.printnexas.com", custom_domain = true }]
 
 [vars]
+INSTALLER_PUBLICATION_MODE = "production"
 AUTH_MODE = "password"
 REALTIME_WARM_IDLE_SECONDS = "60"
 PUBLIC_APP_URL = "https://support.printnexas.com"

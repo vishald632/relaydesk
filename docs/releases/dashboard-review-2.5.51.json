@@ -85,7 +85,7 @@
     {
       "path": "agent/windows-native/PackagingTools.ps1",
       "encoding": "text-lf",
-      "sha256": "fbb11ad1caec8b8dc6e0e08ade4815ebc0937886ba0396bf50d7777ed0255308"
+      "sha256": "1b45630c430ae157cffc415583b90baf395f5c68dd93ce9a357050bc831cfa6f"
     },
     {
       "path": "agent/windows-native/README.md",
@@ -450,7 +450,7 @@
     {
       "path": "agent/windows-native/build-release.ps1",
       "encoding": "text-lf",
-      "sha256": "f546d72312bf2833bc306d4066b1526fc66a57a0d971a965009d793d3e58f805"
+      "sha256": "a8ddf771c69b93b1ef3582053d3f0e29714b36deba2d318ffc7ae96979820392"
     },
     {
       "path": "agent/windows-native/install-native-agent.ps1",
@@ -1035,7 +1035,7 @@
     {
       "path": "scripts/account-email-browser-check.mjs",
       "encoding": "text-lf",
-      "sha256": "5efba6c08d848d055d7be9bf196c3447e86aea7c2d3c74ff147e9c40c399ca30"
+      "sha256": "a50af17fce2f2c0c04a27a677d1b6b01769f6b03231ec0f3ea9ea0ef2dbc7ee0"
     },
     {
       "path": "scripts/admin-foundation-browser-check.mjs",
@@ -1335,7 +1335,7 @@
     {
       "path": "scripts/test-fleet-rollout.mjs",
       "encoding": "text-lf",
-      "sha256": "682c4661e989b1b78351f2ff9c9d6c7b1a2a1b561b45902b6e628f5e49fb2cfe"
+      "sha256": "4901c71da5088273005aed612952833695f44d7b939bb8e87f56ba69190c1367"
     },
     {
       "path": "scripts/test-input-recovery.mjs",
@@ -1895,7 +1895,7 @@
     {
       "path": "worker/index.js",
       "encoding": "text-lf",
-      "sha256": "9df9bcda999d79c9fe04b571b09ab59026a41a59a9ff5451cbfddf00c39a52f9"
+      "sha256": "2bbf676417d56675ab9129e5aa79fdcbeb07703db9bf5144b48433c917d032f9"
     },
     {
       "path": "worker/input-hub.js",
@@ -2100,7 +2100,7 @@
     {
       "path": "wrangler.toml",
       "encoding": "text-lf",
-      "sha256": "586f75f950fe966427593cb868aa0252abaaaa034777a50c4320720eba72f2c6"
+      "sha256": "220ae40bedf250b071eeadec78edcb20fa0655e595a2f072dd68c919e5beb52d"
     }
   ]
 }

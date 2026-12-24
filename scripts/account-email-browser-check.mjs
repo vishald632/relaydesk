@@ -28,7 +28,17 @@ export async function checkAccountEmailPages(browser,browserName){
  await page.goto('http://127.0.0.1:4178/password/forgot');await page.getByLabel('Email address',{exact:true}).fill('unknown@example.test');await page.getByRole('button',{name:'Send reset email',exact:true}).click();await page.locator('#message').filter({hasText:'If this address is eligible, an email will arrive shortly.'}).waitFor();assert.equal(posts.at(-1).path,'/api/auth/forgot-password');
  await page.goto('http://127.0.0.1:4178/signup/verify#token=fixture-secret-token');
  await page.locator('#password').fill('Fixture passphrase 12345');await page.getByLabel('Confirm new password',{exact:true}).fill('Different passphrase 12345');await page.getByRole('button',{name:'Verify email and create account',exact:true}).click();await page.locator('#message').filter({hasText:'Passwords do not match.'}).waitFor();
+ const reminders=page.locator('#expiryReminders');
+ assert.equal(await reminders.isChecked(),false);
  const before=posts.length;await page.getByLabel('Confirm new password',{exact:true}).fill('Fixture passphrase 12345');await page.getByRole('button',{name:'Verify email and create account',exact:true}).click();await page.waitForURL('**/login');
- assert.equal(posts.length,before+1);assert.deepEqual(posts.at(-1),{path:'/api/auth/verify-email',body:{token:'fixture-secret-token',password:'Fixture passphrase 12345'}});
+ assert.equal(posts.length,before+1);assert.deepEqual(posts.at(-1),{path:'/api/auth/verify-email',body:{token:'fixture-secret-token',password:'Fixture passphrase 12345',expiryReminders:false}});
+ await page.goto('http://127.0.0.1:4178/signup/verify#token=fixture-opt-in');
+ await reminders.check();
+ await page.locator('#password').fill('Fixture passphrase 12345');
+ await page.getByLabel('Confirm new password',{exact:true}).fill('Fixture passphrase 12345');
+ await page.getByRole('button',{name:'Verify email and create account',exact:true}).click();
+ await page.waitForURL('**/login');
+ assert.equal(posts.length,before+2);
+ assert.deepEqual(posts.at(-1),{path:'/api/auth/verify-email',body:{token:'fixture-opt-in',password:'Fixture passphrase 12345',expiryReminders:true}});
  assert.deepEqual(errors,[]);await context.close();console.log('Account email page checks passed:',browserName,'themes, 320px/desktop layout, generic feedback, mismatch handling and fragment-token verification. No real email sent.');
 }

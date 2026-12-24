@@ -67,6 +67,19 @@ await response(rolloutPath,post(b.cookie,{enabled:true,rolloutPercent:100,autoPa
 await ring(online,'canary');await ring(offline,'hold');
 await policy(0);
 assert.equal((await offer(online,'2.6.14')).automatic,false,'Missing rollback package');
+const targetKey='native-installers/releases/'+future.version+'.json';
+await env.BUCKET.delete(targetKey);
+assert.equal((await offer(online)).automatic,false,'Missing target archive');
+for (const patch of [{keys:[]},{size:0},{sha256:'c'.repeat(64)},{publisherThumbprint:'B'.repeat(40)},{keys:['native-installers/other']}]) {
+  await env.BUCKET.put(targetKey,JSON.stringify({...future,...patch}));
+  assert.equal((await offer(online)).automatic,false,'Mismatched target archive');
+}
+await env.BUCKET.put(targetKey,JSON.stringify(future));
+for(const mode of ['invalid','production']){
+  env.INSTALLER_PUBLICATION_MODE=mode;
+  assert.equal((await offer(online)).automatic,false,'Development archive rejected in '+mode);
+}
+delete env.INSTALLER_PUBLICATION_MODE;
 const canary=await offer(online);
 assert.ok(canary.automatic);assert.equal(canary.version,future.version);assert.equal(canary.rollbackVersion,oldRelease.version);
 assert.equal((await offer(bravoDevice)).available,false);

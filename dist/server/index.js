@@ -1409,10 +1409,21 @@ async function agentNativeUpdate(request, env, agentId, url) {
   const eligible = release && await rolloutEligible(env, device, release, policy);
   let available = Boolean(release && eligible && parseVersion(currentVersion) && compareVersions(release.version, currentVersion) > 0);
   let attempt = null;
-  const rollback = available ? await publishedNativeRelease(env,currentVersion) : null;
-  if (available && (!rollback || rollback.version !== currentVersion || !rollback.keys.length ||
-      (installerPublicationMode(env) === 'production' &&
-      (!releaseQualification(release).productionEligible || !releaseQualification(rollback).productionEligible)))) available=false;
+  // Downloads resolve versioned archives, even when the offer came from active.json.
+  const [rollback, target] = available ? await Promise.all([
+    publishedNativeRelease(env,currentVersion), publishedNativeRelease(env,release.version)
+  ]) : [null,null];
+  if (available) {
+    const mode = installerPublicationMode(env);
+    const production = mode === 'production' || url.hostname === 'support.printnexas.com';
+    const complete = item => item && Number.isSafeInteger(item.size) && item.size > 0 &&
+      item.keys.length > 0 && item.keys.every(key => typeof key === 'string' && key.startsWith('native-installers/'));
+    available = mode !== 'invalid' && Boolean(complete(rollback) && complete(target)) &&
+      rollback.version === currentVersion && target.version === release.version &&
+      target.sha256 === release.sha256 && target.publisherThumbprint === release.publisherThumbprint &&
+      target.size === release.size && JSON.stringify(target.keys) === JSON.stringify(release.keys) &&
+      (!production || (mode === 'production' && [target, release, rollback].every(item => releaseQualification(item).productionEligible)));
+  }
   if (available) {
     const attemptId = randomToken("upd", 10);
     await dbRun(env, "INSERT INTO agent_update_attempts (id, device_id, from_version, target_version, status, offered_at) VALUES (?, ?, ?, ?, 'offered', ?) ON CONFLICT(device_id,target_version) DO NOTHING", attemptId, agentId, currentVersion, release.version, Date.now());
