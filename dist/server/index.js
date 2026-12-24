@@ -1,3 +1,5 @@
+import {trialPage} from './trial-page.js';
+import {onlineBilling,billingMode as razorpayMode,pilotSettings,pilotAvailable} from './online-billing.js';
 import {testBilling} from "./test-billing.js";
 import {readBoundedBody,readBoundedJson} from './request-body.js';
 import {eventHistory} from './event-history.js';
@@ -422,7 +424,7 @@ async function authenticateAdministrator(request, env) {
 }
 
 function mfa(env,ctx){return mfaService(env,{HttpError,json,parseBody,cleanText,randomToken,hashToken,requestIp,cookieValue,verifyPassword,passwordAttempt,securitySettings,ipAllowed,securityEvent,passwordPrincipal,base32Encode,totpStep,requireReauth,dummyHash:DUMMY_PASSWORD_HASH,encrypt:value=>encryptSecuritySecret(env,value),decrypt:value=>decryptSecuritySecret(env,value),notify:(kind,email)=>accountMail(env).notify(kind,email,ctx)});}
-function accountMail(env){return accountEmailService(env,{HttpError,json,parseBody,cleanText,randomToken,hashToken,requestIp,validPassword,hashPassword,passwordAttempt,encrypt:value=>encryptSecuritySecret(env,value),decrypt:value=>decryptSecuritySecret(env,value)});}
+function accountMail(env){return accountEmailService(env,{HttpError,json,startTrial:(workspaceId,body,req)=>onlineBilling(env,{HttpError,json,origin:new URL(req.url).origin,license:id=>saas(env).license(id)}).start({workspaceId},body),parseBody,cleanText,randomToken,hashToken,requestIp,validPassword,hashPassword,passwordAttempt,encrypt:value=>encryptSecuritySecret(env,value),decrypt:value=>decryptSecuritySecret(env,value)});}
 function teamInvite(env){return teamInvitations(env,{HttpError,json,parseBody,cleanText,randomToken,hashToken,hashPassword,validPassword,passwordAttempt,requireReauth,mail:accountMail(env),saas:saas(env),audit:(user,request,action,detail)=>securityEvent(env,user,request,action,detail)});}
 function subscriptionMail(env){return subscriptionReminders(env,{HttpError,json,parseBody,cleanText,randomToken,mail:accountMail(env),audit:(user,request,action,detail)=>securityEvent(env,user,request,action,detail)});}
 function enquiries(env){return productEnquiries(env,{HttpError,json,parseBody,randomToken,hashToken,requestIp,encrypt:v=>encryptSecuritySecret(env,v),decrypt:v=>decryptSecuritySecret(env,v),mail:accountMail(env),audit:(u,r,a,d)=>securityEvent(env,u,r,a,d)});}
@@ -4036,6 +4038,19 @@ async function router(request, env, ctx) {
     const service=saas(env),license=await service.license(user.workspaceId);
     return json({role:user.role,platformAdmin:user.platformAdmin,name:user.name||user.email,workspace:{id:user.workspaceId,name:license.workspace_name},nextRoute:consoleLanding(user),entitlements:{active:service.entitled(license),features:planFeatures(license.features_json)}});
   }
+  if (pathname === "/api/billing/razorpay/webhook" && request.method === "POST")
+    return onlineBilling(env,{HttpError,json,origin:url.origin}).webhook(request);
+  if ((pathname === "/api/admin/billing/razorpay" && ["GET","POST"].includes(request.method)) ||
+      (pathname === "/api/admin/billing/razorpay/cancel" && request.method === "POST")) {
+    const user = await requireAdmin(request,env);
+    if (user.nativeLaunchId) throw new HttpError(403,"Use browser sign-in.");
+    requireRole(user,["administrator"]);
+    if(url.searchParams.has("supportCompany")) throw new HttpError(403,"Use your own workspace.");
+    const billing = onlineBilling(env,{HttpError,json,origin:url.origin,license:id=>saas(env).license(id)});
+    if (request.method === "GET") return billing.status(user);
+    const body = await parseBody(request,4096);
+    return pathname.endsWith("/cancel") ? billing.cancel(user,body.id) : billing.start(user,body);
+  }
   if (pathname === "/api/billing/test/webhook" && request.method === "POST")
     return testBilling(env,{HttpError,json}).webhook(request);
   if (pathname === "/api/admin/billing/test" && ["GET","POST"].includes(request.method)) {
@@ -4100,6 +4115,22 @@ async function router(request, env, ctx) {
     }
   }
   if (pathname === "/api/auth/options" && request.method === "GET") return json(accountMail(env).options());
+  if (pathname==='/signup/pilot' || pathname.startsWith('/api/auth/pilot/')) {
+    if (!razorpayMode(env,url.origin)) throw new HttpError(503,'Pilot payment configuration is incomplete.');
+    const pilot=pilotSettings(env);
+    if(pathname==='/signup/pilot' && request.method==='GET'){
+      if(!await pilotAvailable(pilot)) return html('<h1>Payment check pending</h1><p>Unable to confirm the private plan with Razorpay. No payment has been started.</p>',503);
+      if(env.RAZORPAY_PILOT_ENABLED!=='true')return html('<h1>Private plan verified</h1><p>Razorpay confirmed INR 1 per month. Checkout is paused pending webhook setup.</p>');
+      return html(trialPage(true));
+    }
+    if(env.RAZORPAY_PILOT_ENABLED!=='true'||request.method!=='POST')throw new HttpError(403,'Pilot checkout is closed.');
+    const mail=accountMail(pilot);
+    if(pathname==='/api/auth/pilot/signup')return mail.signup(request,ctx);
+    if(pathname==='/api/auth/pilot/verify-code')return mail.verifyCode(request);
+    if(pathname==='/api/auth/pilot/verify-email')return mail.verify(request,ctx);
+    throw new HttpError(404,'Not found');
+  }
+  if (pathname === "/api/auth/verify-code" && request.method === "POST") return accountMail(env).verifyCode(request);
   if (pathname === "/signup" && request.method === "GET") {const offer=await publicTrialOffer(env);return html(accountEntryPage('signup',{...accountMail(env).options(),signupAvailable:Boolean(offer),trialOffer:offer}));}
   if (pathname === "/signup/verify" && request.method === "GET") return html(passwordPage('verify'));
   if (pathname === "/password/forgot" && request.method === "GET") return html(accountEntryPage('forgot',accountMail(env).options()));
@@ -4346,6 +4377,7 @@ async function router(request, env, ctx) {
 
 export default {
   async scheduled(event, env, ctx) {
+    if(razorpayMode(env,env.PUBLIC_APP_URL))ctx.waitUntil(onlineBilling(env,{HttpError,json,origin:env.PUBLIC_APP_URL}).reconcile().catch(()=>console.warn('Razorpay reconciliation needs review')));
     ctx.waitUntil((async()=>{try{await subscriptionMail(env).queueDue();}catch{console.warn('Subscription reminder scheduling failed');}try{await accountMail(env).drain();}catch{console.warn('Account email retry failed');}if(event.cron==='*/5 * * * *')return;try{await accountMail(env).cleanup();await mfa(env).cleanup();await enquiries(env).cleanup();}catch{console.warn('Account email cleanup failed');}await cleanupExpiredRecordings(env);await cleanupExpiredTransfers(env);await dbRun(env,"DELETE FROM signal_messages WHERE id IN (SELECT id FROM signal_messages WHERE created_at < ? ORDER BY created_at LIMIT 500)",Date.now()-2*60*60*1000);await dbRun(env,"DELETE FROM password_tokens WHERE expires_at < ?",Date.now()-86400000);await dbRun(env,"DELETE FROM security_events WHERE event_type='password.attempt' AND created_at < ?",Date.now()-86400000);const expired=await dbAll(env,"SELECT workspace_id FROM workspace_subscriptions WHERE expires_at<=? OR status NOT IN ('active','trialing')",Date.now());for(const row of expired)await reconcileWorkspaceAccess(env,row.workspace_id);})());
   },
   async fetch(request, env, ctx) {

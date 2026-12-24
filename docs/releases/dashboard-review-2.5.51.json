@@ -485,7 +485,7 @@
     {
       "path": "db/schema.ts",
       "encoding": "text-lf",
-      "sha256": "d576de4c869a22eefbf0f3369a8be4feec927881e7e010a4ea9dfb63f992ba09"
+      "sha256": "5d2bda25e15f9b7b628ead73e776d660827625de8acfdf1bf309548ad10bcf69"
     },
     {
       "path": "docs/releases/hotfix-2.5.43.md",
@@ -496,6 +496,11 @@
       "path": "docs/releases/hotfix-2.5.50.md",
       "encoding": "text-lf",
       "sha256": "2751e4f49e12826476bc6af2578be38a19b1edb0db817054e9ed5ac569a0b693"
+    },
+    {
+      "path": "docs/releases/razorpay-launch.md",
+      "encoding": "text-lf",
+      "sha256": "616175fc28760d4aa6170745adbf5cde8000f9d7f444683c7d96a6e8cb0985f3"
     },
     {
       "path": "docs/releases/upgrade-2.5.51.md",
@@ -658,6 +663,26 @@
       "sha256": "316fc1ed6fa2ebec8f70393f80cbcd254a65e84db992fbb288bfe0e20d9e61bb"
     },
     {
+      "path": "drizzle/0031_shared_browser_input.sql",
+      "encoding": "text-lf",
+      "sha256": "de9ddcdfe7f100c248348f22fcd86e6bfcb825134c87b122043009eae887a160"
+    },
+    {
+      "path": "drizzle/0032_razorpay_subscriptions.sql",
+      "encoding": "text-lf",
+      "sha256": "2653e9295b3cc417847cc35f52721ad3452cc3ea2e75fd4b9035eaca8b553e61"
+    },
+    {
+      "path": "drizzle/0033_razorpay_reconciliation.sql",
+      "encoding": "text-lf",
+      "sha256": "887bb77cdb47b15d50947090b03e7f335a368d08f5c85b3a3eb992a80d8f11b9"
+    },
+    {
+      "path": "drizzle/0034_trial_mandates.sql",
+      "encoding": "text-lf",
+      "sha256": "230c1187b0e590378314563a4fd858dab9d719174944dff26767ead5ad6f5944"
+    },
+    {
       "path": "drizzle/meta/0013_snapshot.json",
       "encoding": "text-lf",
       "sha256": "e72964229ec9541ece22e0c27021cbdc49aaf4957489e80bd256d20609fd7967"
@@ -665,7 +690,7 @@
     {
       "path": "drizzle/meta/_journal.json",
       "encoding": "text-lf",
-      "sha256": "668ad46c31845c36835a7fbe7ed71f3fc64b9d3009535d3cc0cffe09639911d5"
+      "sha256": "db13dd59db6ad6e055d818054476d826e15be1fff67a0aa05049d98419c1f74a"
     },
     {
       "path": "frontend/admin/index.html",
@@ -680,7 +705,7 @@
     {
       "path": "frontend/admin/src/BillingWorkspace.tsx",
       "encoding": "text-lf",
-      "sha256": "60760332359469ab41e4afa9cdbc0179030a93d67d2fd6d2f4eaddd07878355d"
+      "sha256": "bdb6330420b7db963f88be2e9247a954bf717e39392a1006c78f21ebfd370589"
     },
     {
       "path": "frontend/admin/src/ConnectionEventDetails.tsx",
@@ -756,6 +781,11 @@
       "path": "frontend/admin/src/billing.css",
       "encoding": "text-lf",
       "sha256": "4eed8ae6022541d8c468a315666deaa6a5fcbf007aeaa44b2ba38018c6869440"
+    },
+    {
+      "path": "frontend/admin/src/billing/OnlineBilling.tsx",
+      "encoding": "text-lf",
+      "sha256": "db1086e91b3bca12ee0854db605093398819f50f1308162926c34298d46e1ce1"
     },
     {
       "path": "frontend/admin/src/billing/PlanCatalog.tsx",
@@ -990,7 +1020,7 @@
     {
       "path": "package.json",
       "encoding": "text-lf",
-      "sha256": "6ba1dd533eb89bc53f545abfe6ddfe323fcf58821c2e40d430e9d4beb02b0240"
+      "sha256": "2f62c405f52c49ac2128ff6e3ef38749ffcb7a86b8291c86fe195312e6c91e30"
     },
     {
       "path": "scripts/account-email-browser-check.mjs",
@@ -1005,7 +1035,7 @@
     {
       "path": "scripts/build.mjs",
       "encoding": "text-lf",
-      "sha256": "4b62303897e27828b035b4d610fd0a6b75910fae3974d13d3f47eb0aa12ebd31"
+      "sha256": "9dd2baf1ac49d769efa1f46345445358c864506f6932c53aa1839478a637b055"
     },
     {
       "path": "scripts/check-native-release-gates.mjs",
@@ -1155,7 +1185,7 @@
     {
       "path": "scripts/preview-environment.mjs",
       "encoding": "text-lf",
-      "sha256": "ba750b0f7938deac9ae656b6c678a19ab3781fffad4073f933ac355cf4e24030"
+      "sha256": "6520918abd9b20a6f9ebef1137dbf4d8e986ef2f153f30092a5a00d33b4120e1"
     },
     {
       "path": "scripts/quick-support-browser-check.mjs",
@@ -1205,7 +1235,7 @@
     {
       "path": "scripts/test-account-email-runtime.mjs",
       "encoding": "text-lf",
-      "sha256": "1b22df7334739f65eaabe1d6ce7ff487adb5439405e80cdc8d833ce4014cf423"
+      "sha256": "be681d62060c340bf9a17a0ee92e082c55fcec74505b4ee433dbe9763f41480a"
     },
     {
       "path": "scripts/test-account-email.mjs",
@@ -1333,6 +1363,11 @@
       "sha256": "09e1ab33d471efaa381c5f4eddcb0081eb594dbb8b2b14507b3cb86dfe89a7d3"
     },
     {
+      "path": "scripts/test-online-billing.mjs",
+      "encoding": "text-lf",
+      "sha256": "029993e01d4c4f222c77da32a92818a3f4c1c166d79059d7858914f93e25b33f"
+    },
+    {
       "path": "scripts/test-operation-reports.mjs",
       "encoding": "text-lf",
       "sha256": "2ddaead4a78c1c2f3e75ff7c0cbf4b65df1851f824ee50b4783dfcb09661aea0"
@@ -1346,6 +1381,11 @@
       "path": "scripts/test-preview-config.mjs",
       "encoding": "text-lf",
       "sha256": "a3edb3d6925bb53fa366c1ba2f31eed718ef8194d6eb323dcef89ecf9be69be4"
+    },
+    {
+      "path": "scripts/test-private-pilot.mjs",
+      "encoding": "text-lf",
+      "sha256": "dcb9df88347e2a1a5976a2cc9bcf16e60da8e2168be0a872dc1888a1e73ad610"
     },
     {
       "path": "scripts/test-product-enquiries.mjs",
@@ -1476,6 +1516,11 @@
       "path": "scripts/test-transfer-client.mjs",
       "encoding": "text-lf",
       "sha256": "d015caa1beffd9c8b22241f1ca9093f3d791fff1da6cad01eb16203d4a5a8ec5"
+    },
+    {
+      "path": "scripts/test-trial-autopay.mjs",
+      "encoding": "text-lf",
+      "sha256": "78feebec874c27d6805bd6d934fa09a81aa676fa86eb5e616a7bde9a89bd89fb"
     },
     {
       "path": "scripts/test-trial-browser-local.mjs",
@@ -1775,12 +1820,12 @@
     {
       "path": "worker/account-email.js",
       "encoding": "text-lf",
-      "sha256": "756c43ae6b367e14bc4d710bfc26b9077bd88cc8de1e3bbfe67877ab65534bab"
+      "sha256": "3ea5006849c1e6f21d32fccc8d0f2edffc8aa25776dbfb626a553b9cc3bcc69a"
     },
     {
       "path": "worker/account-pages.js",
       "encoding": "text-lf",
-      "sha256": "86fb948e2896bfd16af61cc918dce310d985d33bc6d7a2378a26782582b4a09e"
+      "sha256": "667fd02b27e9ffa622dcaa00f86a8183de6ea98271ce906dcfdab1079fb4de03"
     },
     {
       "path": "worker/auth-pages.js",
@@ -1830,7 +1875,7 @@
     {
       "path": "worker/index.js",
       "encoding": "text-lf",
-      "sha256": "85785f001a1219bd942d0c45da3a5889f846eef73da8928152953356a094720a"
+      "sha256": "502e08442d22b267c98b4524e8971a2f283e35d477afdd5c75aad70a80ff3065"
     },
     {
       "path": "worker/input-hub.js",
@@ -1873,6 +1918,11 @@
       "sha256": "7befffbad20c44e987cad6089907a0b90454603198a566a8dcbc7d024671133a"
     },
     {
+      "path": "worker/online-billing.js",
+      "encoding": "text-lf",
+      "sha256": "e6093a093aaf44fd69d3e54fe194857a8322fd8003ea2be4179bc3c9a219d5bd"
+    },
+    {
       "path": "worker/operation-reports.js",
       "encoding": "text-lf",
       "sha256": "bfe71b69d54b030ec31ce7fab6e721f417a59d34d48ffc031d868e83a47b908a"
@@ -1905,12 +1955,17 @@
     {
       "path": "worker/product-site.js",
       "encoding": "text-lf",
-      "sha256": "4fe47a81b38b8c54b4f3e41cfe5726d887264e2b162081a69fd2f4fb2e0b9375"
+      "sha256": "c2b478252367962ea557f1e0e06eb7b2f55b83ff5aabea1bacb7d4ab8d91385e"
     },
     {
       "path": "worker/quick-support.js",
       "encoding": "text-lf",
       "sha256": "fa6d4ee119372b0fcc36d009697ce650f339e4ed70867317f892f60ef8a43768"
+    },
+    {
+      "path": "worker/razorpay.js",
+      "encoding": "text-lf",
+      "sha256": "a86fc0b19f95f52cfab2209ef909126f0d2f5390a9eef8b82bbd39c1ece889b0"
     },
     {
       "path": "worker/reauth-ui.js",
@@ -1975,7 +2030,7 @@
     {
       "path": "worker/subscription-reminders.js",
       "encoding": "text-lf",
-      "sha256": "9ce146f2c66676d6a71d3bd74da3726c4b9a97920bd56a5ea4792918449820a7"
+      "sha256": "cdb94377b3bf22de765764d0d9c475e02aea7e135e0a0075d20ad8d825d89bbc"
     },
     {
       "path": "worker/team-invitations.js",
@@ -2001,6 +2056,11 @@
       "path": "worker/transfer-filenames.js",
       "encoding": "text-lf",
       "sha256": "d5700ab29ce9b2413e7a048455617ee52b3cbb585a026d00dc55bb0243beecd4"
+    },
+    {
+      "path": "worker/trial-page.js",
+      "encoding": "text-lf",
+      "sha256": "5b7ff3425c8cec14159f23dff0311d3fa1fbb0c696bd26b0c999ebd9b7d56581"
     },
     {
       "path": "worker/turn-credentials.js",

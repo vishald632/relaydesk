@@ -218,6 +218,34 @@
       "when": 1797465600000,
       "tag": "0030_platform_support_access",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1797811200000,
+      "tag": "0031_shared_browser_input",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1797897600000,
+      "tag": "0032_razorpay_subscriptions",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1797984000000,
+      "tag": "0033_razorpay_reconciliation",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "6",
+      "when": 1798070400000,
+      "tag": "0034_trial_mandates",
+      "breakpoints": true
     }
   ]
 }

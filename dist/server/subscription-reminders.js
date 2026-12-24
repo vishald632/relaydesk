@@ -38,7 +38,7 @@ export function subscriptionReminders(env,{HttpError,json,parseBody,cleanText,ra
  }
  async function queueDue(limit=40){
   const cfg=accountEmailConfig(env);if(!cfg)return {queued:0};const now=Date.now();
-  const rows=(await stmt(`SELECT w.id,w.name,t.id AS recipient_id,t.email,p.revision AS policy_revision,p.stages_json,s.revision,s.status,s.expires_at,${stageSQL} AS stage
+  const rows=(await stmt(`SELECT w.id,w.name,EXISTS(SELECT 1 FROM razorpay_subscriptions rs WHERE rs.workspace_id=w.id AND rs.status IN ('authenticated','active','pending','halted') AND rs.cancel_scheduled=0) AS automatic,t.id AS recipient_id,t.email,p.revision AS policy_revision,p.stages_json,s.revision,s.status,s.expires_at,${stageSQL} AS stage
    FROM subscription_reminder_policies p JOIN workspaces w ON w.id=p.workspace_id JOIN workspace_subscriptions s ON s.workspace_id=w.id JOIN technicians t ON t.id=p.recipient_id
    WHERE ${eligible} AND s.expires_at>? AND s.expires_at<=? AND EXISTS(SELECT 1 FROM json_each(p.stages_json) WHERE value=${stageSQL})
    AND NOT EXISTS(SELECT 1 FROM subscription_reminders r WHERE r.workspace_id=w.id AND r.subscription_revision=s.revision AND r.stage=${stageSQL})
@@ -46,7 +46,7 @@ export function subscriptionReminders(env,{HttpError,json,parseBody,cleanText,ra
   let queued=0;
   for(const row of rows){
    const id=randomToken('subreminder',16),stage=Number(row.stage),guard=`EXISTS(SELECT 1 FROM subscription_reminders WHERE id=?)`;
-   const prepared=await mail.prepare({kind:'subscription-reminder',to:row.email,company:row.name,subscriptionStatus:row.status,subscriptionExpiresAt:Number(row.expires_at),reminderStage:stage,link:cfg.origin+'/app/billing',expiresAt:Math.min(now+DAY,Number(row.expires_at)+(stage===0?7*DAY:0)),when:{sql:guard,values:[id]}});
+   const prepared=await mail.prepare({kind:'subscription-reminder',automatic:Boolean(row.automatic),to:row.email,company:row.name,subscriptionStatus:row.status,subscriptionExpiresAt:Number(row.expires_at),reminderStage:stage,link:cfg.origin+'/app/billing',expiresAt:Math.min(now+DAY,Number(row.expires_at)+(stage===0?7*DAY:0)),when:{sql:guard,values:[id]}});
    const result=await db.batch([
     stmt(`INSERT INTO subscription_reminders(id,workspace_id,subscription_revision,subscription_status,subscription_expires_at,stage,recipient_id,outbox_id,created_at)
      SELECT ?,w.id,s.revision,s.status,s.expires_at,?,t.id,?,? FROM workspaces w JOIN workspace_subscriptions s ON s.workspace_id=w.id JOIN subscription_reminder_policies p ON p.workspace_id=w.id JOIN technicians t ON t.id=p.recipient_id
