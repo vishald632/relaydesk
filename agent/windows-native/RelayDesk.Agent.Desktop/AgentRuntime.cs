@@ -22,7 +22,7 @@ internal interface ILocalAgentUi
 
 internal sealed class AgentRuntime : IDisposable
 {
-    public const string Version = "2.6.17";
+    public const string Version = "2.6.20";
     private AgentConfig _config;
     private DeviceAccessPolicy _accessPolicy = new();
     private readonly ILocalAgentUi _ui;
@@ -417,7 +417,7 @@ internal sealed class AgentRuntime : IDisposable
                 case "local-input":
                     if (!GetBoolean(command.Payload, "enabled"))
                     {
-                        NativeDesktop.ReleaseInjectedInput();
+                        if (LocalInputFilter.Instance.Blocking) NativeDesktop.ReleaseInjectedInput();
                         NativeDesktop.RestoreLocalInput();
                         Interlocked.Exchange(ref _inputLeaseUntil, 0);
                         message = "Local input restored.";
@@ -469,7 +469,7 @@ internal sealed class AgentRuntime : IDisposable
         await _transport.PostResultAsync(result, cancellationToken);
     }
 
-    private async Task<LiveInputOutcome> ExecuteLiveInput(JsonElement payload, long deadline, CancellationToken cancellationToken)
+    private async Task<LiveInputOutcome> ExecuteLiveInput(JsonElement payload, string channel, long deadline, CancellationToken cancellationToken)
     {
         var remaining = deadline - Environment.TickCount64;
         if (remaining <= 0) return new(false, "INPUT_EXECUTION_BUDGET");
@@ -481,7 +481,7 @@ internal sealed class AgentRuntime : IDisposable
             {
                 if (dispatch.IsCancellationRequested || Environment.TickCount64 >= deadline)
                     return new(false, "INPUT_EXECUTION_BUDGET");
-                return ApplyLiveInput(payload);
+                return ApplyLiveInput(payload, channel);
             }, dispatch.Token);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && dispatch.IsCancellationRequested)
@@ -490,11 +490,11 @@ internal sealed class AgentRuntime : IDisposable
         }
     }
 
-    private LiveInputOutcome ApplyLiveInput(JsonElement payload)
+    private LiveInputOutcome ApplyLiveInput(JsonElement payload, string channel)
     {
         var outcome = LiveInputExecution.Apply(Paused,
             () => _nativeMedia.State == NativeMediaPipelineState.Capturing && DesktopReadiness.IsReady(),
-            ConsentDialog.Active, () => ExecuteInput(payload), NativeDesktop.ReleaseInjectedInput);
+            ConsentDialog.Active, () => ExecuteInput(payload, channel), () => NativeDesktop.ReleaseInjectedInput(channel));
         if (outcome.Code == "INPUT_OS_BLOCKED")
         {
             var operation = GetString(payload, "action") switch
@@ -509,7 +509,7 @@ internal sealed class AgentRuntime : IDisposable
         return outcome;
     }
 
-    private string ExecuteInput(JsonElement payload)
+    private string ExecuteInput(JsonElement payload, string channel = "")
     {
         if (ConsentDialog.Active) throw new InvalidOperationException("Local approval is pending.");
         var action = GetString(payload, "action") ?? string.Empty;
@@ -521,10 +521,10 @@ internal sealed class AgentRuntime : IDisposable
             case "down":
             case "up":
                 var button = GetString(payload, "button") ?? "left";
-                NativeDesktop.Pointer(_stream.MonitorId, GetDouble(payload, "x", 0.5), GetDouble(payload, "y", 0.5), button, action);
+                NativeDesktop.Pointer(_stream.MonitorId, GetDouble(payload, "x", 0.5), GetDouble(payload, "y", 0.5), button, action, channel);
                 return $"Pointer {action} completed.";
             case "wheel":
-                NativeDesktop.Wheel(GetInteger(payload, "deltaX", 0), GetInteger(payload, "deltaY", 0));
+                NativeDesktop.Wheel(GetInteger(payload, "deltaX", 0), GetInteger(payload, "deltaY", 0), channel);
                 return "Pointer wheel completed.";
             case "type":
                 var text = GetString(payload, "text") ?? string.Empty;
@@ -535,7 +535,7 @@ internal sealed class AgentRuntime : IDisposable
                 NativeDesktop.SendKey(key);
                 return $"Key {key} sent.";
             case "key-state":
-                NativeDesktop.SetKeyState(GetString(payload, "key") ?? string.Empty, GetBoolean(payload, "pressed"));
+                NativeDesktop.SetKeyState(GetString(payload, "key") ?? string.Empty, GetBoolean(payload, "pressed"), channel);
                 return "Key state updated.";
             default:
                 throw new InvalidOperationException("The requested input action is not supported.");

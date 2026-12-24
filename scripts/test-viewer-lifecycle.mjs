@@ -34,7 +34,7 @@ function harness() {
   }
   ctx.pc = new FakePeer();ctx.pc.relaydeskFrameReported=true;
   h.context = vm.createContext({
-    state, URL, location:{href:"https://example.test/admin?viewer=device-1"},history:{replaceState(){}},document:{querySelectorAll(){return []}},syncCapabilities(){},confirm(){return false}, liveInput:{deviceId:"",started:false,start(){},stop(){}}, $: h.element, crypto: webcrypto, AbortSignal, RTCPeerConnection: FakePeer, MediaStream: class {}, rtcConfig: {}, Date: class extends Date { static now() { return now; } },
+    state, URL, URLSearchParams, location:{href:"https://example.test/admin?viewer=device-1"},history:{replaceState(){}},document:{querySelectorAll(){return []}},syncCapabilities(){},confirm(){return false}, liveInput:{deviceId:"",started:false,start(){},stop(){}}, $: h.element, crypto: webcrypto, AbortSignal, RTCPeerConnection: FakePeer, MediaStream: class {}, rtcConfig: {}, Date: class extends Date { static now() { return now; } },
     setTimeout(callback, ms) { const id = ++timerId; timers.set(id, { callback, at: now + ms }); return id; }, clearTimeout(id) { timers.delete(id); }, setInterval() { return ++timerId; }, clearInterval() {},
     api: async (path, options) => { requests.push({ path, body: options?.body ? JSON.parse(options.body) : null }); return h.api(path, options); }, fetch: async () => ({ ok: true }), loadIceConfiguration: async () => {},
     updateControlState(value) { if (value) state.controlMode = value.mode; }, closeRealtimeViewer() { h.ended++; ctx.closed = true; ctx.pc?.close(); },
@@ -87,6 +87,7 @@ for (const status of [500, 502, 503, undefined]) {
   const h = harness(); h.api = async path => { if (path.endsWith("/keepalive")) throw problem(409); return { generation: 2, desiredActive: true }; };
   await h.context.renewRealtimeLease(h.ctx);
   check(h.ctx.generation === 2 && h.ctx.reconnecting, "Recovery follows the new generation rather than retrying the old one forever");
+  check(h.requests.some(({path})=>path.includes("/state?viewerId=viewer-1")), "Realtime state retains the authenticated viewer identity during recovery");
 }
 {
   const h = harness(); h.api = async path => { if (path.endsWith("/keepalive")) throw problem(409); return { desiredActive: false }; };

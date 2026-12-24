@@ -100,3 +100,29 @@ console.log('Native outcome browser handling passed: transient pause, no replay,
  assert.equal(h.context.inputRecoveryPaused('pc'),true);
 }
 console.log('Input reconnect passed: no premature warning, guarded retry through control refresh, manual retry after exhaustion, and authority close handling.');
+
+{
+ const h=harness();
+ h.state.realtimeContext={viewerId:'shared-viewer',inputReadyReported:true};
+ h.context.realtimeCurrent=()=>true;
+ h.response={mode:'controller',isController:true,sharedInput:true,controller:{name:'Primary'}};
+ h.state.sharedInput=true;
+ const updates=[],original=h.context.updateControlState;
+ h.context.updateControlState=(control,retry)=>{updates.push(control);h.state.sharedInput=!!control.sharedInput;original(control,retry)};
+ h.sockets[0].onclose();await h.recover();
+ assert.deepEqual(h.requests[0].body,{viewerId:'shared-viewer'},'Reconnect lost its shared viewer identity');
+ h.sockets[1].onmessage({data:JSON.stringify({type:'input.ready'})});
+ assert.equal(updates.at(-1).sharedInput,true,'Reconnect incorrectly promoted a shared viewer');
+}
+{
+ const h=harness();const socket=h.sockets[0];
+ await h.context.pump.send({action:'key',key:'ENTER'});h.context.pump.flush();
+ socket.onmessage({data:JSON.stringify({type:'input.result',sequence:1,ok:false,code:'INPUT_OS_BLOCKED'})});
+ assert.equal(h.state.inputOsBlocked,true);assert.match(h.status.textContent,/Windows blocked input/);
+ assert.match(h.messages.at(-1),/other remote app/);
+ assert.equal(h.timers.size,0);assert.equal(h.requests.length,0);
+ h.context.cancelInputRecovery();h.context.updateControlState({mode:'controller',isController:true});
+ h.sockets[1].onmessage({data:JSON.stringify({type:'input.ready'})});
+ assert.equal(h.sockets[1].sent.length,0);assert.equal(h.state.inputOsBlocked,false);
+}
+console.log('Shared reconnect preserves the viewer and its permissions. Windows rejection needs an explicit retry without replay.');

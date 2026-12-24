@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "dashboard": "2.5.51",
-  "agent": "2.6.17",
+  "agent": "2.6.20",
   "baseCommit": "141db10c779e9ac913051af5b0a78488960d9225",
   "reviewBranch": "upgrade/reliability-and-release",
   "previewWorker": "relaydesk-preview-3c7bd3fb",
@@ -10,12 +10,12 @@
     {
       "path": ".github/workflows/live-input-windows.yml",
       "encoding": "text-lf",
-      "sha256": "562320ba9a74a9d85c1b4e39f958525d20b79e4d92230a951523ab7a52a749cb"
+      "sha256": "622b0792d715dc59a90bed765f78e54e0009aaaa5483d7d740676d1051d5d1d2"
     },
     {
       "path": ".github/workflows/saas-beta.yml",
       "encoding": "text-lf",
-      "sha256": "631fc3b02091d465e133c05a996b8da725aef4b4b50256568c7b5bb8cce539fb"
+      "sha256": "09775a5781d7884b907098ea262de7f5e05a2d83cf37037543fcf48586582dce"
     },
     {
       "path": ".github/workflows/staging-preview.yml",
@@ -30,7 +30,7 @@
     {
       "path": "README.md",
       "encoding": "text-lf",
-      "sha256": "094a6489620782d4168e43746371d970e9d93321577a9e98df2460b3262c8879"
+      "sha256": "a54837d53acc4f502308c8521f325456726e5c052316db53f4a08068e451c270"
     },
     {
       "path": "Review-Local.cmd",
@@ -60,12 +60,12 @@
     {
       "path": "agent/windows-native/Build-RelayDeskTestMsi.ps1",
       "encoding": "text-lf",
-      "sha256": "00c384c461e44efc0ae763b53929c491c0940d3f1fec32dc723c8b76c8712717"
+      "sha256": "7d81b4eb820671daa66f73953b5b82425d831629ecfe90b9b6a6dfcbc0b24f5f"
     },
     {
       "path": "agent/windows-native/Directory.Build.props",
       "encoding": "text-lf",
-      "sha256": "385a2098fa4a65e225b0a62bb44acf001390ff7412e1b05c5dfa0ee1cc8422d3"
+      "sha256": "65aa65c3be97b0fa3179fc9c500d709a83986177d12de7a410d0e3ab79620c1a"
     },
     {
       "path": "agent/windows-native/Install-HostViewer.ps1",
@@ -90,7 +90,7 @@
     {
       "path": "agent/windows-native/README.md",
       "encoding": "text-lf",
-      "sha256": "bb740f34c99b16c1ae3f348be77f799085cb622ffc7bfe4d70e53de9efe7722c"
+      "sha256": "36c0ba1aad25d1eca4efc9b555d7cecc307b8cc902dae6d24ae88620666f853b"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Core/AdaptiveQualityController.cs",
@@ -145,7 +145,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Core/RelayDeskApiClient.cs",
       "encoding": "text-lf",
-      "sha256": "e4bff03cc7329eacc1c533a13742731baa2779f1d09d429db090093894206857"
+      "sha256": "d8673ffff0e5b36d147b85fd7a97a07f59c2477bd13360441abb23595b1decaa"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Core/SecureConfigStore.cs",
@@ -170,7 +170,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/AgentRuntime.cs",
       "encoding": "text-lf",
-      "sha256": "3588887e57b011fd26f5d930d9a533ef0d6c35f49720aca47cdc2e754c69deec"
+      "sha256": "3cf5895010e981d224be7989a49b002d7b32f1b2e0f72cd550c805998815026f"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/CloudflareRealtimePublisher.cs",
@@ -210,7 +210,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/LiveInputClient.cs",
       "encoding": "text-lf",
-      "sha256": "853e97fe00d26c092ba43145a5401bdb4a0ff0ae04a7942c84e920d0e46b1fe2"
+      "sha256": "4f0cfa5773fbf166cfef762d4687316e0e8da05d656bddc7120c9d08a6baada8"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/LiveSignalClient.cs",
@@ -230,7 +230,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/NativeDesktop.cs",
       "encoding": "text-lf",
-      "sha256": "e83103e72433e183d89542ca2ef212e38d7f436250a14d06224469f84b3e877a"
+      "sha256": "3222e1c9455bcdb4481748ee6f6e24d958603bbc487607aaa50cecfb7da0ded4"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/NativeDeviceReport.cs",
@@ -255,7 +255,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/NativeOperations.cs",
       "encoding": "text-lf",
-      "sha256": "36657e88e64bead312de6b36f4490c08b87cbb02f685844b0e819c705c251a7a"
+      "sha256": "a03b23f036c08552ef150c744ac291447126fa1546d33392551c8f11834e80b0"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/Program.cs",
@@ -298,6 +298,11 @@
       "sha256": "ecc98fb2c6afd2d626398a4934fb9f666d16e68ddb3d379746d3b9812dd83806"
     },
     {
+      "path": "agent/windows-native/RelayDesk.Agent.Desktop/WindowsInput.cs",
+      "encoding": "text-lf",
+      "sha256": "cd681b779873776b0dfec395c750fd5f9ce08765f098188b35280639c28012d0"
+    },
+    {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/app.manifest",
       "encoding": "text-lf",
       "sha256": "97e3e0f5d1e2bd1697cb099f7e1d200e252c2fcb0533c262e4206f162e7652f7"
@@ -315,12 +320,17 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.PolicyTests/Program.cs",
       "encoding": "text-lf",
-      "sha256": "5a74232976020d8597b4bf397f05a30ec98e2d4a2d682a606d82c7fd6bc4fad6"
+      "sha256": "ab0975ee95db6b14f6f664ebd79047b10d45112db99bc3c3b51ca0970b351d32"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.PolicyTests/RelayDesk.Agent.PolicyTests.csproj",
       "encoding": "text-lf",
-      "sha256": "7822cb12d2992b5b1ad97bccf85d31157cb7e1ef4621ced8e31d7aa6b3511253"
+      "sha256": "79b2a233e5cdbb004192283a191bca2b722812224e3e6e3cc70934c7fb47aa6a"
+    },
+    {
+      "path": "agent/windows-native/RelayDesk.Agent.PolicyTests/WindowsInputChecks.cs",
+      "encoding": "text-lf",
+      "sha256": "96e31db0ee81b72d281783ac133286386674bea289527f0d325afaefdc51084a"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Service/DesktopSessionSupervisor.cs",
@@ -385,7 +395,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Bootstrap/Bootstrap.cs",
       "encoding": "text-lf",
-      "sha256": "a68458e59f4ca295c5197267ac87a76a1b14ee59c82b497150ccd7cf09d50d7b"
+      "sha256": "3e6d84959bbb7d7e03b20687043cd78e0103e37f820f385f65cea8dd4bc5814e"
     },
     {
       "path": "agent/windows-native/RelayDesk.Host.Viewer/Program.cs",
@@ -405,7 +415,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Setup/Program.cs",
       "encoding": "text-lf",
-      "sha256": "f57e1766810a1be93bdec89db773b66288f68433c876dd59abbab9f49c16e15a"
+      "sha256": "a583493cbc851a8a6225f3f2f7b779a3fdc6a89c9617204e6c9e4b3cd6e98684"
     },
     {
       "path": "agent/windows-native/RelayDesk.Setup/RelayDesk.Setup.csproj",
@@ -435,22 +445,22 @@
     {
       "path": "agent/windows-native/build-msi.ps1",
       "encoding": "text-lf",
-      "sha256": "5e337876dbe7d6eee3ebcd04173e7e840330379e330e18272696e7ab1e68a48e"
+      "sha256": "4e1c7eb9cebda2cdc4182788e85c2073b99fca66aa5dbf5b423262649e1e853f"
     },
     {
       "path": "agent/windows-native/build-release.ps1",
       "encoding": "text-lf",
-      "sha256": "6488577f62172697e742d50f44242da4bcf34e853487de2b1709765c0815de85"
+      "sha256": "f546d72312bf2833bc306d4066b1526fc66a57a0d971a965009d793d3e58f805"
     },
     {
       "path": "agent/windows-native/install-native-agent.ps1",
       "encoding": "text-lf",
-      "sha256": "a1ea949270b485ca7fb238491645b9ecec36868dd2c03a81b6a32f3c20fc3c17"
+      "sha256": "e733b77ec6983ab7aa47758721ba76d1db9e785fad0640005f1f4700deafd297"
     },
     {
       "path": "agent/windows-native/installer/RelayDesk.wxs",
       "encoding": "text-lf",
-      "sha256": "c25d78864cbe66d4240e7155ed9adb0e622efed4388f35975773177a0c670455"
+      "sha256": "ca06774e20efd9ab66884713d923cec2d94549a7673608373cb710f05e165cac"
     },
     {
       "path": "agent/windows-native/release-gates.json",
@@ -460,7 +470,7 @@
     {
       "path": "agent/windows-native/test-windows-vm.ps1",
       "encoding": "text-lf",
-      "sha256": "85116680a6acc792eb51f60771b0871ee4e9f83fd9daa28604c5390be2c62714"
+      "sha256": "f74885a3bb4210d7789c87b8e5ce5647744491d5253aca0e6c894d6f2920d8e5"
     },
     {
       "path": "agent/windows-node/README.md",
@@ -485,7 +495,12 @@
     {
       "path": "db/schema.ts",
       "encoding": "text-lf",
-      "sha256": "d576de4c869a22eefbf0f3369a8be4feec927881e7e010a4ea9dfb63f992ba09"
+      "sha256": "d735c17237f0fb16e8c74564ae95d2a68261e6b701955976969ad46499a35917"
+    },
+    {
+      "path": "docs/release-testing.md",
+      "encoding": "text-lf",
+      "sha256": "22d3328c9640d783affd3618ae3608257455e9438acefa29db41364d033c208d"
     },
     {
       "path": "docs/releases/hotfix-2.5.43.md",
@@ -658,6 +673,11 @@
       "sha256": "316fc1ed6fa2ebec8f70393f80cbcd254a65e84db992fbb288bfe0e20d9e61bb"
     },
     {
+      "path": "drizzle/0031_shared_browser_input.sql",
+      "encoding": "text-lf",
+      "sha256": "de9ddcdfe7f100c248348f22fcd86e6bfcb825134c87b122043009eae887a160"
+    },
+    {
       "path": "drizzle/meta/0013_snapshot.json",
       "encoding": "text-lf",
       "sha256": "e72964229ec9541ece22e0c27021cbdc49aaf4957489e80bd256d20609fd7967"
@@ -665,7 +685,7 @@
     {
       "path": "drizzle/meta/_journal.json",
       "encoding": "text-lf",
-      "sha256": "668ad46c31845c36835a7fbe7ed71f3fc64b9d3009535d3cc0cffe09639911d5"
+      "sha256": "f08d8059d745d55963e8aa9e27ffccb7f0ec459de424f9a86079d30ff73b5309"
     },
     {
       "path": "frontend/admin/index.html",
@@ -990,7 +1010,7 @@
     {
       "path": "package.json",
       "encoding": "text-lf",
-      "sha256": "6ba1dd533eb89bc53f545abfe6ddfe323fcf58821c2e40d430e9d4beb02b0240"
+      "sha256": "066512055ed3d474d335f21fbb1535869b136139d1060a2d6d71e2a2f09b4621"
     },
     {
       "path": "scripts/account-email-browser-check.mjs",
@@ -1030,7 +1050,7 @@
     {
       "path": "scripts/dashboard-review.mjs",
       "encoding": "text-lf",
-      "sha256": "3c4af1266cd4e0360f3f0b09d3de7d8ae2ca31ecf6b066523aff09537ebbeb80"
+      "sha256": "f77f18e6009e71157a34da445edb1a5992daa8c15768391adde990b82eaee590"
     },
     {
       "path": "scripts/deploy-account-email.ps1",
@@ -1125,7 +1145,7 @@
     {
       "path": "scripts/owner-console-browser-check.mjs",
       "encoding": "text-lf",
-      "sha256": "cbca4aa165db4b2fe264701567f83b14ad92888c099ea8f34f7bd855cf7c227b"
+      "sha256": "fc84010b0b7e5082fd1635097cf9b39801478fe3dcf04cfa559c9cff7f68d10c"
     },
     {
       "path": "scripts/parallel-transport-browser-check.mjs",
@@ -1168,6 +1188,11 @@
       "sha256": "c322423ba85714bf419edfc23a46c2e57f69e12e6ad2722971b6b1fe040eaf74"
     },
     {
+      "path": "scripts/remote-input-browser-check.mjs",
+      "encoding": "text-lf",
+      "sha256": "e0de729cf9266d16aedc80015449ede3008aefa7e78a132f3ac4b6b64efa97cc"
+    },
+    {
       "path": "scripts/review-dashboard.ps1",
       "encoding": "text-lf",
       "sha256": "d24d2fefdfbd8bc71fcf849d232ca09015553101d2358f40e772db0a7e6b98d9"
@@ -1180,7 +1205,7 @@
     {
       "path": "scripts/saas-browser-test.mjs",
       "encoding": "text-lf",
-      "sha256": "a100595bfda3d15fdfa184991b0a72d03ec5dd3bcb682b95ca91de396070d794"
+      "sha256": "cc1eaccda67ad34de32b0bc5031135731c0d8e7179bee8a1111d0487e5464279"
     },
     {
       "path": "scripts/security-workspaces-browser-check.mjs",
@@ -1288,9 +1313,14 @@
       "sha256": "e8febddb9c769e88873f366a26e7bab91ee72796b0609a5ffad31d5d72f19824"
     },
     {
+      "path": "scripts/test-fleet-rollout.mjs",
+      "encoding": "text-lf",
+      "sha256": "33f25cf48fe64790b3121fbaa2da76e5a132f904761ca53b0b93eb255bb6aca5"
+    },
+    {
       "path": "scripts/test-input-recovery.mjs",
       "encoding": "text-lf",
-      "sha256": "0c5ec349f1a9eab63cf77318f589eb9d21fa91b81511676dcd4ed6710bbfc81f"
+      "sha256": "c78075e9050219be9d36104d0e4764a953d5b44b86d4bbfac3be67fb90a975ea"
     },
     {
       "path": "scripts/test-installer-package.mjs",
@@ -1370,7 +1400,12 @@
     {
       "path": "scripts/test-release-audit.mjs",
       "encoding": "text-lf",
-      "sha256": "941586097bdbe69d32255fd5501a98eaabaefff45dc99aac0326d6e0ad661048"
+      "sha256": "d0a355f74b07ff0d337e57fe4ce3339a063273fe7ca41177f46e442d5b7fcb82"
+    },
+    {
+      "path": "scripts/test-release.mjs",
+      "encoding": "text-lf",
+      "sha256": "a589fbcd3b2b694e26bdf03ba7b88723292e2cf77ac4ac2f0546fc6fccc70a26"
     },
     {
       "path": "scripts/test-repair-api.mjs",
@@ -1411,6 +1446,11 @@
       "path": "scripts/test-settings-modules.mjs",
       "encoding": "text-lf",
       "sha256": "079c11138a053812a691a2d423b8bf3e8ef4a0cc8b344575fdd1ecaeae101d7d"
+    },
+    {
+      "path": "scripts/test-shared-browser-input.mjs",
+      "encoding": "text-lf",
+      "sha256": "ac5f8f5059c00693f463ed3ef8c7c38df013c267b01eaf57a23cf6e804a8afc2"
     },
     {
       "path": "scripts/test-stability.mjs",
@@ -1510,7 +1550,7 @@
     {
       "path": "scripts/test-viewer-lifecycle.mjs",
       "encoding": "text-lf",
-      "sha256": "77ada74521f32b1e69574a47b677466653207c92d112a20e744c1fd2217acec3"
+      "sha256": "52c77710c3de28c5dc9a2144af5b04611de5c51d272b46bfe85f11f0d2a3ada4"
     },
     {
       "path": "scripts/test-viewer-sharing.mjs",
@@ -1525,7 +1565,7 @@
     {
       "path": "scripts/test-viewer-workspace.mjs",
       "encoding": "text-lf",
-      "sha256": "0b8c3caeff9e0fa6e02aeb0fa27530d51b4ccb3bdbc374cb9664b30f85c71422"
+      "sha256": "5299f72ed1874e17ea474f5cf5e6e3ac81847bbae09d408e247d7cd040a1ec35"
     },
     {
       "path": "scripts/test-worker-api.mjs",
@@ -1830,12 +1870,12 @@
     {
       "path": "worker/index.js",
       "encoding": "text-lf",
-      "sha256": "85785f001a1219bd942d0c45da3a5889f846eef73da8928152953356a094720a"
+      "sha256": "b59ce622f6a9117c44891155589a7310e0fa320f91bbef1540ff963586c7f757"
     },
     {
       "path": "worker/input-hub.js",
       "encoding": "text-lf",
-      "sha256": "0d596d3e91d7f0f3212798614977a149f696d93331c5ac26f23748cb42e12719"
+      "sha256": "ba15e22bfcda0ca1ab3e2d6b21e11de4840248d20f9194c2ddf57069211efd6a"
     },
     {
       "path": "worker/installer-package.js",
@@ -1850,12 +1890,12 @@
     {
       "path": "worker/live-input-client.js",
       "encoding": "text-lf",
-      "sha256": "4792b922a5f33557c0bc58144225fbdd6452b0516f67d8f2aa00c8ecad81385b"
+      "sha256": "a40c4a4055f4064c9e966434f77128dd398c4bead7dcc6522fb82bfc148f93e4"
     },
     {
       "path": "worker/live-input.js",
       "encoding": "text-lf",
-      "sha256": "f5debcb6a59545fe1b0b96b84b84e63443bf111b0f8a13b7e148bb5fc978ab81"
+      "sha256": "d2c7cefe4c17bfc8659e7fb0f17e7ede7e2da2d58a54a44a04f6d46ad5290320"
     },
     {
       "path": "worker/mfa-pages.js",
@@ -1885,7 +1925,7 @@
     {
       "path": "worker/pages.js",
       "encoding": "text-lf",
-      "sha256": "7440c0af2aaecc3fcfea021592042f93fc4e8a40809334d4fd8c993a78622e06"
+      "sha256": "8d629058b133fd609bb5434a19807ee2b64473d861cfc638600c6a66baaba7c9"
     },
     {
       "path": "worker/password-hash.js",
@@ -1925,7 +1965,7 @@
     {
       "path": "worker/release-metadata.js",
       "encoding": "text-lf",
-      "sha256": "7c6c227efc659e5299a62d8b661be419e528bda8129d1513cb25ff707dd5ffe8"
+      "sha256": "1a81efd60106bb8cb05ed7fc23770f2014860d71c9eeab15d709b3848236a193"
     },
     {
       "path": "worker/release-qualification.js",
@@ -2010,7 +2050,7 @@
     {
       "path": "worker/viewer-control.js",
       "encoding": "text-lf",
-      "sha256": "9636e279cc3085fffc76db3ff902139ba794b6dbc5b86c786e0bc3b849398b13"
+      "sha256": "16550a5e10a8776f03874d60dabad626740a7c0a98649666de8252428aa434d1"
     },
     {
       "path": "worker/viewer-layout.js",
@@ -2020,7 +2060,7 @@
     {
       "path": "worker/viewer-lifecycle.js",
       "encoding": "text-lf",
-      "sha256": "880223b16f21b55cdfcafccbe20840cf12f71278fa5fb337043f8debd3c6ebb1"
+      "sha256": "610a947e3c55d96125e2267924be6b674a6516215a1037c31dc7beb21b576e72"
     },
     {
       "path": "wrangler.toml",

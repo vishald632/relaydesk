@@ -43,6 +43,14 @@ export const viewerLifecycleScript = String.raw`
   function checkRealtime(ctx){if(!realtimeCurrent(ctx))throw new Error("Viewer closed")}
   function checkRealtimePeer(ctx,pc){checkRealtime(ctx);if(ctx.pc!==pc)throw new Error("Viewer replaced")}
   function realtimeUrl(ctx,action){var path="/api/admin/devices/"+encodeURIComponent(ctx.deviceId)+"/realtime/"+action;return typeof scopedSupportUrl==="function"?scopedSupportUrl(path):path}
+  function realtimeStateUrl(ctx,startup){
+    var params=new URLSearchParams();
+    if(ctx.viewerId)params.set("viewerId",ctx.viewerId);
+    if(startup)params.set("startup","1");
+    var path="/api/admin/devices/"+encodeURIComponent(ctx.deviceId)+"/realtime/state";
+    if(params.size)path+="?"+params;
+    return typeof scopedSupportUrl==="function"?scopedSupportUrl(path):path;
+  }
   function realtimePost(ctx,action,body){
     var payload=Object.assign({},body||{});
     if(ctx.viewerId)payload.viewerId=ctx.viewerId;
@@ -142,7 +150,7 @@ export const viewerLifecycleScript = String.raw`
       if(ctx.leaseFailures===1)reportViewerConnection(ctx,"signaling_delayed",{httpStatus:error.status});
       if(error.status===409){
         try{
-          var fresh=await api(realtimeUrl(ctx,"state"),{signal:AbortSignal.timeout(10000)});checkRealtime(ctx);
+          var fresh=await api(realtimeStateUrl(ctx,false),{signal:AbortSignal.timeout(10000)});checkRealtime(ctx);
           if(fresh.localPaused||!fresh.desiredActive){finishRealtime(ctx,fresh.localPaused?"Remote access was paused on this computer.":"Screen sharing ended. Reopen the remote screen to connect again.");return}
           if(fresh.generation!==ctx.generation){ctx.generation=fresh.generation;reportViewerConnection(ctx,"generation_changed");reconnectRealtime(ctx);return}
           if(/expired|disconnected/i.test(error.message||"")){finishRealtime(ctx,error.message);return}
@@ -158,7 +166,7 @@ export const viewerLifecycleScript = String.raw`
     return {fps:level>0?Math.min(30,Number(requested.fps)||60):Number(requested.fps)||60,maxWidth:level>=3?Math.min(width,1280):level>=2?Math.min(width,1600):Number(requested.maxWidth)||0};
   }
   async function adaptRealtimeQuality(ctx,loss,latency){
-    if(state.controlMode!=="controller"||ctx.adapting||!realtimeCurrent(ctx))return;
+    if(state.controlMode!=="controller"||state.sharedInput||ctx.adapting||!realtimeCurrent(ctx))return;
     var bad=loss>.10||latency!=null&&latency>700;
     ctx.badQualitySamples=bad?(ctx.badQualitySamples||0)+1:0;
     ctx.goodQualitySamples=!bad&&loss<.02&&(latency==null||latency<250)?(ctx.goodQualitySamples||0)+1:0;
@@ -317,7 +325,7 @@ export const viewerLifecycleScript = String.raw`
       startupProgress(ctx,"Preparing secure connections");
       for(var attempt=0,deadline=Date.now()+30000;attempt<120&&Date.now()<deadline;attempt++){
         checkRealtime(ctx);
-        try{ready=await api(realtimeUrl(ctx,"state")+"?startup=1",{signal:AbortSignal.timeout(10000)})}
+        try{ready=await api(realtimeStateUrl(ctx,true),{signal:AbortSignal.timeout(10000)})}
         catch(error){if(!transientRealtimeError(error))throw error;await waitRealtime(1500);continue}
         checkRealtime(ctx);updateControlState(ready.control);
         if(ready.localPaused||!ready.desiredActive){var ended=new Error(ready.localPaused?"Remote access was paused on this computer.":"This screen stream has stopped.");ended.status=409;throw ended}
@@ -385,11 +393,11 @@ export const viewerLifecycleScript = String.raw`
     if(!realtimeCurrent(ctx)||ctx.reconnecting||ctx.publisherRestarting)return;
     reportViewerConnection(ctx,/No video frames/.test(reason)?"video_wait_timeout":"decoder_stall");
     ctx.noMediaSince=0;ctx.lastDecodedAt=Date.now();ctx.subscriberRecoveryCount=(ctx.subscriberRecoveryCount||0)+1;
-    if(ctx.subscriberRecoveryCount<=2||state.controlMode!=="controller"||Date.now()-(ctx.lastPublisherRestartAt||0)<60000){reconnectRealtime(ctx);return}
+    if(ctx.subscriberRecoveryCount<=2||state.controlMode!=="controller"||state.sharedInput||Date.now()-(ctx.lastPublisherRestartAt||0)<60000){reconnectRealtime(ctx);return}
     restartRealtimePublisher(ctx,reason);
   }
   async function restartRealtimePublisher(ctx,reason){
-    if(!realtimeCurrent(ctx)||ctx.publisherRestarting||state.controlMode!=="controller")return;
+    if(!realtimeCurrent(ctx)||ctx.publisherRestarting||state.controlMode!=="controller"||state.sharedInput)return;
     reportViewerConnection(ctx,"publisher_restart");
     ctx.publisherRestarting=true;ctx.reconnecting=true;ctx.lastPublisherRestartAt=Date.now();releaseRealtimePeer(ctx);
     var failed=null;

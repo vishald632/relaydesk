@@ -29,6 +29,8 @@ export async function liveInputAuthority(env, identity, now=Date.now()) {
     ${native?'parent.expires_at AS parent_expiry,parent.revoked_at AS parent_revoked,a.view_only,a.redeemed_at,': ''}
     cfg.session_timeout_minutes,cfg.ip_allowlist,w.status AS company_status,s.status AS subscription_status,s.expires_at AS subscription_expiry,p.features_json,
     c.session_id AS controller_session,c.expires_at AS control_expiry,
+    v.id AS shared_viewer,v.expires_at AS shared_expiry,
+    r.desired_active,r.local_paused,r.lease_until,
     ${delegated ? "g.expires_at AS support_expiry, g.can_control AS support_control," : ""}
     EXISTS(SELECT 1 FROM device_permissions dp WHERE dp.technician_id=t.id AND dp.device_id=d.id AND dp.can_control=1)
       OR EXISTS(SELECT 1 FROM group_permissions gp JOIN device_group_members gm ON gm.group_id=gp.group_id WHERE gp.technician_id=t.id AND gm.device_id=d.id AND gp.can_control=1) AS granted
@@ -39,10 +41,16 @@ export async function liveInputAuthority(env, identity, now=Date.now()) {
     JOIN workspaces w ON w.id=d.workspace_id JOIN workspace_subscriptions s ON s.workspace_id=w.id
     JOIN subscription_plans p ON p.id=s.plan_id JOIN security_settings cfg ON cfg.id=w.id
     LEFT JOIN device_control_leases c ON c.device_id=d.id
-    WHERE d.id=? AND d.workspace_id=? AND d.revoked_at IS NULL`).bind(identity.technicianId,identity.nativeLaunchId||identity.sessionId,identity.deviceId,identity.workspaceId).first();
+    LEFT JOIN realtime_viewer_leases v ON v.id=? AND v.device_id=d.id AND v.security_session_id=? AND v.owner_user_id=t.user_id AND v.shared_input=1
+    LEFT JOIN realtime_streams r ON r.device_id=d.id AND r.generation=v.generation
+    WHERE d.id=? AND d.workspace_id=? AND d.revoked_at IS NULL`).bind(identity.technicianId,identity.nativeLaunchId||identity.sessionId,identity.viewerId||"",identity.sessionId,identity.deviceId,identity.workspaceId).first();
   const deny=()=>{throw Error("Live input permission expired or changed. Reconnect and acquire control.");};
   now=Math.max(now,Date.now());
-  if(!row||row.technician_status!=="active"||!['administrator','technician'].includes(row.role)||row.revoked_at!==null||row.session_expiry<=now||row.session_seen+Number(row.session_timeout_minutes)*60000<=now||row.auth_method==='password'&&row.password_updated_at>row.created_at||row.company_status!=="active"||!['active','trialing'].includes(row.subscription_status)||row.subscription_expiry<=now||row.controller_session!==identity.sessionId||row.control_expiry<=now||row.role!=="administrator"&&!row.granted)deny();
+  if(!row||row.technician_status!=="active"||!['administrator','technician'].includes(row.role)||row.revoked_at!==null||row.session_expiry<=now||row.session_seen+Number(row.session_timeout_minutes)*60000<=now||row.auth_method==='password'&&row.password_updated_at>row.created_at||row.company_status!=="active"||!['active','trialing'].includes(row.subscription_status)||row.subscription_expiry<=now||row.role!=="administrator"&&!row.granted)deny();
+  const primary = row.controller_session === identity.sessionId && row.control_expiry > now;
+  const shared = !native && row.shared_viewer && row.shared_expiry > now && row.desired_active && !row.local_paused && row.lease_until > now;
+  if (!primary && !shared) deny();
+  row.sharedInput = !primary && Boolean(shared);
   if(delegated && (!row.support_control || row.support_expiry<=now))deny();
   if(env.ADMIN_MFA_REQUIRED==='true'&&(row.role==='administrator'||row.platform_admin)&&!row.totp_enabled)deny();
   if(!allowedIp(identity.ip||'',row.ip_allowlist))deny();

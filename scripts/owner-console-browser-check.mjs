@@ -1,4 +1,15 @@
 import assert from 'node:assert/strict';
+export async function handleOwnerConfirmation(page){
+  // A long browser run can outlast the five-minute confirmation. Use the
+  // normal dialog for the disposable owner without changing the session policy.
+  const confirmation=page.getByRole('dialog',{name:'Confirm sensitive action',exact:true});
+  await page.addLocatorHandler(confirmation,async dialog=>{
+    assert.equal(new URL(page.url()).origin,'http://127.0.0.1:4178');
+    await dialog.getByLabel('Current password',{exact:true}).fill('Beta-test-password-2026!');
+    await dialog.getByRole('button',{name:'Confirm identity',exact:true}).click();
+  });
+}
+
 export async function checkOwnerConsole(browser,browserName){
  const context=await browser.newContext({serviceWorkers:'block'}),page=await context.newPage(),errors=[];
  page.on('pageerror',error=>errors.push(error.message));
@@ -33,6 +44,7 @@ export async function checkOwnerConsole(browser,browserName){
    if(width===390){await page.getByRole('button',{name:'Toggle navigation',exact:true}).click();await page.getByRole('dialog',{name:'Workspace navigation',exact:true}).waitFor();await page.keyboard.press('Escape');assert.equal(await page.getByRole('dialog',{name:'Workspace navigation',exact:true}).count(),0);}
   }
   await page.setViewportSize({width:1440,height:1000});await page.goto('http://127.0.0.1:4178/owner/overview');await page.getByRole('button',{name:'Open my workspace',exact:true}).first().click();await page.waitForURL('**/app/devices');await page.locator('#devicesView').waitFor({state:'visible'});
+  await handleOwnerConfirmation(page);
   await page.getByRole('button',{name:'Automation',exact:true}).click();await page.waitForURL('**/app/automation');
   await page.getByRole('heading',{name:'Staged automatic updates',exact:true}).waitFor();
   await page.getByRole('button',{name:'Save rollout policy',exact:true}).waitFor();

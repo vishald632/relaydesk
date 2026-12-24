@@ -6,9 +6,9 @@
     <LangVersion>latest</LangVersion>
     <Deterministic>true</Deterministic>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <Version>2.6.17</Version>
-    <AssemblyVersion>2.6.17.0</AssemblyVersion>
-    <FileVersion>2.6.17.0</FileVersion>
+    <Version>2.6.20</Version>
+    <AssemblyVersion>2.6.20.0</AssemblyVersion>
+    <FileVersion>2.6.20.0</FileVersion>
     <Company>RelayDesk</Company>
     <Product>RelayDesk Remote Support</Product>
     <Copyright>Copyright © RelayDesk</Copyright>

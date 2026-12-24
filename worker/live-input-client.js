@@ -8,14 +8,14 @@ export const liveInputClientScript=String.raw`
     }}
     start(deviceId,recoveryAttempt=false){
       if(inputRecoveryPaused(deviceId)&&!recoveryAttempt)return;
-      if(this.deviceId===deviceId&&!this.blocked&&(this.compatibility||this.socket&&this.socket.readyState<2))return;this.stop();this.deviceId=deviceId;const version=String(state.selected?.agentVersion||'0').split('.').map(Number);if(version[0]<2||version[0]===2&&(version[1]<6||version[1]===6&&version[2]<12)){this.compatibility=true;this.status('Compatibility input · agent update required');return;}this.compatibility=false;const url=new URL('/api/admin/devices/'+encodeURIComponent(deviceId)+'/input-socket',location.href);const scope=new URL(location.href).searchParams.get('supportCompany');if(scope)url.searchParams.set('supportCompany',scope);url.protocol=url.protocol==='https:'?'wss:':'ws:';const socket=new WebSocket(url);this.socket=socket;this.status('Connecting live input…');this.connectDeadline=setTimeout(()=>{if(this.socket===socket&&!this.ready)this.fail('Live input connection timed out. Reconnect or use compatibility input.','INPUT_CONNECT');},5000);
+      if(this.deviceId===deviceId&&!this.blocked&&(this.compatibility||this.socket&&this.socket.readyState<2))return;this.stop();this.deviceId=deviceId;const version=String(state.selected?.agentVersion||'0').split('.').map(Number);if(version[0]<2||version[0]===2&&(version[1]<6||version[1]===6&&version[2]<12)){this.compatibility=true;this.status('Compatibility input · agent update required');return;}this.compatibility=false;const url=new URL('/api/admin/devices/'+encodeURIComponent(deviceId)+'/input-socket',location.href);const scope=new URL(location.href).searchParams.get('supportCompany');if(scope)url.searchParams.set('supportCompany',scope);if(state.realtimeContext?.viewerId)url.searchParams.set('viewerId',state.realtimeContext.viewerId);url.protocol=url.protocol==='https:'?'wss:':'ws:';const socket=new WebSocket(url);this.socket=socket;this.status('Connecting live input…');this.connectDeadline=setTimeout(()=>{if(this.socket===socket&&!this.ready)this.fail('Live input connection timed out. Reconnect or use compatibility input.','INPUT_CONNECT');},5000);
       socket.onmessage=event=>{if(this.socket!==socket)return;let data;try{data=JSON.parse(event.data)}catch{return;}
         if(data.type?.startsWith('clipboard.')){this.options.clipboard?.(data);return;}
         if(data.type==='input.ready'){this.clipboardSupported=data.clipboardSupported===true;this.ready=true;this.started=true;clearTimeout(this.connectDeadline);this.connectDeadline=null;this.sequence=0;this.ping=setInterval(()=>{if(socket.readyState===1){try{socket.send(JSON.stringify({type:'input.ping'}));}catch{this.fail('Live input disconnected. Reconnecting…','INPUT_TRANSPORT');return;}}const oldest=[...this.pending.values()].find(v=>performance.now()-v>4000);if(oldest!==undefined)this.fail('Remote input acknowledgements stopped. Reconnect before continuing.','INPUT_TIMEOUT');},1000);this.options.connected?.();this.status('Live input');this.flush();}
         if(data.type==='input.accepted'){const at=this.pending.get(data.sequence);if(at!==undefined)this.timings.set(data.sequence,{acceptanceMs:performance.now()-at,authorizationMs:data.authorizationMs,serverQueueMs:data.serverQueueMs});this.awaitingAcceptance.delete(data.sequence);this.flush();}
         if(data.type==='input.result'){const at=this.pending.get(data.sequence),timing=this.timings.get(data.sequence)||{};this.pending.delete(data.sequence);this.awaitingAcceptance.delete(data.sequence);this.timings.delete(data.sequence);if(!data.ok){
           if(['INPUT_DESKTOP_NOT_READY','INPUT_CONSENT_PENDING'].includes(data.code)){this.suspendedUntil=performance.now()+750;this.queue=[];this.options.suspended?.();this.status(data.code==='INPUT_CONSENT_PENDING'?'Waiting for approval on remote PC':'Remote desktop preparing · try again shortly');return;}
-          const messages={INPUT_LOCAL_PAUSED:'Remote access is paused on the remote PC. Resume it locally, then acquire control.',INPUT_OS_BLOCKED:'Windows rejected remote input. Check the remote lock or UAC screen locally, then acquire control.',INPUT_ACTION_FAILED:'Windows could not apply this input action. Acquire control again.',INPUT_EXECUTION_FAILED:'Remote input execution failed. Reconnecting…',INPUT_EXECUTION_BUDGET:'The remote computer is busy. Input paused; reconnecting…'};
+          const messages={INPUT_LOCAL_PAUSED:'Remote access is paused on the remote PC. Resume it locally, then acquire control.',INPUT_OS_BLOCKED:'Windows blocked keyboard or mouse input. Check the desktop and any input lock in the other remote app, then select Retry input.',INPUT_ACTION_FAILED:'Windows could not apply this input action. Acquire control again.',INPUT_EXECUTION_FAILED:'Remote input execution failed. Reconnecting…',INPUT_EXECUTION_BUDGET:'The remote computer is busy. Input paused; reconnecting…'};
           this.fail((messages[data.code]||'The remote computer could not apply input. Reconnecting…')+(data.code?' ['+data.code+']':''),data.code||'INPUT_EXECUTION');return;
         }if(performance.now()<this.suspendedUntil)return;this.flush();if(at!==undefined&&!data.discarded){this.stageSamples.push({...timing,executionMs:data.executionMs});this.stageSamples=this.stageSamples.slice(-100);const median=name=>{const values=this.stageSamples.map(v=>v[name]).filter(Number.isFinite).sort((a,b)=>a-b);return values.length?Math.round(values[Math.floor(values.length*.5)]):null;};this.samples.push(performance.now()-at);this.samples=this.samples.slice(-100);const sorted=this.samples.slice().sort((a,b)=>a-b);const stats={transport:'websocket',samples:sorted.length,medianMs:Math.round(sorted[Math.floor(sorted.length*.5)]),p95Ms:Math.round(sorted[Math.min(sorted.length-1,Math.floor(sorted.length*.95))]),executionMs:data.executionMs,acceptanceMedianMs:median('acceptanceMs'),authorizationMedianMs:median('authorizationMs'),serverQueueMedianMs:median('serverQueueMs'),executionMedianMs:median('executionMs')};window.relaydeskInputStats=stats;this.status('Input RTT '+stats.medianMs+' ms · p95 '+stats.p95Ms+' ms');const el=document.getElementById('inputTransportStatus');if(el)el.title='Execution acknowledgement RTT (not video latency). Median acceptance: '+stats.acceptanceMedianMs+' ms; server authorization: '+stats.authorizationMedianMs+' ms; server queue: '+stats.serverQueueMedianMs+' ms; remote execution: '+stats.executionMedianMs+' ms.';}}
         if(data.type==='input.error')this.fail(data.message+(data.code?' ['+data.code+']':''),data.code);
@@ -66,14 +66,16 @@ export const liveInputClientScript=String.raw`
   function cancelInputRecovery(){
     state.inputRecoveryDeviceId='';
     state.inputPausedDeviceId='';
+    state.inputOsBlocked=false;
     state.inputRecoveryEpoch=(state.inputRecoveryEpoch||0)+1;
     clearTimeout(state.inputRecoveryTimer);
     state.inputRecoveryTimer=null;
   }
-  function pauseLiveInput(deviceId,message){
+  function pauseLiveInput(deviceId,message,code){
     cancelInputRecovery();
     state.inputPausedDeviceId=deviceId;
-    liveInput.status("Input paused · acquire control");
+    state.inputOsBlocked=code==="INPUT_OS_BLOCKED";
+    liveInput.status(state.inputOsBlocked?"Windows blocked input · check other remote apps":"Input paused · acquire control");
     if(typeof syncViewerMode==="function")syncViewerMode();
     toast(message,true);
   }
@@ -105,7 +107,7 @@ export const liveInputClientScript=String.raw`
       try{
         // Leave any reauthentication prompt to an explicit user action.
         const control=await api('/api/admin/devices/'+encodeURIComponent(deviceId)+'/control/acquire',{
-          method:'POST',headers:{'content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(5000)
+          method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({viewerId:viewer?.viewerId}),signal:AbortSignal.timeout(5000)
         },true);
         if(!sameViewer())return;
         if(!control.isController){
@@ -130,7 +132,7 @@ export const liveInputClientScript=String.raw`
       const recovering=inputRecoveryPaused(liveInput.deviceId);
       cancelInputRecovery();
       if(recovering&&state.controlMode==="controller"){
-        updateControlState({mode:state.controlMode,isController:true,controller:state.controlOwner});
+        updateControlState({mode:state.controlMode,isController:true,sharedInput:state.sharedInput,controller:state.controlOwner});
       }
       const ctx=state.realtimeContext;
       if(ctx&&realtimeCurrent(ctx)&&liveInput.deviceId===state.selected?.id&&!ctx.inputReadyReported){
@@ -152,7 +154,7 @@ export const liveInputClientScript=String.raw`
       window.dispatchEvent(new Event('relaydesk-release-input'));
       updateControlState({mode:'available'});
       if(requested&&transient)recoverLiveInput(deviceId);
-      else pauseLiveInput(deviceId,message);
+      else pauseLiveInput(deviceId,message,code);
     }
   });
 `;

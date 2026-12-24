@@ -11,7 +11,7 @@ import {checkCompanySetup} from './company-setup-browser-check.mjs';
 import {checkEmailDelivery} from './email-delivery-browser-check.mjs';
 import {checkTeamInvitations} from './team-invitations-browser-check.mjs';
 import {checkTrialOnboarding} from './trial-onboarding-browser-check.mjs';
-import {checkOwnerConsole} from './owner-console-browser-check.mjs';
+import {checkOwnerConsole,handleOwnerConfirmation} from './owner-console-browser-check.mjs';
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 await mkdir('test-results',{recursive:true});
@@ -39,6 +39,7 @@ const browserType={chromium,firefox,webkit}[browserName];
 assert.ok(browserType,'Choose chromium, firefox or webkit');
 const browser=await browserType.launch({headless:true,...(browserName==='chromium'?{args:['--no-sandbox','--disable-dev-shm-usage',...(process.env.RELAYDESK_BROWSER_EXECUTABLE?['--no-zygote','--use-angle=swiftshader','--enable-unsafe-swiftshader']:[])],...(process.env.RELAYDESK_BROWSER_EXECUTABLE?{executablePath:process.env.RELAYDESK_BROWSER_EXECUTABLE}:{})}: {})});
 console.log('Audit browser:',browserName,await browser.version());
+const {checkRemoteInput}=await import('./remote-input-browser-check.mjs');await checkRemoteInput(browser,browserName);
 const page=await browser.newPage({viewport:{width:1440,height:1000}});
 await page.addInitScript(()=>window.addEventListener('relaydesk:dashboard',event=>{window.__drawerSnapshot=structuredClone(event.detail)}));
 const errors=[];page.on('pageerror',error=>errors.push(error.message));
@@ -166,7 +167,7 @@ await page.keyboard.press('Escape');await drawer.waitFor({state:'hidden'});
 const {checkViewerUi}=await import('./viewer-ui-browser-check.mjs');
 const viewerDeviceId=await page.evaluate(()=>window.__drawerSnapshot.devices.find(device=>device.name==='Bravo device').id);
 await checkViewerUi(browser,await page.context().cookies(),viewerDeviceId,browserName);
-const {checkParallelTransport}=await import('./parallel-transport-browser-check.mjs');await checkParallelTransport(browser,browserName);
+// Keep WebRTC last so a media failure still reports the other features.
 const {checkFileTransfers}=await import("./transfer-browser-check.mjs");await checkFileTransfers(browser,browserName);
 assert.equal(await detailButton.evaluate(el=>el===document.activeElement),true,'Device details did not return keyboard focus');
 await page.getByRole('button',{name:'Toggle navigation',exact:true}).click();await page.locator('.sidebar [data-view="billing"]').click();
@@ -220,6 +221,7 @@ if(browserName==='chromium'){
  await page.context().grantPermissions(['clipboard-read','clipboard-write']);await page.getByRole('button',{name:'Copy brief',exact:true}).click();
  await page.getByRole('status').getByText('Brief copied.',{exact:false}).waitFor();assert.match(await page.evaluate(()=>navigator.clipboard.readText()),/Test product brief/);
 }else console.log('Manual check still required: operating-system clipboard permissions for',browserName);
+await handleOwnerConfirmation(page);
 await page.goto('http://127.0.0.1:4178/__test/login');
 await page.getByRole('heading',{name:'Company & subscription',exact:true}).waitFor();
 await page.waitForFunction(()=>window.__drawerSnapshot?.ready===true);
@@ -312,4 +314,7 @@ import {checkViewerPopup} from './viewer-popup-browser-check.mjs';
 await checkViewerPopup(browser,browserName);
 const {checkQuickSupport}=await import("./quick-support-browser-check.mjs");
 await checkQuickSupport(browser,browserName);
-await browser.close();
+try {
+  const {checkParallelTransport}=await import('./parallel-transport-browser-check.mjs');
+  await checkParallelTransport(browser,browserName);
+} finally { await browser.close(); }

@@ -123,3 +123,4 @@ Check(failedInput.Code == "INPUT_ACTION_FAILED", "Failure results must contain f
 Console.WriteLine("Live input outcome policies passed: transient state, pause, approval, Windows rejection and no replay.");
 
 CaptureCacheChecks.Run();
+WindowsInputChecks.Run();
