@@ -402,6 +402,7 @@ export const accountEmailOutbox = sqliteTable("account_email_outbox", {
 ]);
 
 export const accountSignupRequests = sqliteTable("account_signup_requests", {
+  phase: text("phase").notNull().default("link"),
   tokenHash: text("token_hash").primaryKey().notNull(),
   email: text("email").notNull(),
   name: text("name").notNull(),
@@ -568,6 +569,7 @@ export const platformSupportGrants = sqliteTable("platform_support_grants", {
 ]);
 
 export const razorpaySubscriptions = sqliteTable("razorpay_subscriptions", {
+  trialEnd: integer("trial_end"),
   id: text("id").primaryKey().notNull(),
   mode: text("mode").notNull(),
   workspaceId: text("workspace_id").notNull().references(() => workspaces.id),

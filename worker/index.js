@@ -423,7 +423,7 @@ async function authenticateAdministrator(request, env) {
 }
 
 function mfa(env,ctx){return mfaService(env,{HttpError,json,parseBody,cleanText,randomToken,hashToken,requestIp,cookieValue,verifyPassword,passwordAttempt,securitySettings,ipAllowed,securityEvent,passwordPrincipal,base32Encode,totpStep,requireReauth,dummyHash:DUMMY_PASSWORD_HASH,encrypt:value=>encryptSecuritySecret(env,value),decrypt:value=>decryptSecuritySecret(env,value),notify:(kind,email)=>accountMail(env).notify(kind,email,ctx)});}
-function accountMail(env){return accountEmailService(env,{HttpError,json,parseBody,cleanText,randomToken,hashToken,requestIp,validPassword,hashPassword,passwordAttempt,encrypt:value=>encryptSecuritySecret(env,value),decrypt:value=>decryptSecuritySecret(env,value)});}
+function accountMail(env){return accountEmailService(env,{HttpError,json,startTrial:(workspaceId,body,req)=>onlineBilling(env,{HttpError,json,origin:new URL(req.url).origin,license:id=>saas(env).license(id)}).start({workspaceId},body),parseBody,cleanText,randomToken,hashToken,requestIp,validPassword,hashPassword,passwordAttempt,encrypt:value=>encryptSecuritySecret(env,value),decrypt:value=>decryptSecuritySecret(env,value)});}
 function teamInvite(env){return teamInvitations(env,{HttpError,json,parseBody,cleanText,randomToken,hashToken,hashPassword,validPassword,passwordAttempt,requireReauth,mail:accountMail(env),saas:saas(env),audit:(user,request,action,detail)=>securityEvent(env,user,request,action,detail)});}
 function subscriptionMail(env){return subscriptionReminders(env,{HttpError,json,parseBody,cleanText,randomToken,mail:accountMail(env),audit:(user,request,action,detail)=>securityEvent(env,user,request,action,detail)});}
 function enquiries(env){return productEnquiries(env,{HttpError,json,parseBody,randomToken,hashToken,requestIp,encrypt:v=>encryptSecuritySecret(env,v),decrypt:v=>decryptSecuritySecret(env,v),mail:accountMail(env),audit:(u,r,a,d)=>securityEvent(env,u,r,a,d)});}
@@ -4224,6 +4224,7 @@ async function router(request, env, ctx) {
   const invitationAction=pathname.match(/^\/api\/admin\/team-invitations\/([^/]+)\/(resend|revoke|correct)$/);
   if(invitationAction&&request.method==='POST')return teamInvite(env).change(request,await requireAdmin(request,env),decodeURIComponent(invitationAction[1]),invitationAction[2],ctx);
   if (pathname === "/api/auth/signup" && request.method === "POST") return accountMail(env).signup(request,ctx);
+  if (pathname === "/api/auth/verify-code" && request.method === "POST") return accountMail(env).verifyCode(request);
   if (pathname === "/api/auth/verify-email" && request.method === "POST") return accountMail(env).verify(request,ctx);
   if (pathname === "/api/auth/forgot-password" && request.method === "POST") return accountMail(env).forgot(request,ctx);
   if (pathname === "/api/admin/saas/email-status" && request.method === "GET") {const user=await requireAdmin(request,env);if(!user.platformAdmin||user.nativeLaunchId)throw new HttpError(403,'Only the platform administrator can review email delivery.');return json(await accountMail(env).status());}

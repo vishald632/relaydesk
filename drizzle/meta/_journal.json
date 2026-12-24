@@ -239,6 +239,13 @@
       "when": 1797984000000,
       "tag": "0033_razorpay_reconciliation",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "6",
+      "when": 1798070400000,
+      "tag": "0034_trial_mandates",
+      "breakpoints": true
     }
   ]
 }

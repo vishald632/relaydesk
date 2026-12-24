@@ -495,7 +495,7 @@
     {
       "path": "db/schema.ts",
       "encoding": "text-lf",
-      "sha256": "2f984e9f77f7e92c8c638970fcd72e61ff437ea9077eb0bab82ec916e20a9d17"
+      "sha256": "5d2bda25e15f9b7b628ead73e776d660827625de8acfdf1bf309548ad10bcf69"
     },
     {
       "path": "docs/release-testing.md",
@@ -515,7 +515,7 @@
     {
       "path": "docs/releases/razorpay-launch.md",
       "encoding": "text-lf",
-      "sha256": "b2e3c88a42e95fa8fcb73bca9d03957af15caad8a63a213f3b93efd24a29b8bb"
+      "sha256": "7e48e094742d7eef0ca53e469a95c591f1ceab9ccb72d26e9b45af5654e103e3"
     },
     {
       "path": "docs/releases/upgrade-2.5.51.md",
@@ -693,6 +693,11 @@
       "sha256": "887bb77cdb47b15d50947090b03e7f335a368d08f5c85b3a3eb992a80d8f11b9"
     },
     {
+      "path": "drizzle/0034_trial_mandates.sql",
+      "encoding": "text-lf",
+      "sha256": "230c1187b0e590378314563a4fd858dab9d719174944dff26767ead5ad6f5944"
+    },
+    {
       "path": "drizzle/meta/0013_snapshot.json",
       "encoding": "text-lf",
       "sha256": "e72964229ec9541ece22e0c27021cbdc49aaf4957489e80bd256d20609fd7967"
@@ -700,7 +705,7 @@
     {
       "path": "drizzle/meta/_journal.json",
       "encoding": "text-lf",
-      "sha256": "be3b7cd96acb20853e7dabf3e4054a42d491f9c6a8f055cacab23e96816d7a02"
+      "sha256": "db13dd59db6ad6e055d818054476d826e15be1fff67a0aa05049d98419c1f74a"
     },
     {
       "path": "frontend/admin/index.html",
@@ -795,7 +800,7 @@
     {
       "path": "frontend/admin/src/billing/OnlineBilling.tsx",
       "encoding": "text-lf",
-      "sha256": "70bcd7b0021a7be2c82a48c397606db7f7859206e7d50cda3a2e80fa8a6f767f"
+      "sha256": "f0b9b4996cf35ab199863e3aaf97d7a69b29eda0b176ae977214b285227a0444"
     },
     {
       "path": "frontend/admin/src/billing/PlanCatalog.tsx",
@@ -1030,7 +1035,7 @@
     {
       "path": "package.json",
       "encoding": "text-lf",
-      "sha256": "5dd5a29fb196f0930108d5fcd86f644880365130991b8c3c82d39cd0a5b5fea1"
+      "sha256": "23a5ef3c7d267a9a9741024be0be41eb26bb3172ba7763fce3b405cafb804eb2"
     },
     {
       "path": "scripts/account-email-browser-check.mjs",
@@ -1045,7 +1050,7 @@
     {
       "path": "scripts/build.mjs",
       "encoding": "text-lf",
-      "sha256": "7650400fc97645e5a9473648fdf07850b6ca3bd552f6edecec996dd7111267a5"
+      "sha256": "9dd2baf1ac49d769efa1f46345445358c864506f6932c53aa1839478a637b055"
     },
     {
       "path": "scripts/check-native-release-gates.mjs",
@@ -1250,7 +1255,7 @@
     {
       "path": "scripts/test-account-email-runtime.mjs",
       "encoding": "text-lf",
-      "sha256": "1b22df7334739f65eaabe1d6ce7ff487adb5439405e80cdc8d833ce4014cf423"
+      "sha256": "be681d62060c340bf9a17a0ee92e082c55fcec74505b4ee433dbe9763f41480a"
     },
     {
       "path": "scripts/test-account-email.mjs",
@@ -1541,6 +1546,11 @@
       "path": "scripts/test-transfer-client.mjs",
       "encoding": "text-lf",
       "sha256": "d015caa1beffd9c8b22241f1ca9093f3d791fff1da6cad01eb16203d4a5a8ec5"
+    },
+    {
+      "path": "scripts/test-trial-autopay.mjs",
+      "encoding": "text-lf",
+      "sha256": "78feebec874c27d6805bd6d934fa09a81aa676fa86eb5e616a7bde9a89bd89fb"
     },
     {
       "path": "scripts/test-trial-browser-local.mjs",
@@ -1840,12 +1850,12 @@
     {
       "path": "worker/account-email.js",
       "encoding": "text-lf",
-      "sha256": "83f4cdeb60af9dcdee3780b896c8c74e130561c8f87367fc7c9326319283b04b"
+      "sha256": "eba290171bb5bec02bfddc0282e479a204d06a3eaa710d80fde9bfa1ddd05993"
     },
     {
       "path": "worker/account-pages.js",
       "encoding": "text-lf",
-      "sha256": "22083b5a3fb88224ddcc48d8c3b4eda45a8a38838c947fa26c8c9a3fe33e3066"
+      "sha256": "667fd02b27e9ffa622dcaa00f86a8183de6ea98271ce906dcfdab1079fb4de03"
     },
     {
       "path": "worker/auth-pages.js",
@@ -1895,7 +1905,7 @@
     {
       "path": "worker/index.js",
       "encoding": "text-lf",
-      "sha256": "2bbf676417d56675ab9129e5aa79fdcbeb07703db9bf5144b48433c917d032f9"
+      "sha256": "63698b06ce33d681e64c82d6fc4e5f69b08c7b353f3e7c81081e0337569b175c"
     },
     {
       "path": "worker/input-hub.js",
@@ -1940,7 +1950,7 @@
     {
       "path": "worker/online-billing.js",
       "encoding": "text-lf",
-      "sha256": "11322d5a8bd7157a84f59d1aabd6ac52b8ad47c638e0afaf1a1a94d4d93702b2"
+      "sha256": "57a26332e7d72a94dceb336730e782ebd6c632bba067db489cb920a3b4be773a"
     },
     {
       "path": "worker/operation-reports.js",
@@ -1975,7 +1985,7 @@
     {
       "path": "worker/product-site.js",
       "encoding": "text-lf",
-      "sha256": "c352f9cc1ae6ccf6b35958f26e238ca3692b7ba2d8d9f9fc8c101622968174cc"
+      "sha256": "c2b478252367962ea557f1e0e06eb7b2f55b83ff5aabea1bacb7d4ab8d91385e"
     },
     {
       "path": "worker/quick-support.js",
@@ -2050,7 +2060,7 @@
     {
       "path": "worker/subscription-reminders.js",
       "encoding": "text-lf",
-      "sha256": "9ce146f2c66676d6a71d3bd74da3726c4b9a97920bd56a5ea4792918449820a7"
+      "sha256": "cdb94377b3bf22de765764d0d9c475e02aea7e135e0a0075d20ad8d825d89bbc"
     },
     {
       "path": "worker/team-invitations.js",
@@ -2076,6 +2086,11 @@
       "path": "worker/transfer-filenames.js",
       "encoding": "text-lf",
       "sha256": "d5700ab29ce9b2413e7a048455617ee52b3cbb585a026d00dc55bb0243beecd4"
+    },
+    {
+      "path": "worker/trial-page.js",
+      "encoding": "text-lf",
+      "sha256": "2dd5400cc5b1bad4bf66146ac3fe77302471ed9797876c60353ac18077c00583"
     },
     {
       "path": "worker/turn-credentials.js",

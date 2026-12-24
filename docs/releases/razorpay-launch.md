@@ -2,7 +2,7 @@
 
 ## Launch offer for approval
 
-Pilot with the existing **Starter** plan at a proposed **₹499 per month**, 10 enrolled devices, 2 active accounts including the administrator and the configured trial duration. Billing begins when the first paid charge is confirmed. Checkout shows the charge and the maximum number of payments before redirecting to Razorpay. Confirm the final price, tax treatment, customer terms and refund policy before publishing the paid offer. The seed and live price stay under the platform owner's control.
+Pilot with the existing **Starter** plan at a proposed **₹499 per month**, 10 enrolled devices, 2 active accounts including the administrator and a one-day public trial. Billing begins when the first paid charge is confirmed. Checkout shows the charge and the maximum number of payments before redirecting to Razorpay. Confirm the final price, tax treatment, customer terms and refund policy before publishing the paid offer. The seed and live price stay under the platform owner's control.
 
 ## Set up the test merchant
 
@@ -50,6 +50,15 @@ Pilot with the existing **Starter** plan at a proposed **₹499 per month**, 10 
 
 ## Integrated candidate
 
-The earlier preview results apply to the billing branch alone. Preserve the support migrations 0030 and 0031. Apply 0032 and 0033 only after comparing the target journal. Use a fresh preview if the earlier payment draft already occupies those numbers. Never repeat the payment tables on an existing preview.
+The earlier preview results apply to the billing branch alone. Preserve the support migrations 0030 and 0031. Apply 0032, 0033 and 0034 only after comparing the target journal. Use a fresh preview if the earlier payment draft already occupies those numbers. Never repeat the payment tables on an existing preview.
 
 Map each approved INR plan separately in RAZORPAY_PLANS. Starter, Team and Business can each use a merchant plan matching their configured price and interval. Leave unsupported plans unmapped. Checkout uses the subscription link returned by Razorpay. Eligible cards, UPI AutoPay and eMandate depend on merchant and bank support. A monthly subscription has up to 12 payments and a yearly one has up to 3. No price is set by the integration.
+
+## Email-first AutoPay signup
+
+Apply migrations through 0034 before enabling signup. Keep existing subscriptions unchanged. With verified email delivery, PUBLIC_SIGNUP_ENABLED and RAZORPAY_CHECKOUT_ENABLED both set to true, /signup offers every public, priced INR month or year plan mapped in RAZORPAY_PLANS. Confirm each mapping against the merchant dashboard. Plans without a valid mapping require sales contact. Disabling checkout restores the older manual signup flow. Disable public signup too if closing enrollment. Keep webhooks and cancellation available for existing subscribers.
+
+1. Run node scripts/test-trial-autopay.mjs for simulated email, authorisation, cancellation and payment events. Use an isolated test environment with a mail sink. Keep production email keys out of the preview.
+2. Verify a six-digit code within ten minutes. Review the selected price, payment count, first scheduled debit and cancellation terms. The ten-minute approval window starts after email verification. The first debit is scheduled 24 hours after that window closes. Approval may involve a refundable verification amount. Access opens once the merchant confirms authorisation. A late event can delay access.
+3. Using the actual test merchant, check hosted checkout and subscription.authenticated delivery. Verify the signed webhook or provider reconciliation activates only that workspace. Check the dashboard and test cancellation in Company & billing before the first debit. Confirm the mandate is cancelled at Razorpay.
+4. In a separate test workspace, verify the full charge and renewal against subscription.charged, including the amount and dates. Exercise failed payments, expiry, duplicate events and refunds. Confirm the payment method supports the scheduled start and required advance notice. Do not enable live checkout until these checks, pricing and customer terms are complete.
