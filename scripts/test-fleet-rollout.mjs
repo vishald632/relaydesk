@@ -21,6 +21,8 @@ const poll=device=>response('/api/agent/commands?agentId='+device.agentId,{heade
 const submit=(device,command,status)=>response('/api/agent/results?agentId='+device.agentId,{method:'POST',headers:headers(device),body:{commandId:command.id,status,message:'Synthetic '+status}});
 const jobState=async(id,cookie=owner)=>(await response(jobsPath,{cookie})).jobs.find(x=>x.id===id);
 
+await response(jobsPath,run(Array.from({length:201},(_,i)=>'bulk-'+i)),400);
+await response(jobsPath,post(owner,{operationType:'inventory-refresh',deviceIds:[online.agentId],maintenanceWindow:'tomorrow'}),400);
 const job=await response(jobsPath,run([online.agentId,offline.agentId]),202);
 assert.equal(job.queued,1);assert.equal(job.offline,1);
 const active=(await poll(online)).commands.find(x=>x.payload.automationJobId===job.id);
@@ -64,6 +66,7 @@ const offer=(device,current='2.6.18')=>response('/api/agent/native-update?agentI
 await response(rolloutPath,post(b.cookie,{enabled:true,rolloutPercent:100,autoPauseFailures:1}),403);
 await ring(online,'canary');await ring(offline,'hold');
 await policy(0);
+assert.equal((await offer(online,'2.6.14')).automatic,false,'Missing rollback package');
 const canary=await offer(online);
 assert.ok(canary.automatic);assert.equal(canary.version,future.version);assert.equal(canary.rollbackVersion,oldRelease.version);
 assert.equal((await offer(bravoDevice)).available,false);
@@ -95,3 +98,12 @@ assert.equal(state(),'rolled_back');
 assert.equal((await response(rolloutPath,{cookie:owner})).policy.enabled,false);
 console.log('PASS a simulated new-version heartbeat completes the attempt and a later rollback report corrects its status');
 console.log('PASS rollout roles, canary-only at 0%, eligible customer at 100%, hold exclusion, rollback offer, no reinstall and automatic pause');
+import worker from '../dist/server/index.js';
+sqlite.prepare("UPDATE agent_update_attempts SET status='installing',started_at=? WHERE id=?").run(Date.now()-25*60000,other.attemptId);
+await policy(100);
+const background=[];
+await worker.scheduled({cron:'*/5 * * * *'},env,{waitUntil:p=>background.push(p)});
+await Promise.all(background);
+assert.equal(state(),'failed');
+assert.equal(sqlite.prepare("SELECT enabled FROM agent_update_policy WHERE id='global'").get().enabled,0);
+console.log('Stalled installation paused rollout without an owner dashboard read.');

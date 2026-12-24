@@ -18,6 +18,8 @@ export function validatePreviewBuildBranch(env=process.env){
 const productionDatabase='218502ec-d2cd-4fc5-90f0-1de61e8397bd';
 const projectRoot=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const allowedFields=['schemaVersion','accountId','workerName','previewName','resourceName','databaseId','origin','bucketReady','keysCreated','deployed'];
+const previewBillingKeys=['RAZORPAY_MODE','RAZORPAY_CHECKOUT_ENABLED','RAZORPAY_KEY_ID','RAZORPAY_KEY_SECRET',
+  'RAZORPAY_WEBHOOK_SECRET','RAZORPAY_ACCOUNT_ID','RAZORPAY_PLANS'];
 
 export function validatePreviewResources(value,{pending=false}={}) {
   assert.ok(value&&typeof value==='object'&&!Array.isArray(value),'Preview resources must be an object');
@@ -45,10 +47,24 @@ export function validatePreviewResources(value,{pending=false}={}) {
 }
 
 export function validatePreviewSecrets(value) {
-  assert.deepEqual(Object.keys(value||{}).sort(),['BOOTSTRAP_TOKEN','RELAYDESK_SECURITY_KEY'],'Preview secrets must contain only a new security key and bootstrap token');
+  const keys=Object.keys(value||{});
+  const base=['BOOTSTRAP_TOKEN','RELAYDESK_SECURITY_KEY'];
+  const billing=keys.some(key=>previewBillingKeys.includes(key));
+  assert.deepEqual(keys.sort(),[...base,...(billing?previewBillingKeys:[])].sort(),'Use preview credentials and, optionally, the complete Razorpay test configuration');
   assert.match(value.BOOTSTRAP_TOKEN||'',/^[a-f0-9]{64}$/,'Invalid preview bootstrap token');
   assert.match(value.RELAYDESK_SECURITY_KEY||'',/^[A-Za-z0-9_-]{43}$/,'Invalid preview security key');
   assert.equal(Buffer.from(value.RELAYDESK_SECURITY_KEY,'base64url').length,32,'Invalid preview security key length');
+  if (billing) {
+    assert.ok(value.RAZORPAY_MODE==='test'&&['true','false'].includes(value.RAZORPAY_CHECKOUT_ENABLED),'Preview billing requires test mode and an explicit checkout switch');
+    assert.ok(typeof value.RAZORPAY_KEY_ID==='string'&&/^rzp_test_[A-Za-z0-9]+$/.test(value.RAZORPAY_KEY_ID),'Preview requires a Razorpay test key');
+    assert.ok(['RAZORPAY_KEY_SECRET','RAZORPAY_WEBHOOK_SECRET'].every(key=>typeof value[key]==='string'&&value[key].length>0&&value[key].length<=256),'Missing or invalid Razorpay secrets');
+    assert.ok(typeof value.RAZORPAY_ACCOUNT_ID==='string'&&/^acc_[A-Za-z0-9]+$/.test(value.RAZORPAY_ACCOUNT_ID),'Invalid Razorpay test account');
+    let plans;
+    try {plans=JSON.parse(value.RAZORPAY_PLANS)} catch {throw Error('Invalid Razorpay test plan mapping');}
+    assert.ok(plans&&typeof plans==='object'&&!Array.isArray(plans)&&Object.entries(plans).length>0&&Object.entries(plans).length<=30&&
+      Object.entries(plans).every(([id,plan])=>/^[A-Za-z0-9_-]{1,60}$/.test(id)&&typeof plan==='string'&&/^plan_[A-Za-z0-9]+$/.test(plan)),
+      'Invalid Razorpay test plan mapping');
+  }
   return value;
 }
 

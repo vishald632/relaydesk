@@ -25,8 +25,10 @@ try{
  assert.equal((await post('/api/auth/verify-email',{token:changed,password})).status,400);assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM workspaces').get().n,before);
  sqlite.prepare("UPDATE subscription_plans SET trial_days=14,public=1 WHERE id='starter'").run();
  assert.equal((await signup('paralleltrial@example.test')).status,202);const parallel=token();
- const results=await Promise.all([post('/api/auth/verify-email',{token:parallel,password}),post('/api/auth/verify-email',{token:parallel,password})]);assert.deepEqual(results.map(r=>r.status).sort(),[200,400]);
+ const results=await Promise.all([post('/api/auth/verify-email',{token:parallel,password,expiryReminders:true}),post('/api/auth/verify-email',{token:parallel,password,expiryReminders:true})]);assert.deepEqual(results.map(r=>r.status).sort(),[200,400]);
  const admin=sqlite.prepare("SELECT * FROM technicians WHERE email='paralleltrial@example.test'").get();assert.equal(admin.platform_admin,0);
+ const preference=sqlite.prepare("SELECT * FROM subscription_reminder_policies WHERE workspace_id=?").get(admin.workspace_id);
+ assert.equal(preference.enabled,1);assert.equal(preference.recipient_id,admin.id);
  const subscription=sqlite.prepare('SELECT * FROM workspace_subscriptions WHERE workspace_id=?').get(admin.workspace_id);assert.equal(subscription.status,'trialing');assert.ok(Math.abs(subscription.expires_at-subscription.updated_at-14*86400000)<1000);
  assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM workspaces').get().n,before+1);
  const status=await (await request('/api/admin/saas/email-status',{cookie:owner})).json();assert.equal(status.trialSignup.enabled,true);assert.equal(status.trialSignup.plan.trialDays,14);assert.ok(!JSON.stringify(status).includes('re_fake'));

@@ -114,7 +114,9 @@ export function accountEmailService(env,dep){
       stmt(`INSERT INTO technicians(id,user_id,email,name,role,status,created_at,workspace_id,platform_admin,password_hash,password_updated_at,email_verified_at) SELECT ?,?,?,?,'administrator','active',?,?,0,?,?,? WHERE ${guard}`,techId,userId,row.email,row.name,now,id,hash,now,now,tokenHash,operation),
       stmt(`INSERT INTO security_settings(id,session_timeout_minutes,sensitive_reauth_minutes,ip_allowlist,updated_at) SELECT ?,30,5,'',? WHERE ${guard}`,id,now,tokenHash,operation),
       stmt(`INSERT INTO recording_policies(id,enabled,retention_days,require_reason,allow_download,max_duration_minutes,updated_at) SELECT ?,0,7,1,0,30,? WHERE ${guard}`,id,now,tokenHash,operation),
-      stmt(`INSERT INTO subscription_events(id,workspace_id,actor_user_id,action,detail_json,created_at) SELECT ?,?,?,'trial.email_verified',?,? WHERE ${guard}`,randomToken('subevt',12),id,userId,JSON.stringify({planId:row.plan_id}),now,tokenHash,operation),
+      ...(body.expiryReminders===true ? [stmt(`INSERT INTO subscription_reminder_policies(workspace_id,enabled,recipient_id,updated_at,updated_by,change_id)
+        SELECT ?,1,?,?,?,? WHERE ${guard}`,id,techId,now,userId,operation,tokenHash,operation)] : []),
+      stmt(`INSERT INTO subscription_events(id,workspace_id,actor_user_id,action,detail_json,created_at) SELECT ?,?,?,'trial.email_verified',?,? WHERE ${guard}`,randomToken('subevt',12),id,userId,JSON.stringify({planId:row.plan_id,expiryReminders:body.expiryReminders===true}),now,tokenHash,operation),
     ];
     let result;try{result=await db.batch(statements)}catch(error){if(String(error.message).includes('UNIQUE'))throw invalid();throw error}
     if(!result[0].meta?.changes)throw invalid();

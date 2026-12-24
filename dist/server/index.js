@@ -1,4 +1,5 @@
 import {testBilling} from "./test-billing.js";
+import {onlineBilling,billingMode as razorpayMode} from "./online-billing.js";
 import {readBoundedBody,readBoundedJson} from './request-body.js';
 import {eventHistory} from './event-history.js';
 import {validateSecurityPolicy} from './security-policy.js';
@@ -1368,6 +1369,16 @@ async function pauseRolloutAfterFailures(env, targetVersion) {
     await dbRun(env, "UPDATE agent_update_policy SET enabled = 0, updated_at = ? WHERE id = 'global'", Date.now());
 }
 
+async function checkStalledUpdates(env, version) {
+  if (!version) return;
+  const now = Date.now();
+  await dbRun(env, `UPDATE agent_update_attempts SET status='failed', completed_at=?,
+    message='No healthy agent heartbeat within 20 minutes of starting the update.'
+    WHERE target_version=? AND status IN ('downloading','installing')
+    AND COALESCE(started_at,offered_at) < ?`, now,version,now-20*60_000);
+  await pauseRolloutAfterFailures(env,version);
+}
+
 async function rolloutEligible(env, device, release, policy) {
   if (!policy.enabled) return false;
   const assignment = await dbFirst(env, "SELECT ring FROM agent_update_assignments WHERE device_id = ?", device.id);
@@ -1391,15 +1402,23 @@ async function agentNativeUpdate(request, env, agentId, url) {
   const currentVersion = cleanText(url.searchParams.get("currentVersion"), 40);
   const release = await publishedNativeRelease(env);
   const policy = await updatePolicy(env);
+  if (policy.enabled && release) {
+    await checkStalledUpdates(env,release.version);
+    if (!(await updatePolicy(env)).enabled) policy.enabled=0;
+  }
   const eligible = release && await rolloutEligible(env, device, release, policy);
   let available = Boolean(release && eligible && parseVersion(currentVersion) && compareVersions(release.version, currentVersion) > 0);
-  let attempt = null, rollback = null;
+  let attempt = null;
+  const rollback = available ? await publishedNativeRelease(env,currentVersion) : null;
+  if (available && (!rollback || rollback.version !== currentVersion || !rollback.keys.length ||
+      (installerPublicationMode(env) === 'production' &&
+      (!releaseQualification(release).productionEligible || !releaseQualification(rollback).productionEligible)))) available=false;
   if (available) {
     const attemptId = randomToken("upd", 10);
     await dbRun(env, "INSERT INTO agent_update_attempts (id, device_id, from_version, target_version, status, offered_at) VALUES (?, ?, ?, ?, 'offered', ?) ON CONFLICT(device_id,target_version) DO NOTHING", attemptId, agentId, currentVersion, release.version, Date.now());
     attempt = await dbFirst(env, "SELECT id, status FROM agent_update_attempts WHERE device_id = ? AND target_version = ?", agentId, release.version);
     if (["failed", "rolled_back", "completed"].includes(attempt?.status)) available = false;
-    rollback = await publishedNativeRelease(env, currentVersion);
+
   }
   return json({
     available,
@@ -1593,9 +1612,6 @@ async function adminUpdateRollout(request, env, user) {
     await dbRun(env, "UPDATE agent_update_policy SET enabled = ?, rollout_percent = ?, auto_pause_failures = ?, updated_by = ?, updated_at = ? WHERE id = 'global'", enabled, rolloutPercent, autoPauseFailures, user.id, Date.now());
     await writeAudit(env, { actorType: "admin", actorId: user.id, action: "agent_update.rollout_changed", targetType: "fleet", targetId: "global", detail: { enabled: Boolean(enabled), rolloutPercent, autoPauseFailures } });
   }
-  if(user.platformAdmin) await dbRun(env, "UPDATE agent_update_attempts SET status = 'failed', message = 'No healthy agent heartbeat was received within 20 minutes.', completed_at = ? WHERE status IN ('offered','downloading','installing') AND offered_at < ?", Date.now(), Date.now() - 20 * 60_000);
-  const activeRelease = await dbFirst(env, "SELECT version FROM agent_update_releases WHERE active = 1 LIMIT 1");
-  if(user.platformAdmin) await pauseRolloutAfterFailures(env, activeRelease?.version);
   const [policy, release, counts, attempts] = await Promise.all([
     updatePolicy(env),
     publishedNativeRelease(env).catch(() => null),
@@ -2880,7 +2896,9 @@ async function fleetAutomations(request, env, user) {
   const operationType = cleanText(body.operationType, 80);
   const operation = APPROVED_OPERATIONS[operationType];
   if (!operation) throw new HttpError(400, "Choose an approved fleet operation.");
-  const deviceIds = [...new Set(Array.isArray(body.deviceIds) ? body.deviceIds.map((id) => cleanText(id, 80)).filter(Boolean) : [])].slice(0, 200);
+  const deviceIds = [...new Set(Array.isArray(body.deviceIds) ? body.deviceIds.map((id) => cleanText(id, 80)).filter(Boolean) : [])];
+  if (body.maintenanceWindow) throw new HttpError(400, "Fleet jobs run immediately. Future windows are unavailable.");
+  if (deviceIds.length > 200) throw new HttpError(400, "Choose up to 200 computers per job. No job was started.");
   if (!deviceIds.length) throw new HttpError(400, "Select at least one computer.");
   for (const id of deviceIds) {
     const selected = await ownedDevice(env, user, id, false, "control");
@@ -4100,6 +4118,18 @@ async function router(request, env, ctx) {
     const service=saas(env),license=await service.license(user.workspaceId);
     return json({role:user.role,platformAdmin:user.platformAdmin,name:user.name||user.email,workspace:{id:user.workspaceId,name:license.workspace_name},nextRoute:consoleLanding(user),entitlements:{active:service.entitled(license),features:planFeatures(license.features_json)}});
   }
+  if (pathname === "/api/billing/razorpay/webhook" && request.method === "POST")
+    return onlineBilling(env,{HttpError,json,origin:url.origin}).webhook(request);
+  if ((pathname === "/api/admin/billing/razorpay" && ["GET","POST"].includes(request.method)) ||
+      (pathname === "/api/admin/billing/razorpay/cancel" && request.method === "POST")) {
+    const user = await requireAdmin(request,env);
+    if (user.nativeLaunchId) throw new HttpError(403,"Use browser sign-in.");
+    requireRole(user,["administrator"]);
+    const billing = onlineBilling(env,{HttpError,json,origin:url.origin,license:id=>saas(env).license(id)});
+    if (request.method === "GET") return billing.status(user);
+    const body = await parseBody(request,4096);
+    return pathname.endsWith("/cancel") ? billing.cancel(user,body.id) : billing.start(user,body);
+  }
   if (pathname === "/api/billing/test/webhook" && request.method === "POST")
     return testBilling(env,{HttpError,json}).webhook(request);
   if (pathname === "/api/admin/billing/test" && ["GET","POST"].includes(request.method)) {
@@ -4257,7 +4287,7 @@ async function router(request, env, ctx) {
   if(companySetupRoute && request.method === "POST") { const user=await requireAdmin(request,env); requirePlatform(user);requireReauth(user);return saas(env,request,user).setupLink(request,user,decodeURIComponent(companySetupRoute[1])); }
 
   if (pathname === "/theme.js" && request.method === "GET") return new Response(themeScript,{headers:securityHeaders({"content-type":"text/javascript; charset=utf-8"})});
-  if (pathname === "/api/admin/release-readiness" && request.method === "GET") {const user=await requireAdmin(request,env);requirePlatform(user);const release=await activeInstaller(env),bootstrap=await activeInstaller(env,"bootstrap");return json({expectedAgentVersion:CURRENT_NATIVE_AGENT_VERSION,publishedVersion:release?.version||null,...releaseQualification(release),installerPublicationMode:installerPublicationMode(env),bootstrapReady:!!(release&&bootstrap?.fullSha256===release.sha256),realtimeConfigured:realtimeConfig(env).configured,durableSignaling:!!env.SIGNAL_HUB,onlinePayments:false,billingMode:'manual',retentionSchedule:'hourly'});}
+  if (pathname === "/api/admin/release-readiness" && request.method === "GET") {const user=await requireAdmin(request,env);requirePlatform(user);const release=await activeInstaller(env),bootstrap=await activeInstaller(env,"bootstrap");return json({expectedAgentVersion:CURRENT_NATIVE_AGENT_VERSION,publishedVersion:release?.version||null,...releaseQualification(release),installerPublicationMode:installerPublicationMode(env),bootstrapReady:!!(release&&bootstrap?.fullSha256===release.sha256),realtimeConfigured:realtimeConfig(env).configured,durableSignaling:!!env.SIGNAL_HUB,onlinePayments:Boolean(razorpayMode(env,url.origin)&&env.RAZORPAY_CHECKOUT_ENABLED==="true"),billingMode:razorpayMode(env,url.origin)||'manual',retentionSchedule:'hourly'});}
   if (pathname === "/api/admin/overview" && request.method === "GET") return adminOverview(env, await requireAdmin(request, env), url.searchParams);
   if (pathname === "/api/admin/connection-events" && request.method === "GET") return connectionEvents(env, await requireAdmin(request, env), url);
   const connectionEventRoute = pathname.match(/^\/api\/admin\/devices\/([^/]+)\/connection-events$/);
@@ -4411,6 +4441,16 @@ async function router(request, env, ctx) {
 
 export default {
   async scheduled(event, env, ctx) {
+    ctx.waitUntil((async()=>{
+      const active=await dbFirst(env, "SELECT version FROM agent_update_releases WHERE active = 1 LIMIT 1");
+      await checkStalledUpdates(env,active?.version);
+    })());
+    if (event.cron === '*/5 * * * *') ctx.waitUntil((async()=>{
+      try {
+        const result = await onlineBilling(env,{HttpError,json,origin:env.PUBLIC_APP_URL}).reconcile();
+        if (result.failed) console.warn("Razorpay reconciliation needs retry", {failed:result.failed, checked:result.checked});
+      } catch { console.warn("Razorpay reconciliation could not run"); }
+    })());
     ctx.waitUntil((async()=>{try{await subscriptionMail(env).queueDue();}catch{console.warn('Subscription reminder scheduling failed');}try{await accountMail(env).drain();}catch{console.warn('Account email retry failed');}if(event.cron==='*/5 * * * *')return;try{await accountMail(env).cleanup();await mfa(env).cleanup();await enquiries(env).cleanup();}catch{console.warn('Account email cleanup failed');}await cleanupExpiredRecordings(env);await cleanupExpiredTransfers(env);await dbRun(env,"DELETE FROM signal_messages WHERE id IN (SELECT id FROM signal_messages WHERE created_at < ? ORDER BY created_at LIMIT 500)",Date.now()-2*60*60*1000);await dbRun(env,"DELETE FROM password_tokens WHERE expires_at < ?",Date.now()-86400000);await dbRun(env,"DELETE FROM security_events WHERE event_type='password.attempt' AND created_at < ?",Date.now()-86400000);const expired=await dbAll(env,"SELECT workspace_id FROM workspace_subscriptions WHERE expires_at<=? OR status NOT IN ('active','trialing')",Date.now());for(const row of expired)await reconcileWorkspaceAccess(env,row.workspace_id);})());
   },
   async fetch(request, env, ctx) {

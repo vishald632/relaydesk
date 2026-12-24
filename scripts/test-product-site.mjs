@@ -18,6 +18,9 @@ for(const path of productPaths){
 sqlite.prepare("UPDATE subscription_plans SET name=?,price_minor=0,currency='INR',features_json=? WHERE id='mini'").run('<script>alert("catalog")</script>',JSON.stringify({remoteControl:false}));
 sqlite.prepare("UPDATE subscription_plans SET price_minor=12345,currency='INR',billing_interval='year' WHERE id='team'").run();
 const pricing=await(await request('/pricing')).text();assert.ok(pricing.includes('&lt;script&gt;alert(&quot;catalog&quot;)&lt;/script&gt;'));assert.ok(!pricing.includes('<script>alert("catalog")</script>'));
+assert.match(pricing,/active accounts including the administrator/);
+assert.match(pricing,/On-demand fleet jobs/);
+assert.doesNotMatch(pricing,/Scheduled automation/);
 assert.match(pricing,/₹0/);assert.match(pricing,/₹123\.45/);assert.match(pricing,/\/ year/);assert.match(pricing,/Not included/);assert.ok(!pricing.includes('Owner access'),'Private owner plan leaked');
 const offline=await request('/pricing','GET',{DB:{prepare(){throw Error('Database offline')}}});assert.equal(offline.status,200);assert.match(await offline.text(),/Request pricing/);
 for(const path of ['/join','/support']){const response=await request(path);assert.equal(response.status,200);assert.match(await response.text(),/id="joinForm"/);}

@@ -371,6 +371,7 @@ const canaryResponse = await request(`/api/admin/devices/${enrollment.agentId}/u
 assert.equal(canaryResponse.status, 200);
 const rolloutResponse = await request("/api/admin/update-rollout", {admin:true,method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({enabled:true,rolloutPercent:0,autoPauseFailures:1})});
 assert.equal(rolloutResponse.status, 200);
+await env.BUCKET.put("native-installers/releases/1.2.0.json",JSON.stringify({...nativeRelease,version:"1.2.0"}));
 const nativeUpdate = await request(`/api/agent/native-update?agentId=${enrollment.agentId}&currentVersion=1.2.0`, {
   headers: { authorization: `Bearer ${enrollment.config.secret}` },
 });

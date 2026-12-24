@@ -225,6 +225,20 @@
       "when": 1797811200000,
       "tag": "0031_shared_browser_input",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1797897600000,
+      "tag": "0032_razorpay_subscriptions",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1797984000000,
+      "tag": "0033_razorpay_reconciliation",
+      "breakpoints": true
     }
   ]
 }
