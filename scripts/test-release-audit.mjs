@@ -26,7 +26,13 @@ try {
   const next=JSON.parse(original);next.entries.push({idx:baseline.count,version:'6',when:next.entries.at(-1).when+1,tag:nextTag,breakpoints:true});
   await writeFile(journalPath,JSON.stringify(next));await writeFile(resolve(temporary,'drizzle/'+nextTag+'.sql'),'SELECT 1;\n');
   assert.equal((await inspectMigrations(temporary)).count,baseline.count+1,'A new additive migration with journal entry must be allowed');
-  const report=await inspectRelease(source);assert.equal(report.native.productionInstallerQualification,'not_verified');assert.equal(report.checkedInDefaults.publicSignup,'false');assert.equal(report.checkedInDefaults.adminMfaRequired,'false');
+  const report=await inspectRelease(source);assert.equal(report.native.productionInstallerQualification,'not_verified');
+  // Production enables Starter trials. Preview and staging have separate deny-by-default checks.
+  assert.equal(report.checkedInDefaults.publicSignup,'true');
+  const config = await readFile(resolve(source,'wrangler.toml'),'utf8');
+  assert.match(config,/^PUBLIC_SIGNUP_PLAN_ID = "starter"$/m);
+  assert.match(config,/^PUBLIC_APP_URL = "https:\/\/support\.printnexas\.com"$/m);
+  assert.equal(report.checkedInDefaults.adminMfaRequired,'false');
   await writeFile(journalPath,original);await rm(resolve(temporary,'drizzle/'+nextTag+'.sql'));
   for(const directory of ['worker','dist/server'])await cp(resolve(source,directory),resolve(temporary,directory),{recursive:true});
   for(const file of ['package.json','package-lock.json','agent/windows-native/Directory.Build.props','agent/windows-native/release-gates.json','wrangler.toml']){const path=resolve(temporary,file);await mkdir(resolve(path,'..'),{recursive:true});await cp(resolve(source,file),path);}
