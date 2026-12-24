@@ -49,6 +49,10 @@ $productionGateNames = @(
 $releaseGates = Get-Content "$PSScriptRoot\release-gates.json" -Raw | ConvertFrom-Json
 $allProductionGatesPassed = ($productionGateNames | Where-Object { -not $releaseGates.$_ }).Count -eq 0
 
+if ($signingProfile -eq 'user-supplied' -and $BuildMsi -and $allProductionGatesPassed -and !$env:RELAYDESK_TIMESTAMP_SERVER) {
+  throw 'Set RELAYDESK_TIMESTAMP_SERVER to the timestamp service supplied by your signing provider.'
+}
+
 if (-not (Get-Command dotnet.exe -ErrorAction SilentlyContinue)) {
   throw "The .NET 10 SDK is required to build RelayDesk Native Agent."
 }

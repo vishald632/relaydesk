@@ -1,13 +1,7 @@
 import {readBoundedBody} from "./request-body.js";
 
-const encoder = new TextEncoder();
-const patterns = {
-  plan: /^plan_[a-zA-Z0-9]+$/,
-  subscription: /^sub_[a-zA-Z0-9]+$/,
-  payment: /^pay_[a-zA-Z0-9]+$/,
-  account: /^acc_[a-zA-Z0-9]+$/,
-  event: /^[A-Za-z0-9_:-]{1,128}$/,
-};
+import {billingTestOrigin, razorpayIds as patterns, razorpayCheckoutUrl as checkoutUrl, verifyRazorpaySignature} from "./razorpay.js";
+
 const openStatus = "status NOT IN ('cancelled','completed','expired','failed')";
 const normalizedStates = {
   created:"created", authenticated:"authenticated", active:"active",
@@ -18,16 +12,8 @@ const subscriptionEvents = new Set(["subscription.authenticated","subscription.a
   "subscription.updated","subscription.pending","subscription.halted","subscription.paused","subscription.resumed",
   "subscription.cancelled","subscription.completed"]);
 const refundEvents = new Set(["refund.created","refund.processed","refund.failed"]);
-const testOrigin = /^(?:https:\/\/review-relaydesk-preview-[a-f0-9]{8}\.[a-z0-9-]+\.workers\.dev|https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?|https:\/\/[a-z0-9.-]+\.test)$/;
-const configured = env => testOrigin.test(env.PUBLIC_APP_URL || "") && env.TEST_BILLING_PROVIDER === "razorpay" && /^rzp_test_[A-Za-z0-9]+$/.test(env.RAZORPAY_KEY_ID || "") &&
+const configured = env => billingTestOrigin.test(env.PUBLIC_APP_URL || "") && env.TEST_BILLING_PROVIDER === "razorpay" && /^rzp_test_[A-Za-z0-9]+$/.test(env.RAZORPAY_KEY_ID || "") &&
   Boolean(env.RAZORPAY_KEY_SECRET && env.RAZORPAY_WEBHOOK_SECRET && patterns.account.test(env.RAZORPAY_TEST_ACCOUNT_ID || ""));
-
-function checkoutUrl(value) {
-  try {
-    const url=new URL(value);
-    return url.origin==="https://rzp.io"&&!url.username&&!url.password&&url.pathname.length>1?url.href:null;
-  } catch {return null}
-}
 
 function providerPlan(env,id) {
   try {
@@ -107,9 +93,7 @@ export function testBilling(env,{HttpError,json,license,fetcher=fetch}) {
     if(!/^[0-9a-f]{64}$/i.test(signature)||!patterns.event.test(eventId))
       throw new HttpError(400,"Invalid test payment notification.");
     const body=await readBoundedBody(request,65536,()=>new HttpError(413,"Test notification too large."));
-    const key=await crypto.subtle.importKey("raw",encoder.encode(env.RAZORPAY_WEBHOOK_SECRET),{name:"HMAC",hash:"SHA-256"},false,["verify"]);
-    const bytes=Uint8Array.from(signature.match(/../g),hex=>Number.parseInt(hex,16));
-    if(!await crypto.subtle.verify("HMAC",key,bytes,body))throw new HttpError(403,"Invalid test payment signature.");
+    if(!await verifyRazorpaySignature(env.RAZORPAY_WEBHOOK_SECRET,signature,body))throw new HttpError(403,"Invalid test payment signature.");
     let hook;
     try{hook=JSON.parse(new TextDecoder().decode(body))}catch{throw new HttpError(400,"Invalid test payment payload.")}
     if(hook?.account_id!==env.RAZORPAY_TEST_ACCOUNT_ID||!Number.isSafeInteger(hook.created_at)||hook.created_at<=0)

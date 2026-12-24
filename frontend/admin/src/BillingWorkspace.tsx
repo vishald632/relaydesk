@@ -1,4 +1,5 @@
 import { TestBilling } from "./billing/TestBilling";
+import { OnlineBilling } from "./billing/OnlineBilling";
 import {SubscriptionHealth,lifecycleFilters} from './billing/SubscriptionHealth';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { DashboardController } from "./types";
@@ -144,16 +145,17 @@ export function BillingWorkspace({active, controller,mode="legacy"}: {active: bo
   const visible = mode==="subscriptions"?companies:companies.filter(company => `${company.name} ${company.subscription.planName} ${company.subscription.status}`.toLowerCase().includes(search.toLowerCase()));
   return <div className="billing-workspace">
     <div className="section-intro"><h2>{({legacy:"Company & subscription",company:"Company & subscription",plans:"Plans & trials",subscriptions:"Manual subscriptions",create:"Create a customer company"})[mode]}</h2><Button disabled={busy} onClick={() => void refresh()}><Icon name="refresh"/>Refresh</Button></div>
-    <div className="billing-mode card"><Status tone="neutral">Subscription management</Status><p>{summary?.platformAdmin ? "Activations and renewals are managed here. Online checkout and automatic renewal are not configured." : "Your provider manages your subscription. Contact them for renewal or changes."}</p></div>
+    {summary?.platformAdmin && <div className="billing-mode card"><Status tone="neutral">Subscription management</Status><p>Manage company plans, access and manual renewals.</p></div>}
     {error && <div className="inline-error" role="alert">{error}<Button className="small" disabled={busy} onClick={() => void refresh()}>Retry</Button></div>}
     {!summary ? <Empty title={error ? "Subscription unavailable" : "Loading subscription…"}/> : <>
       {companyMode&&<section className="card billing-summary"><div><span className="eyebrow">Your company</span><h3>{summary.workspace.name}</h3><p>{summary.subscription.planName} · <Status tone={summary.subscription.active ? "good" : "danger"}>{summary.workspace.status === "suspended" ? "Company suspended" : summary.subscription.status}</Status></p><p>{summary.subscription.planId === "internal" ? "Owner access" : `Access ends ${exactTime(summary.subscription.expiresAt)} (your local time)`}</p></div>
         {summary.subscription.priceMinor!==null && <p>{(summary.subscription.priceMinor/100).toFixed(2)} {summary.subscription.currency} / {summary.subscription.billingInterval}</p>}<div className="usage-grid">{(["devices", "technicians"] as const).map(key => <div key={key}><strong>{summary.usage[key]} / {summary.subscription.limits[key]}</strong><span>{key === "devices" ? "Active devices" : "Enabled accounts"}</span><progress value={Math.min(summary.usage[key], summary.subscription.limits[key])} max={summary.subscription.limits[key]} aria-label={`${key} usage`}/></div>)}</div>
-        {!summary.subscription.active && <p className="inline-error">Remote connections and new enrollments are paused. Contact the platform administrator to renew this company’s access.</p>}
+        {!summary.subscription.active && <p className="inline-error">Remote connections and new enrollments are paused until this company’s access is renewed.</p>}
       </section>}
       {companyMode&&summary.subscription.planId!=="internal"&&<section className="card"><SubscriptionHealth subscription={summary.subscription} workspaceStatus={summary.workspace.status}/></section>}{companyMode&&<section className="card"><h3>Included features</h3><div className="plan-grid">{Object.entries(summary?.featureDefinitions??{}).filter(([key])=>summary.subscription.features[key]).map(([key,label])=><div key={key}>{label}</div>)}</div><p>Features are subject to your user role, device permissions and company policy.</p></section>}
       {summary.platformAdmin && plansMode && <PlanCatalog plans={summary.plans} busy={busy} edit={openPlan} create={trigger=>openPlan(undefined,trigger)}/>}
       {companyMode&&<TestBilling controller={controller} active={active}/>}
+      {companyMode&&<OnlineBilling controller={controller} active={active} refreshAccess={refresh}/>}
       {companyMode && summary.events.length > 0 && <details className="card"><summary>Subscription history</summary><div className="table-wrap"><table className="fleet-table"><thead><tr><th>Time</th><th>Action</th><th>Reference</th></tr></thead><tbody>{summary.events.map((event,index) => <tr key={`${event.createdAt}-${index}`}><td>{formatTime(event.createdAt)}</td><td>{event.action}</td><td>{typeof event.detail.reason === "string" ? event.detail.reason : typeof event.detail.planId === "string" ? event.detail.planId : "—"}</td></tr>)}</tbody></table></div></details>}
       {summary.platformAdmin && <>
         {readiness && <ReleaseReadinessCard readiness={readiness}/>}

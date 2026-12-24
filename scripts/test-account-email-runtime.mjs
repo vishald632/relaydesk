@@ -15,6 +15,7 @@ export default {async fetch(request){
 const runtime=new Miniflare({cf:false,workers:[{
  config:{name:'email-runtime',compatibilityDate:'2026-10-05',manifest:{mainModule:'email-runtime-fixture.mjs',modulesRoot:resolve('worker'),modules:{
   'email-runtime-fixture.mjs':{type:'esm',contents:script},
+  ...Object.fromEntries(await Promise.all(['online-billing.js','request-body.js','razorpay.js'].map(async name=>[name,{type:'esm',contents:await readFile('worker/'+name,'utf8')}]))),
   'subscription-reminder-state.js':{type:'esm',contents:await readFile('worker/subscription-reminder-state.js','utf8')},
   'account-email.js':{type:'esm',contents:await readFile('worker/account-email.js','utf8')}
  }}},
