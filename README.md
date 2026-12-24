@@ -77,3 +77,7 @@ Before preparing a release, read [PR 0 integration and migration audit](docs/rel
 ## Isolated Cloudflare previews
 
 Use [the preview setup guide](docs/isolated-previews.md) and `scripts/setup-preview.ps1` for a separate test Worker/D1/R2 environment. The guarded `npm run preview:deploy` command uses generated preview configuration and pinned Wrangler; it does not use the default production configuration or run a production deployment. Cloudflare authentication and preview-only build inputs are required.
+
+## Release testing
+
+Run `npm run test:release` and follow the [release rule and Windows acceptance checks](docs/release-testing.md) for the same commit and installer. The automated rehearsal runs on isolated fixtures. It never publishes an update.

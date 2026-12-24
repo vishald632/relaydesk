@@ -9,7 +9,7 @@ export const viewerControlScript = String.raw`
       var canTakeOver=Boolean(state.controlOwner)&&state.controlMode!=="controller"&&role==="administrator";
       takeover.hidden=!state.streaming||state.viewerReadOnly||(!canRetry&&!canTakeOver);
       takeover.disabled=!!state.controlPending;
-      takeover.textContent=canRetry&&!canTakeOver?"Acquire control":"Take control";
+      takeover.textContent=canRetry&&state.inputOsBlocked?"Retry input":canRetry&&!canTakeOver?"Acquire control":"Take control";
     }
     var button=$("viewerViewOnly");if(!button)return;
     var restricted=state.security&&state.security.current&&state.security.current.role==="viewer";
@@ -26,7 +26,7 @@ export const viewerControlScript = String.raw`
     state.sharedInput=Boolean(control.isController&&control.sharedInput);
     if(control.isController&&state.selected){liveInput.start(state.selected.id,recoveryAttempt)}
     else if(liveInput.deviceId)liveInput.stop();
-    var label=state.viewerReadOnly||restricted?"View only":typeof inputRecoveryPaused==="function"&&inputRecoveryPaused()?(state.inputRecoveryDeviceId?"Input reconnecting":"Input paused"):state.controlMode==="controller"?(state.sharedInput?"Shared keyboard and mouse":"You have control"):state.controlOwner?"Viewing · "+state.controlOwner.name+" controls":state.streaming?"Connecting control…":"Control available";
+    var label=state.viewerReadOnly||restricted?"View only":typeof inputRecoveryPaused==="function"&&inputRecoveryPaused()?(state.inputRecoveryDeviceId?"Input reconnecting":state.inputOsBlocked?"Windows blocked input":"Input paused"):state.controlMode==="controller"?(state.sharedInput?"Shared keyboard and mouse":"You have control"):state.controlOwner?"Viewing · "+state.controlOwner.name+" controls":state.streaming?"Connecting control…":"Control available";
     $("controlState").textContent=label;$("controlState").className="pill "+(state.controlMode==="controller"?"good":"warn");
     document.querySelectorAll('[data-key],#toolbarSendText').forEach(function(element){element.disabled=state.controlMode!=="controller"});
     document.querySelectorAll('#toolbarSetClipboard,#toggleClipboardSync,#sendLocalClipboard,#copyRemoteClipboard,#secureAttention,#privacyButton,#toolbarPrivacy,#blockInputButton,#toolbarInputPause,#runOperation').forEach(function(element){element.disabled=state.controlMode!=="controller"||state.sharedInput});
@@ -56,7 +56,7 @@ export const viewerControlScript = String.raw`
         if(!automatic)toast(error.message,true);
       }
     }finally{state.controlPending=false;syncViewerMode()}
-    if(!automatic&&control&&!control.isController&&!state.viewerReadOnly&&state.security&&state.security.current&&state.security.current.role==="administrator"&&confirm((control.controller&&control.controller.name||"Another technician")+" currently has control. Take over this device?"))return takeControl(true,false);
+    if(!automatic&&!state.inputOsBlocked&&control&&!control.isController&&!state.viewerReadOnly&&state.security&&state.security.current&&state.security.current.role==="administrator"&&confirm((control.controller&&control.controller.name||"Another technician")+" currently has control. Take over this device?"))return takeControl(true,false);
   }
   async function setViewerReadOnly(enabled){
     if(!state.selected)return;

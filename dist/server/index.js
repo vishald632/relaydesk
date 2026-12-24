@@ -1599,8 +1599,9 @@ async function adminUpdateRollout(request, env, user) {
   const [policy, release, counts, attempts] = await Promise.all([
     updatePolicy(env),
     publishedNativeRelease(env).catch(() => null),
-    dbAll(env, "SELECT COALESCE(agent_version, 'unknown') AS version, COUNT(*) AS count FROM devices WHERE workspace_id=? AND revoked_at IS NULL GROUP BY agent_version ORDER BY version",user.workspaceId),
-    dbAll(env, "SELECT a.status, COUNT(*) AS count FROM agent_update_attempts a JOIN devices d ON d.id=a.device_id WHERE d.workspace_id=? AND target_version = (SELECT version FROM agent_update_releases WHERE active = 1 LIMIT 1) GROUP BY a.status",user.workspaceId),
+    // The owner changes one global rollout. Only aggregated counts cross workspaces.
+    dbAll(env, "SELECT COALESCE(agent_version, 'unknown') AS version, COUNT(*) AS count FROM devices WHERE (? = 1 OR workspace_id=?) AND revoked_at IS NULL GROUP BY agent_version ORDER BY version",user.platformAdmin ? 1 : 0,user.workspaceId),
+    dbAll(env, "SELECT a.status, COUNT(*) AS count FROM agent_update_attempts a JOIN devices d ON d.id=a.device_id WHERE (? = 1 OR d.workspace_id=?) AND target_version = (SELECT version FROM agent_update_releases WHERE active = 1 LIMIT 1) GROUP BY a.status",user.platformAdmin ? 1 : 0,user.workspaceId),
   ]);
   return json({
     release: release ? { version: release.version, publishedAt: release.publishedAt, size: release.size, signingProfile: release.signingProfile } : null,
@@ -2847,10 +2848,33 @@ async function fleetAutomations(request, env, user) {
   if(request.method!=="GET")await saas(env).requireFeature(user.workspaceId,"automation");
   requireRole(user, ["administrator"]);requireReauth(user);
   if (request.method === "GET") {
-    await dbRun(env, "UPDATE automation_job_results SET status = COALESCE((SELECT status FROM operation_jobs WHERE operation_jobs.id = automation_job_results.operation_job_id), status), result_json = COALESCE((SELECT result_json FROM operation_jobs WHERE operation_jobs.id = automation_job_results.operation_job_id), result_json), updated_at = ? WHERE operation_job_id IS NOT NULL", Date.now());
-    const jobs = await dbAll(env, "SELECT * FROM automation_jobs WHERE workspace_id=? ORDER BY created_at DESC LIMIT 40",user.workspaceId);
-    const results = jobs.length ? await dbAll(env, "SELECT * FROM automation_job_results WHERE job_id IN (SELECT id FROM automation_jobs WHERE workspace_id=? ORDER BY created_at DESC LIMIT 40) ORDER BY updated_at DESC",user.workspaceId) : [];
-    return json({ approvedOperations: Object.entries(APPROVED_OPERATIONS).map(([id, value]) => ({ id, ...value })), jobs: jobs.map((job) => ({ id: job.id, name: job.name, operationType: job.operation_type, deviceIds: safeParse(job.device_ids_json, []), status: job.status, maintenanceWindow: job.maintenance_window, retryLimit: Number(job.retry_limit), createdAt: Number(job.created_at), results: results.filter((row) => row.job_id === job.id).map((row) => ({ deviceId: row.device_id, status: row.status, attempts: Number(row.attempts), result: safeParse(row.result_json, null), updatedAt: Number(row.updated_at) })) })) });
+    // Reading a dashboard must not rewrite every customer's result timestamps.
+    const jobs = await dbAll(env, "SELECT * FROM automation_jobs WHERE workspace_id=? ORDER BY created_at DESC, id LIMIT 40", user.workspaceId);
+    const now = Date.now();
+    const results = jobs.length ? await dbAll(env, `SELECT r.job_id, r.device_id, r.attempts,
+      CASE WHEN o.status IN ('pending','running') AND o.expires_at < ? THEN 'expired'
+           ELSE COALESCE(o.status, r.status) END AS status,
+      COALESCE(o.result_json, r.result_json) AS result_json,
+      COALESCE(o.completed_at, o.started_at, r.updated_at) AS updated_at
+      FROM automation_job_results r LEFT JOIN operation_jobs o ON o.id=r.operation_job_id AND o.device_id=r.device_id
+      WHERE r.job_id IN (SELECT id FROM automation_jobs WHERE workspace_id=? ORDER BY created_at DESC, id LIMIT 40)
+      ORDER BY updated_at DESC`, now, user.workspaceId) : [];
+    return json({
+      approvedOperations: Object.entries(APPROVED_OPERATIONS).map(([id, value]) => ({ id, ...value })),
+      jobs: jobs.map(job => {
+        const deviceIds = safeParse(job.device_ids_json, []);
+        const rows = results.filter(row => row.job_id === job.id);
+        const done = rows.length > 0 && rows.length === deviceIds.length &&
+          rows.every(row => ["completed","failed","denied","offline","expired"].includes(row.status));
+        const status = job.status === "running" && done
+          ? rows.every(row => row.status === "completed") ? "completed" : "needs_attention"
+          : job.status;
+        return { id: job.id, name: job.name, operationType: job.operation_type, deviceIds, status,
+          maintenanceWindow: job.maintenance_window, retryLimit: Number(job.retry_limit), createdAt: Number(job.created_at),
+          results: rows.map(row => ({ deviceId: row.device_id, status: row.status, attempts: Number(row.attempts),
+            result: safeParse(row.result_json, null), updatedAt: Number(row.updated_at) })) };
+      })
+    });
   }
   const body = await parseBody(request);
   const operationType = cleanText(body.operationType, 80);
@@ -2864,7 +2888,7 @@ async function fleetAutomations(request, env, user) {
   }
   await saas(env).requireAccess(user.workspaceId);
   const jobId = randomToken("auto", 12); const now = Date.now(); const name = cleanText(body.name || operation.label, 120);
-  await dbRun(env, "INSERT INTO automation_jobs (id, name, operation_type, device_ids_json, status, maintenance_window, retry_limit, created_by, created_at, started_at, workspace_id) VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?)", jobId, name, operationType, JSON.stringify(deviceIds), cleanText(body.maintenanceWindow, 100) || null, Math.round(clamp(body.retryLimit, 0, 5, 2)), user.id, now, now, user.workspaceId);
+  await dbRun(env, "INSERT INTO automation_jobs (id, name, operation_type, device_ids_json, status, maintenance_window, retry_limit, created_by, created_at, started_at, workspace_id) VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?)", jobId, name, operationType, JSON.stringify(deviceIds), cleanText(body.maintenanceWindow, 100) || null, 0, user.id, now, now, user.workspaceId);
   let queued = 0;
   for (const deviceId of deviceIds) {
     const device = await ownedDevice(env, user, deviceId, false, "control");
@@ -2883,7 +2907,7 @@ async function fleetAutomations(request, env, user) {
     await notifySignalHub(env, deviceId, { type: "command.available", commandId, createdAt: now }); queued += 1;
   }
   await writeAudit(env, { actorType: "admin", actorId: user.id, action: "automation.started", targetType: "automation_job", targetId: jobId, detail: { name, operationType, deviceCount: deviceIds.length, queued } });
-  return json({ id: jobId, status: "running", queued, offline: deviceIds.length - queued, message: `${operation.label} queued on ${queued} computer${queued === 1 ? "" : "s"}.` }, { status: 202 });
+  return json({ id: jobId, status: queued ? "running" : "needs_attention", queued, offline: deviceIds.length - queued, message: `${operation.label} queued on ${queued} computer${queued === 1 ? "" : "s"}.` }, { status: 202 });
 }
 
 function normalizeMacAddress(value) {

@@ -1,4 +1,4 @@
-# Windows Agent 2.6.19 release candidate
+# Windows Agent 2.6.20 release candidate
 
 Version 2.6.11 adds authenticated live signaling, earlier ICE publication when a public/relay candidate is available, and startup stage timings. See [the speed-testing guide](../../STARTUP-SPEED-2.6.11.md). Version 2.6.6 packages one private runtime shared by the remote desktop agent, service and watchdog. The technician viewer is a separate optional ZIP. See [the packaging guide](../../PACKAGING-2.6.6.md). Version 2.6.5 fixed service pipe permissions. Version 2.6.4 added approved DNS flush and service configuration repair through authenticated service IPC. Version 2.6.3 added staged automatic updates and rollback. See [the automatic-update guide](../../AUTO-UPDATES-2.6.3.md).
 
@@ -6,7 +6,7 @@ See [viewer upgrade and testing guide](../../VIEWER-UPGRADE-2.6.0.md) for the cu
 
 # RelayDesk Native Windows Agent
 
-This directory contains RelayDesk Native Agent 2.6.19: a .NET 10 Windows desktop agent, native Host Viewer, one-file installer source, staged signed updater, connection supervisor, borderless DXGI Desktop Duplication capture with Windows Graphics Capture fallback, native H.264 WebRTC publishing, and a LocalSystem Windows service that supervises the signed per-user desktop worker. The required x64 `mrwebrtc.dll` native runtime is explicitly packaged beside the desktop worker.
+This directory contains RelayDesk Native Agent 2.6.20: a .NET 10 Windows desktop agent, native Host Viewer, one-file installer source, staged signed updater, connection supervisor, borderless DXGI Desktop Duplication capture with Windows Graphics Capture fallback, native H.264 WebRTC publishing, and a LocalSystem Windows service that supervises the signed per-user desktop worker. The required x64 `mrwebrtc.dll` native runtime is explicitly packaged beside the desktop worker.
 
 Version 2.5.6 fixes native local-input filtering and allows simultaneous privacy/input protection. See [privacy/input validation](../../PRIVACY-INPUT-2.5.6.md) before use.
 

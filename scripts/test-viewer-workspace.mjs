@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
+import { normalizeLiveInput } from '../worker/live-input.js';
 import { adminUiDefinition } from '../worker/pages.js';
 import { capabilitiesFor, supportsCommand, supportsOperation, matchingWakeAdapter } from '../worker/device-capabilities.js';
 const old = {agent_version:'2.5.9'};
@@ -84,7 +85,7 @@ commands.length=0;state.streaming=true;surface.fire('pointerdown',{pointerType:'
 // Mac Command clipboard shortcuts map to Ctrl while sync is on, and release
 // the exact modifier even if sync is disabled before keyup.
 const keyboardSurface=new Surface();context.navigator.platform='MacIntel';state.clipboardEnabled=true;let pasteCount=0;context.pasteLocalClipboardToRemote=()=>{pasteCount++};
-vm.runInContext(adminUiDefinition.controller.split('\n').find(line=>line.startsWith('  function installKeyboardCapture(')),context);context.installKeyboardCapture(keyboardSurface);
+vm.runInContext(script.slice(script.indexOf('  function installKeyboardCapture('),script.indexOf('  $("pointerMode").onclick=')),context);context.installKeyboardCapture(keyboardSurface);
 commands.length=0;
 state.screenSwitchPending=true;
 keyboardSurface.fire('keydown',{key:'a',code:'KeyA'});
@@ -144,3 +145,25 @@ let bounds=geometryImage.getBoundingClientRect();assert.equal(bounds.left+bounds
 geometryContext.setViewerZoom(.1);assert.equal(geometryState.viewerZoom,.1,'Phone zoom jumps to the old 25% minimum');
 geometryState.scaleMode='fill';geometryContext.fitViewer();assert.equal(geometryState.scaleMode,'fit');assert.equal(geometryImage.style.width,'312px');
 console.log('Mobile geometry passed: padded fit, 4K screen, anchored pinch, small scale and Fit after Fill.');
+
+// A single malformed key used to tear down both pointer and keyboard input.
+commands.length=0;state.controlMode='controller';state.clipboardEnabled=false;
+function keystroke(key,code,extra={}){
+  for(const event of ['keydown','keyup'])keyboardSurface.fire(event,{key,code,...extra});
+}
+for(const name of ['CapsLock','ScrollLock','NumLock','AudioVolumeUp','Unidentified','Dead','Process','F24'])keystroke(name,name);
+keystroke('a','KeyA',{isComposing:true});
+assert.equal(commands.length,0,'Unsupported keys or IME composition entered the input stream');
+keystroke('@','Digit2');keystroke('Unidentified','KeyB');keystroke('é','');keystroke('a','KeyA');
+assert.deepEqual(commands.map(x=>x.key||x.text),['2','2','B','B','é','A','A']);
+for(const down of ['ShiftLeft','ShiftRight'])keyboardSurface.fire('keydown',{key:'Shift',code:down});
+keyboardSurface.fire('keyup',{key:'Shift',code:'ShiftLeft'});
+assert.equal(commands.at(-1).pressed,true,'Releasing one Shift released both');
+win.fire('blur');const countAfterBlur=commands.length;
+keyboardSurface.fire('keyup',{key:'Shift',code:'ShiftRight'});
+assert.equal(commands.length,countAfterBlur,'Late keyup sent a duplicate release');
+assert.equal(commands.at(-1).pressed,false);
+for(const payload of commands)normalizeLiveInput(payload);
+commands.length=0;surface.fire('pointerdown',{pointerType:'mouse'});surface.fire('pointerup',{pointerType:'mouse'});
+assert.equal(commands.at(-1).action,'click');
+console.log('Remote keyboard compatibility passed, including unsupported keys, scan codes, shifted digits, overlapping modifiers and a following click.');
