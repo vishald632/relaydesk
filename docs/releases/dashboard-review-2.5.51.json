@@ -1145,7 +1145,7 @@
     {
       "path": "scripts/owner-console-browser-check.mjs",
       "encoding": "text-lf",
-      "sha256": "cbca4aa165db4b2fe264701567f83b14ad92888c099ea8f34f7bd855cf7c227b"
+      "sha256": "fc84010b0b7e5082fd1635097cf9b39801478fe3dcf04cfa559c9cff7f68d10c"
     },
     {
       "path": "scripts/parallel-transport-browser-check.mjs",
@@ -1205,7 +1205,7 @@
     {
       "path": "scripts/saas-browser-test.mjs",
       "encoding": "text-lf",
-      "sha256": "100799f7bc7f4755c9b81e92f8deeb788f6146fe84013a9970b16d8808f33614"
+      "sha256": "cc1eaccda67ad34de32b0bc5031135731c0d8e7179bee8a1111d0487e5464279"
     },
     {
       "path": "scripts/security-workspaces-browser-check.mjs",

@@ -11,7 +11,7 @@ import {checkCompanySetup} from './company-setup-browser-check.mjs';
 import {checkEmailDelivery} from './email-delivery-browser-check.mjs';
 import {checkTeamInvitations} from './team-invitations-browser-check.mjs';
 import {checkTrialOnboarding} from './trial-onboarding-browser-check.mjs';
-import {checkOwnerConsole} from './owner-console-browser-check.mjs';
+import {checkOwnerConsole,handleOwnerConfirmation} from './owner-console-browser-check.mjs';
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 await mkdir('test-results',{recursive:true});
@@ -221,14 +221,7 @@ if(browserName==='chromium'){
  await page.context().grantPermissions(['clipboard-read','clipboard-write']);await page.getByRole('button',{name:'Copy brief',exact:true}).click();
  await page.getByRole('status').getByText('Brief copied.',{exact:false}).waitFor();assert.match(await page.evaluate(()=>navigator.clipboard.readText()),/Test product brief/);
 }else console.log('Manual check still required: operating-system clipboard permissions for',browserName);
-// A long browser run can outlast the five-minute confirmation. Use the
-// normal dialog for the disposable owner without changing the session policy.
-const confirmation=page.getByRole('dialog',{name:'Confirm sensitive action',exact:true});
-await page.addLocatorHandler(confirmation,async dialog=>{
-  assert.equal(new URL(page.url()).origin,'http://127.0.0.1:4178');
-  await dialog.getByLabel('Current password',{exact:true}).fill('Beta-test-password-2026!');
-  await dialog.getByRole('button',{name:'Confirm identity',exact:true}).click();
-});
+await handleOwnerConfirmation(page);
 await page.goto('http://127.0.0.1:4178/__test/login');
 await page.getByRole('heading',{name:'Company & subscription',exact:true}).waitFor();
 await page.waitForFunction(()=>window.__drawerSnapshot?.ready===true);
