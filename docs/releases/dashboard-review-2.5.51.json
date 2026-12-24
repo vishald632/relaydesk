@@ -520,7 +520,7 @@
     {
       "path": "docs/releases/upgrade-2.5.51.md",
       "encoding": "text-lf",
-      "sha256": "74eea4a66285d41196df7f74073b1ac4c84ff8d9fc031081920728e017a31490"
+      "sha256": "dc79f4102da8251a9419720f0151498c021a1d94cc4174b82c9be231be287a6f"
     },
     {
       "path": "drizzle/0000_relaydesk_core.sql",
@@ -1370,7 +1370,7 @@
     {
       "path": "scripts/test-monitor-selection.mjs",
       "encoding": "text-lf",
-      "sha256": "c12803c0f7599d73158e0be08ee37a2136d5b229d21f9a945de654b8b0f26ffa"
+      "sha256": "2488e87d69f03542cb5f895180d0d3f5f59100edda975bf54e4f1fae4d0a2d9b"
     },
     {
       "path": "scripts/test-offline-installer.mjs",
@@ -1955,7 +1955,7 @@
     {
       "path": "worker/pages.js",
       "encoding": "text-lf",
-      "sha256": "c720959ae5f11521d12b4e2c86b9b2d23c7b5dc4609ad38e742cca6bfae8386e"
+      "sha256": "678827e7736c6ed34cb3260490e1ff9b1c08b0668309c455e61dea98ba9023a3"
     },
     {
       "path": "worker/password-hash.js",

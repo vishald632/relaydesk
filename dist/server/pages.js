@@ -711,12 +711,30 @@ ${viewerLifecycleScript}
   }
   function observeMonitorFrame(operation,capture){
     var video=$("realtimeScreen");
-    var frameAvailable=function(){
-      if(!currentMonitorSwitch(operation)||operation.capture!==capture)return;
+    var frameAvailable=function(now,metadata){
+      if(!currentMonitorSwitch(operation)||operation.capture!==capture||capture.recorded||
+        capture.target!==operation.desired||operation.retry)return;
+      // WebRTC may still present video buffered before the switch request.
+      if(Number.isFinite(metadata?.captureTime)&&metadata.captureTime<capture.requestTime){
+        capture.frameHandle=video.requestVideoFrameCallback(frameAvailable);
+        return;
+      }
       clearMonitorObservation(operation);
       capture.nextFrameMs=Date.now()-capture.startedAt;
-      capture.canConfirm=true;
-      capture.label=state.controlMode==="controller"?"Video receiving. Resume input when you see the selected screen.":"Video receiving on the selected screen.";
+      var controller=state.controlMode==="controller"&&!state.viewerReadOnly;
+      var verified=capture.confirmation===true&&capture.ready&&capture.revision>0&&capture.generation>0&&
+        Number(operation.context.monitorReady?.monitorRevision)===Number(capture.revision);
+      if(verified&&controller&&capture.hadControl){
+        operation.inputPaused=false;
+        capture.label="Video receiving on the selected screen.";
+        // Keep focus in a text field or dialog if the operator moved there while waiting.
+        var focused=window.document?.activeElement;
+        if(focused&&(focused===window.document.body||focused.closest?.("#monitorStrip"))&&
+          !window.document.hidden&&!video.hidden)video.focus?.({preventScroll:true});
+      }else{
+        capture.canConfirm=true;
+        capture.label=controller?"Video receiving. Resume input when you see the selected screen.":"Video receiving on the selected screen.";
+      }
       monitorProgress(operation);
       recordMonitorTiming(capture,capture.confirmation?"frame_observed":"legacy_frame_observed");
     };
@@ -750,7 +768,8 @@ ${viewerLifecycleScript}
         monitorCaptureReady(operation.context,status.monitorCapture);
       }catch{}
       if(currentMonitorSwitch(operation)&&operation.capture===capture&&!capture.ready&&!capture.recorded)pollMonitorCapture(operation,capture);
-    },1200);
+    },capture.polled?1200:350);
+    capture.polled=true;
   }
   function syncMonitorSelection(monitorId,busy){
     $("monitorSelect").value=monitorId;
@@ -796,6 +815,7 @@ ${viewerLifecycleScript}
           operation.retry=false;
           clearMonitorObservation(operation);
           const capture={target:target,startedAt:operation.requestedAt,
+            requestTime:window.performance?.now(),hadControl:state.controlMode==="controller"&&!state.viewerReadOnly,
             queueMs:Math.max(0,Date.now()-operation.requestedAt),label:"Switching screen…"};
           operation.capture=capture;
           try{

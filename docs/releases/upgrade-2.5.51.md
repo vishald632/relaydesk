@@ -2,7 +2,7 @@
 
 ## What changed
 
-- Browser and native Windows viewers pause input when the selected display changes. Resume input after you recognize the new screen. Existing video transport stays open while switching. The browser can recover the agent's capture confirmation through the Worker and preserves the latest valid choice when an earlier request fails.
+- During a browser switch, existing controllers resume automatically after a matching capture acknowledgement and a new video frame. Older agents, browsers without frame callbacks, snapshots and the native Windows viewer still require visual confirmation. View-only sessions remain read-only. Existing video transport stays open while switching. The browser can recover the agent's capture confirmation through the Worker and preserves the latest valid choice when an earlier request fails.
 - Quick Support creates a one-time link for a consent-based session. The customer can chat before sharing. Cancelled screen selection preserves the chat, and a failed send preserves the draft. The technician can end the session from the Quick Support page.
 - The Devices page requests one page at a time. Totals and filters cover the whole authorized fleet. The latest selected device remains accessible while you page through the list.
 - Diagnostics shows recent connection times, screen change failures and reconnect outcomes. Browser frame timing measures frame arrival. The technician confirms the display visually.

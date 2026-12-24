@@ -186,7 +186,7 @@ console.log('Monitor readiness passed: accepted/capture/browser stages, stale re
 }
 console.log('Monitor timing passed: queued selection, repeated clicks, partial browser timings and bounded older-agent history.');
 
-// A matching video callback exposes confirmation while input stays paused.
+// A verified frame restores existing control without a second user action.
 {
  const f=fixture();
  f.select.value='display-1';const pending=f.select.onchange();
@@ -195,9 +195,25 @@ console.log('Monitor timing passed: queued selection, repeated clicks, partial b
  f.context.monitorCaptureReady(f.state.realtimeContext,{type:'monitor.capture_ready',generation:8,monitorId:'display-1',monitorRevision:601});
  assert.equal(f.confirm.hidden,true);
  f.frameCallbacks[0]();
- assert.equal(f.context.monitorInputPaused(),true);
- assert.equal(f.confirm.hidden,false);
- f.context.confirmVisibleMonitor();
+ assert.equal(f.confirm.hidden,true);
+ assert.equal(f.context.monitorInputPaused(),false);
+}
+for(const mode of ['legacy','lost','shared','stale','timeout','readonly']){
+ const f=fixture();
+ f.context.window.performance={now:()=>100};
+ f.state.sharedInput=mode==='shared';
+ if(mode==='readonly')f.state.controlMode='view-only';
+ f.select.value='display-1';const pending=f.select.onchange();
+ f.pending[0].resolve({ok:true,generation:8,monitorRevision:602,captureConfirmation:mode!=='legacy'});await pending;
+ if(mode!=='legacy')f.context.monitorCaptureReady(f.state.realtimeContext,{type:'monitor.capture_ready',generation:8,monitorId:'display-1',monitorRevision:602});
+ if(mode==='lost')f.state.controlMode='view-only';
+ if(mode==='timeout')[...f.timers.values()][0]();
+ f.frameCallbacks[0](120,{captureTime:mode==='stale'?90:110});
+ assert.equal(f.context.monitorInputPaused(),mode!=='shared',mode);
+ assert.equal(f.confirm.hidden,mode!=='legacy',mode);
+ if(mode==='legacy')f.context.confirmVisibleMonitor();
+ else if(mode==='stale')f.frameCallbacks[1](140,{captureTime:125});
+ else continue;
  assert.equal(f.context.monitorInputPaused(),false);
 }
 {
