@@ -371,6 +371,14 @@ const canaryResponse = await request(`/api/admin/devices/${enrollment.agentId}/u
 assert.equal(canaryResponse.status, 200);
 const rolloutResponse = await request("/api/admin/update-rollout", {admin:true,method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({enabled:true,rolloutPercent:0,autoPauseFailures:1})});
 assert.equal(rolloutResponse.status, 200);
+const missingRecovery = await request(`/api/agent/native-update?agentId=${enrollment.agentId}&currentVersion=1.2.0`, {
+  headers: {authorization: `Bearer ${enrollment.config.secret}`},
+});
+assert.equal((await missingRecovery.json()).available, false);
+const recoveryBytes = new Uint8Array([77,90,1,2,0]);
+const recoveryRelease = {...nativeRelease, version:"1.2.0", size:recoveryBytes.length, sha256:createHash("sha256").update(recoveryBytes).digest("hex"), keys:["native-installers/chunks/recovery-1"]};
+await env.BUCKET.put(recoveryRelease.keys[0], recoveryBytes);
+await env.BUCKET.put("native-installers/releases/1.2.0.json", JSON.stringify(recoveryRelease));
 const nativeUpdate = await request(`/api/agent/native-update?agentId=${enrollment.agentId}&currentVersion=1.2.0`, {
   headers: { authorization: `Bearer ${enrollment.config.secret}` },
 });
@@ -383,6 +391,11 @@ assert.match(nativeUpdateBody.downloadUrl, /^https:\/\/example\.test\/api\/agent
 assert.equal(nativeUpdateBody.sha256, nativeRelease.sha256);
 assert.equal(nativeUpdateBody.publisherThumbprint, nativeRelease.publisherThumbprint);
 assert.equal(nativeUpdateBody.automatic, true);
+assert.equal(nativeUpdateBody.rollbackVersion, recoveryRelease.version);
+const recoveryUrl = new URL(nativeUpdateBody.rollbackDownloadUrl);
+const recoveryDownload = await request(recoveryUrl.pathname + recoveryUrl.search);
+assert.equal(recoveryDownload.status,200);
+assert.deepEqual(new Uint8Array(await recoveryDownload.arrayBuffer()),recoveryBytes);
 assert.match(nativeUpdateBody.attemptId, /^upd_/);
 assert.ok(Number.isFinite(nativeUpdateBody.publishedAt));
 const updateUrl = new URL(nativeUpdateBody.downloadUrl);

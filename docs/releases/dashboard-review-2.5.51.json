@@ -1575,7 +1575,7 @@
     {
       "path": "scripts/test-worker-api.mjs",
       "encoding": "text-lf",
-      "sha256": "838b77c3c73573933824949ac4b3d666615834bbe54ac69f79269829d75ee9d3"
+      "sha256": "36428de9bcbf40b4c13d2e71a2defdd28673e39cfbaa6e023418073d560bf100"
     },
     {
       "path": "scripts/transfer-browser-check.mjs",
