@@ -9,7 +9,7 @@ namespace RelayDesk.Setup;
 
 internal static class Program
 {
-    public const string ProductVersion = "2.6.21";
+    public const string ProductVersion = "2.6.22";
 
     [STAThread]
     private static int Main(string[] args)
@@ -83,69 +83,90 @@ internal static class Program
 internal sealed class SetupForm : Form
 {
     private string? _enrollmentConfig;
-    private readonly TextBox _code = new() { CharacterCasing = CharacterCasing.Upper, MaxLength = 8, Width = 270, Font = new Font("Consolas", 18, FontStyle.Bold), TextAlign = HorizontalAlignment.Center };
-    private readonly CheckBox _consent = new() { AutoSize = true, Text = "I approve persistent remote-support access on this computer." };
-    private readonly Button _install = new() { Text = "Install RelayDesk", Width = 160, Height = 38 };
-    private readonly Label _status = new() { AutoSize = false, Height = 42, Width = 430, ForeColor = Color.DimGray };
+    private readonly string? _includedCode = EnrollmentLaunchCode.FromSetupPath(Environment.ProcessPath);
+    private bool _busy;
+    private readonly TextBox _code = new() { CharacterCasing = CharacterCasing.Upper, MaxLength = 8, Width = 412, Font = new Font("Segoe UI", 16, FontStyle.Bold), TextAlign = HorizontalAlignment.Center };
+    private readonly Button _install = new() { Text = "Install and allow support", Width = 412, Height = 44, UseVisualStyleBackColor = true };
+    private readonly Label _status = new() { AutoSize = true, MaximumSize = new Size(412, 0), ForeColor = Color.DimGray, Visible = false };
+    private readonly ProgressBar _progress = new() { Width = 412, Height = 5, Style = ProgressBarStyle.Marquee, Visible = false };
 
     public SetupForm()
     {
-        Text = "RelayDesk Remote Support Setup";
-        var fileCode = System.Text.RegularExpressions.Regex.Match(Path.GetFileNameWithoutExtension(Environment.ProcessPath ?? ""), @"^RelayDesk-Setup-([A-Z0-9]{8})(?: \(\d+\))?$");
-        if (fileCode.Success) _code.Text = fileCode.Groups[1].Value;
-
-        Width = 510;
-        Height = 480;
+        Text = "RelayDesk Setup";
+        AutoScaleMode = AutoScaleMode.Dpi;
+        ClientSize = new Size(468, (_includedCode is null ? 338 : 278) + (Installer.IsDevelopmentPackage ? 52 : 0));
         StartPosition = FormStartPosition.CenterScreen;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
-        MinimizeBox = false;
-        var title = new Label { Text = "Install RelayDesk", AutoSize = true, Font = new Font("Segoe UI", 20, FontStyle.Bold) };
-        var explanation = new Label
+        var title = new Label { Text = "Install RelayDesk", AutoSize = true, Font = new Font("Segoe UI", 22, FontStyle.Bold), Margin = new Padding(0, 0, 0, 10) };
+        var provider = new Label { Text = "Support provider: " + new Uri(Program.ServerUrl).Host, AutoSize = true, ForeColor = Color.DimGray, Margin = new Padding(0, 0, 0, 10) };
+        var consent = new Label
         {
-            Text = "Enter the eight-character code from your technician. All required files are included. Setup installs the background service and enrolls this computer.",
-            AutoSize = false,
-            Width = 430,
-            Height = 58,
+            Text = "Install to allow persistent remote support on this PC, including authorized screen control and bounded privacy/input controls. Use the visible RelayDesk tray icon to pause or exit.",
+            AutoSize = true,
+            MaximumSize = new Size(412, 0),
+            Margin = new Padding(0, 0, 0, 14),
         };
         var layout = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
             FlowDirection = FlowDirection.TopDown,
             WrapContents = false,
-            Padding = new Padding(28, 24, 28, 20),
+            AutoScroll = true,
+            Padding = new Padding(24, 22, 24, 18),
         };
+        layout.Controls.AddRange([title, provider, consent]);
+        if (_includedCode is null)
+        {
+            layout.Controls.Add(new Label { Text = "Installation code", AutoSize = true, Margin = new Padding(0, 0, 0, 3) });
+            _code.AccessibleName = "Eight-character installation code";
+            _code.Margin = new Padding(0, 0, 0, 12);
+            layout.Controls.Add(_code);
+        }
+        else
+        {
+            layout.Controls.Add(new Label { Text = "Installation link ready. No code needed.", AutoSize = true, ForeColor = Color.SeaGreen, Margin = new Padding(0, 0, 0, 12) });
+        }
         if (Installer.IsDevelopmentPackage)
         {
-            explanation.Text += " This is a controlled-test build; installation trusts its development signing certificate on this PC.";
-            explanation.Height = 90;
-            Height = 520;
+            layout.Controls.Add(new Label
+            {
+                Text = "Controlled test only. Setup trusts its development signing certificate on this PC.",
+                AutoSize = true, MaximumSize = new Size(412, 0), ForeColor = Color.SaddleBrown, Margin = new Padding(0, 0, 0, 12),
+            });
         }
-        layout.Controls.AddRange([title, explanation, _code, _consent, _install, _status]);
+        _install.Margin = new Padding(0, 0, 0, 8);
+        _progress.Margin = new Padding(0, 0, 0, 6);
+        layout.Controls.AddRange([_install, _progress, _status]);
         Controls.Add(layout);
         AcceptButton = _install;
-        _code.KeyPress += (_, eventArgs) =>
-        {
-            if (!char.IsControl(eventArgs.KeyChar) && !char.IsLetterOrDigit(eventArgs.KeyChar)) eventArgs.Handled = true;
-        };
+        // Opening the file does not enroll a device; the labeled approval action is required.
         _install.Click += async (_, _) => await InstallAsync();
+        FormClosing += (_, eventArgs) =>
+        {
+            if (!_busy) return;
+            eventArgs.Cancel = true;
+            _status.Text = "Installation is running. Please wait.";
+        };
     }
 
     private async Task InstallAsync()
     {
-        var code = new string(_code.Text.Where(char.IsLetterOrDigit).Select(char.ToUpperInvariant).ToArray());
-        if (code.Length != 8)
+        if (_busy) return;
+        var code = _includedCode ?? EnrollmentLaunchCode.FromManualEntry(_code.Text);
+        if (code is null)
         {
-            MessageBox.Show("Enter the complete eight-character installation code.", "RelayDesk setup", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            _status.Visible = true;
+            _status.Text = "Enter the complete eight-character installation code.";
+            _code.Focus();
             return;
         }
-        if (!_consent.Checked)
-        {
-            MessageBox.Show("Approve persistent access before installing RelayDesk.", "RelayDesk setup", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-        }
+        _busy = true;
         _install.Enabled = false;
-        _status.Text = "Validating the installation code…";
+        _code.Enabled = false;
+        _progress.Visible = true;
+        _status.Visible = true;
+        _status.Text = "Preparing RelayDesk…";
         try
         {
             if (_enrollmentConfig is null)
@@ -159,18 +180,27 @@ internal sealed class SetupForm : Form
                     throw new InvalidOperationException(message);
                 }
                 _enrollmentConfig = document.RootElement.GetProperty("config").GetRawText();
-                _code.Enabled = false;
             }
-            _status.Text = "Installing the native background agent…";
+            _status.Text = "Installing RelayDesk…";
             await Installer.InstallAsync(_enrollmentConfig);
-            MessageBox.Show("RelayDesk is installed. The agent will appear online in your technician’s dashboard." + (Installer.RestartRequired ? "\r\n\r\nWindows requires a restart to finish replacing files." : ""), "RelayDesk setup complete", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            _progress.Visible = false;
+            _status.Text = "RelayDesk installed. Use the tray icon for status.";
+            // Do not require another click after a healthy installation. Retain restart/error notices.
+            if (Installer.RestartRequired)
+                MessageBox.Show(this, "RelayDesk is installed. Restart Windows to finish replacing files.", "RelayDesk setup complete", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            else
+                await Task.Delay(1500);
+            _busy = false;
             Close();
         }
         catch (Exception error)
         {
+            _busy = false;
+            _progress.Visible = false;
             _install.Enabled = true;
-            _status.Text = "Setup stopped.";
-            MessageBox.Show(error.Message, "RelayDesk setup could not continue", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            _code.Enabled = _enrollmentConfig is null;
+            _status.Text = "Setup could not finish. Please retry or contact support.";
+            MessageBox.Show(this, error.Message, "RelayDesk setup could not continue", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 }

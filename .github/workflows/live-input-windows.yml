@@ -1,7 +1,7 @@
 name: Live input Windows build
 on:
   push:
-    branches: [feature/public-enquiries, feature/self-service-trial-onboarding, main, upgrade/fast-monitor-switch, upgrade/reliability-and-release, fix/windows-setup-2.6.21-rebuild]
+    branches: [feature/public-enquiries, feature/self-service-trial-onboarding, main, upgrade/fast-monitor-switch, upgrade/reliability-and-release, fix/windows-setup-2.6.21-rebuild, fix/one-click-setup-2.6.22]
     paths: ['agent/windows-native/**', 'viewer/windows-native/**', 'worker/installer-package.js', 'worker/release-*.js', 'worker/live-input*.js', 'worker/input-hub.js', 'worker/signal-hub.js', 'worker/index.js', 'scripts/prepare-release-metadata.mjs', 'scripts/check-native-release-gates.mjs', 'scripts/review-dashboard.ps1', 'Deploy-Staging.cmd', 'Review-Local.cmd', '.github/workflows/live-input-windows.yml']
   pull_request:
     paths: ['agent/windows-native/**', 'viewer/windows-native/**', 'worker/installer-package.js', 'worker/release-*.js', 'worker/live-input*.js', 'worker/input-hub.js', 'worker/signal-hub.js', 'worker/index.js', 'scripts/prepare-release-metadata.mjs', 'scripts/check-native-release-gates.mjs', 'scripts/review-dashboard.ps1', 'Deploy-Staging.cmd', 'Review-Local.cmd', '.github/workflows/live-input-windows.yml']
@@ -39,6 +39,17 @@ jobs:
           foreach ($required in @('--provision-service','--validate-config','serviceRunning = $true','enrollmentValid = $true','scriptLine =')) {
             if (!$source.Contains($required)) { throw "Missing required setup check: $required" }
           }
+      - name: Validate one-click enrollment boundaries
+        shell: pwsh
+        run: |
+          $source = Get-Content -LiteralPath 'agent/windows-native/RelayDesk.Setup/Program.cs' -Raw
+          $form = $source.Substring($source.IndexOf('internal sealed class SetupForm'), $source.IndexOf('internal static class Installer') - $source.IndexOf('internal sealed class SetupForm'))
+          foreach ($required in @('EnrollmentLaunchCode.FromSetupPath','Install and allow support','persistent remote support','_install.Click +=','if (_includedCode is null)','await Installer.InstallAsync','RelayDesk installed. Use the tray icon')) {
+            if (!$form.Contains($required)) { throw "Missing installer approval or feedback: $required" }
+          }
+          if ($form -match '(?m)\b(?:Shown|Load)\s*\+=') { throw 'Opening a personalized setup must not trigger enrollment automatically' }
+          $manifest = Get-Content -LiteralPath 'agent/windows-native/RelayDesk.Setup/app.manifest' -Raw
+          if (!$manifest.Contains('level="requireAdministrator" uiAccess="false"')) { throw 'Normal Windows administrator approval must remain required' }
       - name: Compile Windows agent
         shell: pwsh
         run: |
@@ -64,7 +75,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
       - uses: actions/upload-artifact@v4
         with:
-          name: RelayDesk-2.6.21-Controlled-Test-Installer
-          path: agent/windows-native/artifacts/RelayDesk-Native-2.6.21-win-x64.zip
+          name: RelayDesk-2.6.22-Controlled-Test-Installer
+          path: agent/windows-native/artifacts/RelayDesk-Native-2.6.22-win-x64.zip
           if-no-files-found: error
           retention-days: 7

@@ -13,5 +13,6 @@
     <Compile Include="..\RelayDesk.Agent.Core\NativePublisherPolicy.cs" Link="NativePublisherPolicy.cs" />
     <Compile Include="..\RelayDesk.Agent.Core\NativeWarmStandbyState.cs" Link="NativeWarmStandbyState.cs" />
     <Compile Include="..\RelayDesk.Setup\SetupResult.cs" Link="SetupResult.cs" />
+    <Compile Include="..\RelayDesk.Setup\EnrollmentLaunchCode.cs" Link="EnrollmentLaunchCode.cs" />
   </ItemGroup>
 </Project>

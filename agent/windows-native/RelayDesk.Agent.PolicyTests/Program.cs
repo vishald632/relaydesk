@@ -42,6 +42,18 @@ SetupMustFail(0, healthySetup.Replace("\"serviceRunning\":true", "\"serviceRunni
 SetupMustFail(1, """{"status":"failed","stage":"Saving device enrollment","message":"Access denied"}""", "", "Saving device enrollment: Access denied");
 Console.WriteLine("Setup result contract: success, restart, failed shell, missing/malformed result, health checks, and stage errors passed.");
 
+Check(RelayDesk.Setup.EnrollmentLaunchCode.FromSetupPath("RelayDesk-Setup-AB12CD34.exe") == "AB12CD34", "A personalized setup must carry the enrollment code.");
+Check(RelayDesk.Setup.EnrollmentLaunchCode.FromSetupPath("relaydesk-setup-ab12cd34 (2).EXE") == "AB12CD34", "A browser duplicate filename must preserve the code.");
+Check(RelayDesk.Setup.EnrollmentLaunchCode.FromSetupPath("RelayDesk-Setup.exe") is null, "Generic files require manual entry.");
+Check(RelayDesk.Setup.EnrollmentLaunchCode.FromSetupPath("RelayDesk-Setup-AB12CD34.msi") is null, "An MSI is not a personalized setup executable.");
+Check(RelayDesk.Setup.EnrollmentLaunchCode.FromSetupPath("RelayDesk-Setup-AB12CD34.exe.txt") is null, "A renamed non-executable cannot supply a code.");
+Check(RelayDesk.Setup.EnrollmentLaunchCode.FromSetupPath("RelayDesk-Setup-AB12CD34-more.exe") is null, "Only exact personalized filenames are accepted.");
+Check(RelayDesk.Setup.EnrollmentLaunchCode.FromManualEntry(" ab12cd34 ") == "AB12CD34", "Manual entry may normalize case and surrounding whitespace.");
+Check(RelayDesk.Setup.EnrollmentLaunchCode.FromManualEntry("AB12CD3") is null && RelayDesk.Setup.EnrollmentLaunchCode.FromManualEntry("AB12CD345") is null, "Manual entries must contain exactly eight characters.");
+Check(RelayDesk.Setup.EnrollmentLaunchCode.FromManualEntry("AB12CD3!") is null, "Invalid characters cannot silently form another code.");
+Console.WriteLine("Personalized setup code and manual fallback checks passed.");
+
+
 Check(NativePublisherPolicy.CaptureReady(true, false), "DXGI capture must be permitted independently of hardware encoding.");
 Check(NativePublisherPolicy.CaptureReady(false, true), "WGC-only capture must be permitted.");
 Check(!NativePublisherPolicy.CaptureReady(false, false), "Missing capture support must remain unavailable.");
