@@ -755,7 +755,7 @@
     {
       "path": "frontend/admin/src/FleetWorkspace.tsx",
       "encoding": "text-lf",
-      "sha256": "10d23a2e9acfe9e1461302639c744dc2e9e9b43579a7b3b2bd0ceb41d9613f90"
+      "sha256": "faad26bb1471be41c50801a4887da10c198b1fa674a3bdd92b9ad7dbdca3918f"
     },
     {
       "path": "frontend/admin/src/RecordingsWorkspace.tsx",
