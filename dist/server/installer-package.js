@@ -121,7 +121,7 @@ export async function installerAdmin(request, env, user, deps) {
   throw new HttpError(405, 'Unsupported installer operation.');
 }
 
-export function installerDownload(env, release, code, request) {
+export function installerDownload(env, release, code, request, observe) {
   const etag = '"' + release.sha256 + '"';
   let first = 0, last = release.size - 1, partial = false;
   const range = request?.headers.get('range');
@@ -154,7 +154,9 @@ export function installerDownload(env, release, code, request) {
     }
     await writable.close();
   };
-  void transfer().catch(async error => {
+  const transferring = transfer();
+  if (observe) observe(transferring, partial);
+  void transferring.catch(async error => {
     try { await writable.abort(error); } catch { /* client already disconnected */ }
   });
   const headers = {

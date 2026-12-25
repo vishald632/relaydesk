@@ -1253,7 +1253,7 @@ async function redeemInstallInvite(request, env) {
   return download(script, "RelayDesk-Setup.ps1", "text/plain; charset=utf-8");
 }
 
-async function nativeInstallerRequest(request, env) {
+async function nativeInstallerRequest(request, env, ctx) {
   checkJoinRate(request);
   const url = new URL(request.url);
   const body = request.method === "POST" ? await parseBody(request) : { code: url.searchParams.get("code") };
@@ -1268,7 +1268,15 @@ async function nativeInstallerRequest(request, env) {
   const full = url.searchParams.get("full") === "1";
   const chosen = full ? release : msi&&msi.fullSha256===release.sha256?msi:release;
   if (request.method === "POST") return json({ companyName:(await saas(env).license(invite.workspace_id)).workspace_name,deviceName:invite.device_name,expiresAt:invite.expires_at,version: release.version, signingProfile: release.signingProfile, size: chosen.size, bootstrap: false, format:chosen.kind==='msi'?'msi':'exe', downloadUrl: "/api/install/native/download?code=" + code + (full ? "&full=1" : "") });
-  return installerDownload(env, chosen, code, request);
+  // The offline MSI and EXE bypass bootstrap. Keep transfer telemetry separate
+  // from token-authenticated setup reports. Never buffer or stall the stream.
+  return installerDownload(env, chosen, code, request, (transfer, partial) => {
+    const record = stage => bucket(env).put("install-transfer/" + invite.id, JSON.stringify({stage, updatedAt: Date.now()})).catch(() => {});
+    const started = record("downloading");
+    const done = transfer.then(() => partial ? null : "sent", () => "interrupted")
+      .then(async stage => { await started; if (stage) await record(stage); }).catch(() => {});
+    ctx?.waitUntil?.(done);
+  });
 }
 
 async function bootstrapManifest(request, env) {
@@ -1290,15 +1298,27 @@ async function installationProgress(request, env, user = null) {
   const code = String(body.code || "").toUpperCase();
   if (!/^[A-Z0-9]{8}$/.test(code)) throw new HttpError(400, "Invalid installation code.");
   const codeHash = await hashToken(code), key = "install-progress/" + codeHash;
-  const object = await bucket(env).get(key);
-  const progress = object ? JSON.parse(await new Response(object.body).text()) : null;
   if (request.method === "GET") {
     requireRole(user, ["administrator"]);
-    const invite = await dbFirst(env, "SELECT redeemed_device_id FROM install_invites WHERE code_hash = ? AND workspace_id = ?", codeHash, user.workspaceId);
+    const invite = await dbFirst(env, "SELECT i.id, i.status, i.expires_at, i.redeemed_at, d.last_seen_at FROM install_invites i LEFT JOIN devices d ON d.id = i.redeemed_device_id AND d.workspace_id = i.workspace_id WHERE i.code_hash = ? AND i.workspace_id = ?", codeHash, user.workspaceId);
     if (!invite) throw new HttpError(404, "Enrollment not found.");
-    const device = invite.redeemed_device_id ? await dbFirst(env, "SELECT last_seen_at FROM devices WHERE id = ?", invite.redeemed_device_id) : null;
-    return json({ stage: device?.last_seen_at && Date.now() - device.last_seen_at < AGENT_ONLINE_MS ? "online" : progress?.stage || "waiting", message: progress?.message || "", updatedAt: progress?.updatedAt });
+    const status = (stage, message = "", updatedAt = null) => json({stage, message, updatedAt}, {headers: {"cache-control":"no-store"}});
+    if (invite.last_seen_at) return status(Date.now() - invite.last_seen_at < AGENT_ONLINE_MS ? "online" : "installed", "", invite.last_seen_at);
+    if (invite.status === "open" && invite.expires_at <= Date.now()) return status("expired");
+    const read = async name => {
+      try {
+        const object = await bucket(env).get(name);
+        return object ? JSON.parse(await new Response(object.body).text()) : null;
+      } catch { return null; }
+    };
+    const [setup, transfer] = await Promise.all([read(key), read("install-transfer/" + invite.id)]);
+    if (setup && !["downloading","verifying","enrolling"].includes(setup.stage)) return status(setup.stage, setup.message, setup.updatedAt);
+    if (invite.status === "redeemed" || invite.status === "redeeming") return status("enrolling", "", invite.redeemed_at);
+    const latest = !setup || transfer?.updatedAt > setup.updatedAt ? transfer : setup;
+    return status(latest?.stage || "waiting", latest?.message, latest?.updatedAt);
   }
+  const object = await bucket(env).get(key);
+  const progress = object ? JSON.parse(await new Response(object.body).text()) : null;
   if (!progress || progress.expiresAt < Date.now() || await hashToken(String(body.token || "")) !== progress.tokenHash) throw new HttpError(403, "Progress token expired or invalid.");
   const stages = ["downloading", "verifying", "enrolling", "installing", "installed", "failed"];
   if (!stages.includes(body.stage)) throw new HttpError(400, "Invalid installation stage.");
@@ -1375,6 +1395,7 @@ async function rolloutEligible(env, device, release, policy) {
   const assignment = await dbFirst(env, "SELECT ring FROM agent_update_assignments WHERE device_id = ?", device.id);
   if (assignment?.ring === "hold") return false;
   if (assignment?.ring === "canary") return true;
+  if (!releaseQualification(release).productionEligible) return false;
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(`${release.version}:${device.id}`)));
   const bucketNumber = ((digest[0] << 8) | digest[1]) % 100;
   return bucketNumber < Math.max(0, Math.min(100, Number(policy.rollout_percent)));
@@ -1591,6 +1612,11 @@ async function adminUpdateRollout(request, env, user) {
     const body = await parseBody(request);
     const enabled = body.enabled === true ? 1 : 0;
     const rolloutPercent = Math.max(0, Math.min(100, Number(body.rolloutPercent) || 0));
+    if (enabled) {
+      const target = await publishedNativeRelease(env);
+      if (!target || (body.releaseHash && body.releaseHash !== target.sha256)) throw new HttpError(409, "Refresh and review the published release before enabling updates.");
+      if (rolloutPercent > 0 && !releaseQualification(target).productionEligible) throw new HttpError(409, "This build is limited to pilot devices. Choose 0% or publish a production-qualified release.");
+    }
     const autoPauseFailures = Math.max(1, Math.min(25, Number(body.autoPauseFailures) || 3));
     await dbRun(env, "UPDATE agent_update_policy SET enabled = ?, rollout_percent = ?, auto_pause_failures = ?, updated_by = ?, updated_at = ? WHERE id = 'global'", enabled, rolloutPercent, autoPauseFailures, user.id, Date.now());
     await writeAudit(env, { actorType: "admin", actorId: user.id, action: "agent_update.rollout_changed", targetType: "fleet", targetId: "global", detail: { enabled: Boolean(enabled), rolloutPercent, autoPauseFailures } });
@@ -1604,7 +1630,17 @@ async function adminUpdateRollout(request, env, user) {
     dbAll(env, "SELECT COALESCE(agent_version, 'unknown') AS version, COUNT(*) AS count FROM devices WHERE workspace_id=? AND revoked_at IS NULL GROUP BY agent_version ORDER BY version",user.workspaceId),
     dbAll(env, "SELECT a.status, COUNT(*) AS count FROM agent_update_attempts a JOIN devices d ON d.id=a.device_id WHERE d.workspace_id=? AND target_version = (SELECT version FROM agent_update_releases WHERE active = 1 LIMIT 1) GROUP BY a.status",user.workspaceId),
   ]);
+  // Policy applies across workspaces. Expose only aggregate counts to a platform administrator.
+  let fleet = null;
+  if (user.platformAdmin && user.role === "administrator" && !user.nativeLaunchId) {
+    const [rings, outcomes] = await dbReadBatch(env, [
+      {sql: "SELECT COALESCE(a.ring,'general') AS ring, COUNT(*) AS n FROM devices d LEFT JOIN agent_update_assignments a ON a.device_id=d.id WHERE d.revoked_at IS NULL GROUP BY 1", values: []},
+      {sql: "SELECT a.status, COUNT(*) AS n FROM agent_update_attempts a JOIN devices d ON d.id=a.device_id WHERE d.revoked_at IS NULL AND a.target_version=? GROUP BY a.status", values: [release?.version || ""]},
+    ]);
+    fleet = {rings: Object.fromEntries(rings.results.map(r => [r.ring, Number(r.n)])), attempts: Object.fromEntries(outcomes.results.map(r => [r.status, Number(r.n)])), releaseHash: release?.sha256, qualified: releaseQualification(release).productionEligible};
+  }
   return json({
+    fleet,
     release: release ? { version: release.version, publishedAt: release.publishedAt, size: release.size, signingProfile: release.signingProfile } : null,
     policy: { enabled: Boolean(policy.enabled), rolloutPercent: Number(policy.rollout_percent), autoPauseFailures: Number(policy.auto_pause_failures), updatedAt: Number(policy.updated_at || 0) },
     versions: counts.map(row => ({ version: row.version, count: Number(row.count) })),
@@ -4354,7 +4390,7 @@ async function router(request, env, ctx) {
   if (pathname === "/api/install/native/progress" && request.method === "POST") return installationProgress(request, env);
   if (pathname === "/api/admin/install-progress" && request.method === "GET") return installationProgress(request, env, await requireAdmin(request, env));
   if (pathname === "/api/admin/update-rollout" && ["GET", "POST"].includes(request.method)) return adminUpdateRollout(request, env, await requireAdmin(request, env));
-  if (pathname === "/api/install/native/download" && ["GET", "POST"].includes(request.method)) return nativeInstallerRequest(request, env);
+  if (pathname === "/api/install/native/download" && ["GET", "POST"].includes(request.method)) return nativeInstallerRequest(request, env, ctx);
   if (pathname === "/api/install/native/redeem" && request.method === "POST") return redeemNativeInstallInvite(request, env);
   if (pathname === "/api/session/end" && request.method === "POST") return endCustomerSession(request, env);
   if (pathname === "/api/signal/send" && request.method === "POST") return sendSignal(request, env);
