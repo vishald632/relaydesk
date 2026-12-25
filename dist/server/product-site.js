@@ -1,3 +1,4 @@
+import {horizon} from './welcome.js';
 import { themeScript } from './theme.js';
 import { featureDefinitions, planFeatures } from './plan-features.js';
 
@@ -96,7 +97,135 @@ function featuresPage(){return intro('THE RELAYDESK TOOLKIT','One workspace.<br>
  ['Permission-gated file uploads and downloads','Clipboard updates with consent where required','Remote operations with recorded results','Device-dependent network and service tools'],
  ['Count-based input audit and session events','Recording policy and plan controls','Connection troubleshooting history','On-demand fleet jobs and Wake-on-LAN where configured'],
  ][index].map(t=>'<li>'+icon('check')+t+'</li>').join('')+'</ul></article>').join('')+'<div class="notice"><strong>Two different support paths.</strong> Browser sessions provide customer-approved screen sharing and chat. Full remote input requires an enrolled Windows agent and permission to control the device.</div></section>'+closing();}
-function pricingPage(plans,offer){return intro('PLANS & PRICING','A plan for your team.<br><em>A clear way to start.</em>','Published workspace plans come from the RelayDesk catalog. Talk to our team to confirm requirements, activate a trial or agree a subscription.')+'<section class="wrap page-section">'+planCards(plans,false,offer)+'<p class="pricing-note">Prices shown are the configured plan amounts in the stated currency and billing period. Confirm taxes, final scope and renewal terms with our team. No card is collected on this website.</p><div class="notice"><strong>Activation is personal.</strong> '+(offer?.autoPay?'Verify your email, select a plan and approve Razorpay AutoPay. Cancel in Company & billing before the first scheduled debit to avoid the plan fee.':offer?'Start the displayed trial with email verification. Check Billing for available subscriptions or request manual activation.':'Trials, subscriptions and renewals are currently managed by the RelayDesk team.')+' Request pricing where an amount has not been published.</div>'+(plans.length?'<div class="section-head" style="margin-top:60px"><div><div class="eyebrow">COMPARE YOUR TOOLS</div><h2>The details, side by side.</h2></div></div><div class="table-wrap"><table class="comparison"><caption class="sr-only">Published plan feature comparison</caption><thead><tr><th scope="col">Workspace feature</th>'+plans.map(p=>'<th scope="col">'+escape(p.name)+'</th>').join('')+'</tr></thead><tbody>'+Object.keys(featureDefinitions).map(k=>'<tr><th scope="row">'+escape(labels[k])+'</th>'+plans.map(p=>'<td>'+(p.features[k]?(k==='recordingDownload'&&!p.features.recording?'Existing recordings only, if permitted':'Included'):'Not included')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>':'')+'</section>'+closing();}
+const priceStyle=`
+:root{--accent:#5443d5;--soft:#efedff;--bg:#f8f8fe;--primary:#5443d5}
+html[data-theme=dark]{--accent:#b9b1ff;--soft:#292449;--primary:#b9b1ff}
+body{font-family:system-ui,sans-serif}
+.brand-mark{background:#5745dc}
+.finder{padding:54px 0 12px;text-align:center}
+.finder .eyebrow{justify-content:center;margin-bottom:12px}
+.btn span[aria-hidden]{font-size:0;width:15px;height:15px;position:relative}
+.btn span[aria-hidden]:before,.btn span[aria-hidden]:after{content:"";position:absolute;top:2px;right:2px;width:9px;height:9px;border-right:2px solid;border-top:2px solid}
+.btn span[aria-hidden]:after{width:13px;height:0;transform:rotate(-45deg);transform-origin:right center;border-right:0;right:3px}
+.finder h1{font-size:clamp(38px,5vw,68px);letter-spacing:-.06em;margin:12px 0 16px}
+.finder h1 em{letter-spacing:-.05em}
+.finder p{font-size:16px}
+.sizing{display:inline-flex;align-items:center;gap:24px;margin:10px auto 0;background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:12px 18px;box-shadow:0 8px 36px #25165509}
+.counter{display:flex;align-items:center;gap:12px;font-size:14px;font-weight:600}
+.counter label{display:flex;align-items:center;gap:7px}
+.counter svg{width:18px;color:var(--accent)}
+.counter span{display:flex;align-items:center;gap:4px}
+.counter button{border:0;border-radius:9px;width:36px;height:36px;color:var(--accent);background:var(--soft);font-size:20px;line-height:1}
+.counter button:hover{background:var(--primary);color:var(--on-primary)}
+.counter input{appearance:textfield;background:transparent;border:0;border-bottom:1px solid var(--line);width:66px;text-align:center;color:var(--ink);font-size:16px;font-weight:700;border-radius:0;padding:4px 0}
+.counter input::-webkit-inner-spin-button,.counter input::-webkit-outer-spin-button{appearance:none}
+#fit{font-size:14px;min-height:24px;margin:14px 0;color:var(--muted)}
+#fit a{color:var(--accent);text-decoration:underline}
+.tiers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:22px}
+.tiers article{min-width:0;border:1px solid var(--line);background:var(--surface);border-radius:22px;overflow:hidden;display:flex;flex-direction:column;transition:box-shadow .25s,border-color .25s}
+.tiers .matched{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent),0 18px 46px #4538ad1a}
+.land{position:relative;height:138px;overflow:hidden;background:#292859}
+.land svg{width:100%;height:100%;transition:transform .65s}
+.tiers article:hover .land svg{transform:scale(1.07)}
+.land span{display:none;position:absolute;right:14px;top:14px;color:#302478;background:#fff;padding:5px 11px;font-weight:700;border-radius:30px;font-size:12px}
+.matched .land span{display:block}
+.tier-body{padding:22px 26px 26px;display:flex;flex-direction:column;flex:1;overflow-wrap:anywhere}
+.tier-body h2{font-size:29px;letter-spacing:-.05em}
+.tier-body .plan-price{font-size:19px;letter-spacing:-.035em;margin:14px 0 2px}
+.tier-body p{font-size:14px;margin:8px 0 0}
+.tier-body .plan-sub{font-size:13px;margin:0 0 20px}
+.tier-body .btn{width:100%;margin-top:0;min-height:46px;padding:10px 14px}
+.tier-body .bullet-list{margin:22px 0 0;gap:10px;font-size:14px}
+.tier-body li{font-size:14px}
+.compare-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;margin:52px 0 20px}
+.compare-head h2{font-size:clamp(28px,4vw,44px)}
+.compare-head label{font-size:14px;cursor:pointer}
+.compare-head input{width:18px;height:18px;vertical-align:middle;accent-color:var(--accent)}
+.comparison td[data-included="true"]{color:var(--accent);font-weight:650}
+.pricing-note{font-size:14px;max-width:800px;margin:26px auto;text-align:center}
+@media(max-width:680px){.finder{padding-top:35px}.sizing{display:grid;gap:10px;width:min(100%,360px);padding:12px}.counter{justify-content:space-between;gap:3px}.counter svg{display:none}.counter input{width:54px}.tier-body{padding:20px}.tiers{grid-template-columns:1fr}.finder h1 em{display:block}}
+@media(prefers-reduced-motion:reduce){.land svg,.tiers article{transition:none}.tiers article:hover .land svg{transform:none}}
+`;
+
+const finderScript=String.raw`;(function setupFinder(){
+ const controls=document.querySelector('.sizing');
+ if(!controls)return;
+ const inputs=[...controls.querySelectorAll('input')];
+ const cards=[...document.querySelectorAll('.tiers article')];
+ const feedback=document.getElementById('fit');
+ const match=()=>{
+   const [devices,accounts]=inputs.map(i=>i.valueAsNumber);
+   const valid=inputs.every(i=>i.validity.valid);
+   const best=valid&&cards.find(c=>Number(c.dataset.devices)>=devices&&Number(c.dataset.accounts)>=accounts);
+   cards.forEach(c=>c.classList.toggle('matched',c===best));
+   feedback.textContent=valid?'':'Enter whole numbers from 1 to 999,999.';
+   if(best){
+     const link=document.createElement('a');
+     link.href='#'+best.id;
+     link.textContent=best.querySelector('h2').textContent;
+     feedback.append(link,' fits your device and account counts.');
+   }else if(valid){
+     const link=document.createElement('a');
+     link.href='/contact?topic=rollout';link.textContent='Talk to us about a larger workspace';
+     feedback.append(link);
+   }
+ };
+ controls.hidden=false;
+ controls.addEventListener('input',match);
+ controls.addEventListener('click',e=>{
+   if(!e.target.dataset.step)return;
+   const input=e.target.closest('.counter').querySelector('input');
+   input.value=Math.max(1,Math.min(999999,Math.floor(input.valueAsNumber||0)+Number(e.target.dataset.step)));
+   match();
+ });
+ match();
+ const filter=document.getElementById('differences');
+ const rows=[...document.querySelectorAll('.comparison tbody tr')];
+ const same=rows.filter(row=>new Set([...row.cells].slice(1).map(c=>c.textContent)).size===1);
+ filter.parentElement.hidden=cards.length<2;
+ filter.onchange=()=>{
+   same.forEach(row=>row.hidden=filter.checked);
+   document.getElementById('same').hidden=!(filter.checked&&same.length===rows.length);
+ };
+})();`;
+
+function sizingField(id,name,iconName){
+ return `<div class="counter"><label for="${id}">${icon(iconName)}${name}</label><span>
+ <button type="button" aria-label="Decrease ${name}" data-step="-1">−</button>
+ <input type="number" inputmode="numeric" id="${id}" value="1" min="1" max="999999" required>
+ <button type="button" aria-label="Increase ${name}" data-step="1">+</button></span></div>`;
+}
+function pricingPage(plans,offer){
+ const cards=plans.map((p,i)=>{
+   const eligible=offer?.planIds?.includes(p.id)||offer?.planId===p.id;
+   const trial=offer?.autoPay?(eligible?'1-day trial · AutoPay required':'Contact us for pricing'):
+     eligible?escape(offer.trialDays??p.trialDays)+'-day trial · no card required':
+     p.trialDays>0?escape(p.trialDays)+'-day trial available on request':'Contact us for activation';
+   const items=Object.keys(featureDefinitions).filter(k=>p.features[k]&&(k!=='recordingDownload'||p.features.recording)).slice(0,4);
+   return `<article id="tier-${i}" data-devices="${escape(p.devices)}" data-accounts="${escape(p.technicians)}">
+    <div class="land">${horizon(i)}<span>Fits your team</span></div>
+    <div class="tier-body"><h2>${escape(p.name)}</h2>
+    <p>Up to ${escape(p.devices.toLocaleString('en-IN'))} devices · ${escape(p.technicians.toLocaleString('en-IN'))} accounts</p>
+    <div class="plan-price">${priceText(p)}</div><p class="plan-sub">${trial}</p>
+    ${button(eligible?'Start free trial':'Discuss '+escape(p.name),eligible?'/signup':'/contact?plan='+encodeURIComponent(p.id),!eligible)}
+    <ul class="bullet-list">${items.map(k=>'<li>'+icon('check')+escape(labels[k])+'</li>').join('')}</ul></div></article>`;
+ }).join('');
+ const rows=[['Enrolled devices',p=>p.devices],['Accounts including admin',p=>p.technicians],
+   ...Object.keys(featureDefinitions).map(k=>[labels[k],p=>p.features[k]?(k==='recordingDownload'&&!p.features.recording?'Existing recordings only, if permitted':'Included'):'Not included'])];
+ return `<div class="wrap page-section" style="padding-top:0">
+ <section class="finder"><div class="eyebrow">PLANS &amp; PRICING</div>
+ <h1>Find your <em>workspace plan.</em></h1>
+ ${plans.length?`<p>Choose how many devices and accounts you need. Include your admin account.</p>
+ <div class="sizing" hidden>${sizingField('devices','Devices','screen')}${sizingField('accounts','Accounts','fleet')}</div>
+ <div role="status" id="fit"></div>`:''}</section>
+ ${plans.length?`<div class="tiers">${cards}</div>`:planCards([],false,offer)}
+ <p class="pricing-note">${offer?.autoPay?'Verify your email, select a plan and approve Razorpay AutoPay. Cancel in Company &amp; billing before the first scheduled debit to avoid the plan fee.':offer?'Your trial starts after you verify your email and set a password.':'Contact us to arrange a trial.'} <a href="/contact?topic=pricing"><u>Ask about pricing and taxes</u></a></p>
+ ${plans.length?`<div class="compare-head"><h2>Compare plans</h2><label hidden><input id="differences" type="checkbox"> Show differences only</label></div>
+ <div class="table-wrap" tabindex="0" role="region" aria-label="Compare plans"><table class="comparison"><caption class="sr-only">Published plan feature comparison</caption><thead><tr><th scope="col">Workspace feature</th>${plans.map(p=>'<th scope="col">'+escape(p.name)+'</th>').join('')}</tr></thead>
+ <tbody>${rows.map(([label,value])=>'<tr><th scope="row">'+escape(label)+'</th>'+plans.map(p=>'<td data-included="'+(value(p)==='Included')+'">'+escape(value(p))+'</td>').join('')+'</tr>').join('')}</tbody></table></div>
+ <p hidden id="same" role="status">All listed limits and features match.</p>`:''}
+ </div>`+closing();
+}
 function requirementsPage(){return intro('SYSTEM REQUIREMENTS','Check your setup.<br><em>Then get connected.</em>','Choose the support path that fits your computer. Check the requirements on both the technician device and the remote device before enrollment.')+'<section class="wrap page-section">'+requirementsCards()+'<div class="table-wrap"><table class="comparison"><caption class="sr-only">Support modes and requirements</caption><thead><tr><th scope="col">Support path</th><th scope="col">What you need</th><th scope="col">What it provides</th></tr></thead><tbody><tr><th scope="row">Customer browser session</th><td>A screen-sharing capable desktop browser and a six-digit support code</td><td>Screen sharing and session chat</td></tr><tr><th scope="row">Enrolled Windows device</th><td>Windows 10/11 x64, approved installer, enrollment code and network access</td><td>Live viewing and permitted mouse/keyboard control</td></tr><tr><th scope="row">Technician browser workspace</th><td>A current browser and an authorized RelayDesk account</td><td>Device management, viewing and permission-gated tools</td></tr><tr><th scope="row">Optional Windows viewer</th><td>Windows x64 viewer and an authorized launch from the dashboard</td><td>A dedicated native session window</td></tr></tbody></table></div><div class="notice"><strong>Controlled rollout.</strong> Use the installer approved for your environment. Native Windows packages are being validated in controlled deployments; contact the team before wider distribution. ARM64 and other operating systems do not currently have the same native control support.</div><div class="feature-detail"><div><div class="eyebrow">BEFORE A SESSION</div><h2>A short readiness check.</h2><p>Review the device and network before inviting your technician.</p></div><ul class="bullet-list"><li>'+icon('check')+'Keep both computers online during the session</li><li>'+icon('check')+'Have the customer or device administrator approve the access</li><li>'+icon('check')+'Check that the remote desktop worker is running in a signed-in Windows session</li><li>'+icon('check')+'Ask your network administrator about firewall restrictions if the connection fails</li><li>'+icon('check')+'Use connection diagnostics to review performance on your devices</li></ul></div></section>'+closing();}
 function helpPage(){return intro('SUPPORT & GETTING STARTED','A little help.<br><em>A clear next step.</em>','Joining a session, enrolling a device or planning a rollout? Start with the route that matches what you need.')+'<section class="wrap page-section"><div class="support-grid"><article class="support-card">'+icon('screen')+'<h2>I have a support code.</h2><p>Your technician’s six-digit code opens a browser support session. Choose the screen or window you want to share, and stop sharing whenever you need to.</p>'+button('Join my session','/join')+'</article><article class="support-card">'+icon('fleet')+'<h2>I’m setting up a device.</h2><p>Use the installation code supplied by your administrator. Download and install only the approved package for your Windows device.</p>'+button('Open device enrollment','/install',true)+'</article><article class="support-card">'+icon('key')+'<h2>I’m a technician.</h2><p>Sign in with your existing account to view your company workspace. Ask your administrator for account access or help with your assigned permissions.</p>'+button('Open the dashboard','/admin',true)+'</article><article class="support-card">'+icon('mail')+'<h2>I need product help.</h2><p>Tell us about your setup, the behavior you see and the steps you have tried. For connection issues, include the non-sensitive error and timing details.</p>'+button('Contact the team','/contact?topic=support',true)+'</article></div></section><section class="section wrap faq-grid"><div><div class="eyebrow">COMMON QUESTIONS</div><h2>Clear before<br>we connect.</h2><p>What to expect from RelayDesk’s support paths.</p></div>'+faqList()+'</section>'+closing();}
 function contactPage(contactEmail){return intro('LET’S TALK ABOUT YOUR TEAM','Bring the problem.<br><em>We’ll map the next step.</em>','Request a demo, discuss a workspace plan or ask a product question. Share the essentials so we can understand your setup.')+'<section class="wrap page-section contact-grid"><aside class="contact-aside"><div class="eyebrow">A DIRECT CONVERSATION</div><h2>Start small.<br>Get a clear scope.</h2><p>Tell us how many devices and technicians you support, and which tools matter to your work.</p>'+(contactEmail?'<a class="text-link" href="mailto:'+escape(contactEmail)+'">'+icon('mail')+escape(contactEmail)+' '+arrow+'</a>':'')+'<div class="process-note"><div><b>01</b><span><strong>Share your setup</strong><br>Devices, team size and support needs.</span></div><div><b>02</b><span><strong>Review the fit</strong><br>Requirements, features and a scoped plan.</span></div><div><b>03</b><span><strong>Start a controlled rollout</strong><br>Validate on your devices before expanding.</span></div></div><p class="status-note">Need help right now? Your assigned technician can provide a support code. <a class="text-link" href="/join">Join support '+arrow+'</a></p></aside><form class="enquiry" id="product-enquiry"><div class="form-head"><span>YOUR RELAYDESK BRIEF</span><span class="badge">EMAIL ENQUIRY</span></div><label class="enquiry-trap" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label><div class="form-grid"><label>Your name *<input name="name" autocomplete="name" maxlength="80" required></label><label>Work email *<input name="email" type="email" autocomplete="email" maxlength="200" required></label><label>Company<input name="company" autocomplete="organization" maxlength="120"></label><label>How can we help?<select name="topic"><option value="demo">Product demo</option><option value="pricing">Plans & pricing</option><option value="support">Product support</option><option value="rollout">Device rollout</option></select></label><label>Number of devices<input name="devices" type="number" min="1" max="1000000" placeholder="e.g. 25"></label><label>Number of technicians<input name="technicians" type="number" min="1" max="1000000" placeholder="e.g. 3"></label><label class="full">What needs to work better? *<textarea name="message" maxlength="2000" placeholder="Your current setup, the problem and what you’d like RelayDesk to help with." required></textarea></label></div><div class="actions"><button class="btn" type="submit">Send enquiry '+arrow+'</button><button class="btn secondary" type="button" id="copy-enquiry">Copy brief</button></div><p class="form-note">Your enquiry is saved for the RelayDesk team. We use your details to respond and retain website records for 90 days. Please leave out passwords, access codes and private logs.</p><p class="form-result" id="enquiry-result" role="status"></p><noscript><p>Enable JavaScript to submit this form.</p></noscript></form></section>';}
@@ -139,7 +268,7 @@ export function productPage(path='/',plans=[],origin='https://support.printnexas
  const content=path==='/features'?featuresPage():path==='/pricing'?pricingPage(plans,offer):path==='/requirements'?requirementsPage():path==='/help'?helpPage():path==='/contact'?contactPage(contactEmail):home(plans,offer);
  const canonical=new URL(path,origin).href;
  const structured=JSON.stringify({'@context':'https://schema.org','@type':'SoftwareApplication',name:'RelayDesk',applicationCategory:'BusinessApplication',operatingSystem:'Windows 10/11 x64; web browser',url:new URL('/',origin).href,description:meta['/'][1]}).replace(/</g,'\\u003c');
- return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f5f7fb"><title>'+title+'</title><meta name="description" content="'+description+'"><link rel="canonical" href="'+escape(canonical)+'"><meta property="og:type" content="website"><meta property="og:site_name" content="RelayDesk"><meta property="og:title" content="'+title+'"><meta property="og:description" content="'+description+'"><meta property="og:url" content="'+escape(canonical)+'"><meta name="twitter:card" content="summary"><link rel="icon" href="/relaydesk-icon.svg" type="image/svg+xml"><script>'+themeScript+'</script><style>'+css+'\n.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}</style><script type="application/ld+json">'+structured+'</script></head><body>'+nav(path,offer)+'<main id="main">'+content+'</main>'+footer(contactEmail)+'<script>'+productScript+'</script></body></html>';
+ return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f5f7fb"><title>'+title+'</title><meta name="description" content="'+description+'"><link rel="canonical" href="'+escape(canonical)+'"><meta property="og:type" content="website"><meta property="og:site_name" content="RelayDesk"><meta property="og:title" content="'+title+'"><meta property="og:description" content="'+description+'"><meta property="og:url" content="'+escape(canonical)+'"><meta name="twitter:card" content="summary"><link rel="icon" href="/relaydesk-icon.svg" type="image/svg+xml"><script>'+themeScript+'</script><style>'+css+(path==='/pricing'?priceStyle:'')+'\n.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}</style><script type="application/ld+json">'+structured+'</script></head><body>'+nav(path,offer)+'<main id="main">'+content+'</main>'+footer(contactEmail)+'<script>'+productScript+(path==='/pricing'?'\n'+finderScript:'')+'</script></body></html>';
 }
 
 export function productSitemap(origin){return '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+productPaths.map(path=>'<url><loc>'+escape(new URL(path,origin).href)+'</loc></url>').join('')+'</urlset>';}

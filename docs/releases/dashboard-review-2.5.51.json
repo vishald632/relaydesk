@@ -1035,7 +1035,7 @@
     {
       "path": "scripts/build.mjs",
       "encoding": "text-lf",
-      "sha256": "9dd2baf1ac49d769efa1f46345445358c864506f6932c53aa1839478a637b055"
+      "sha256": "ac36771203496f0075f431f8949d9bff86ff8962bfdb0271f97b821f4b189e73"
     },
     {
       "path": "scripts/check-native-release-gates.mjs",
@@ -1825,7 +1825,7 @@
     {
       "path": "worker/account-pages.js",
       "encoding": "text-lf",
-      "sha256": "667fd02b27e9ffa622dcaa00f86a8183de6ea98271ce906dcfdab1079fb4de03"
+      "sha256": "7a3b2fbe3d928a8bd2e45c0af56e81a581f7b49a65acc493d65858e1b254bb9f"
     },
     {
       "path": "worker/auth-pages.js",
@@ -1955,7 +1955,7 @@
     {
       "path": "worker/product-site.js",
       "encoding": "text-lf",
-      "sha256": "c2b478252367962ea557f1e0e06eb7b2f55b83ff5aabea1bacb7d4ab8d91385e"
+      "sha256": "6b044dcbb60f70ff64da6f3a90aa02d4f7c2c6abab4fe30b9db220fa233d6e80"
     },
     {
       "path": "worker/quick-support.js",
@@ -2060,7 +2060,7 @@
     {
       "path": "worker/trial-page.js",
       "encoding": "text-lf",
-      "sha256": "5b7ff3425c8cec14159f23dff0311d3fa1fbb0c696bd26b0c999ebd9b7d56581"
+      "sha256": "2d7a1766c1d736ab487d5bf98adced5ec25f27fe5f3de48211942388983bbe4c"
     },
     {
       "path": "worker/turn-credentials.js",
@@ -2086,6 +2086,16 @@
       "path": "wrangler.toml",
       "encoding": "text-lf",
       "sha256": "586f75f950fe966427593cb868aa0252abaaaa034777a50c4320720eba72f2c6"
+    },
+    {
+      "path": "worker/welcome.js",
+      "encoding": "text-lf",
+      "sha256": "14d3f4954211ccdbf7b970012bd9a034790f1f4d92ab959a33be34af88bb1ad5"
+    },
+    {
+      "path": "scripts/check-welcome.mjs",
+      "encoding": "text-lf",
+      "sha256": "0c975b88ab9819bd91e9053c6e11bda610fcd31a985512155fd6c8c9da21ce79"
     }
   ]
 }

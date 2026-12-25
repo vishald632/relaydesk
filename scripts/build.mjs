@@ -19,6 +19,7 @@ await cp(resolve(worker, "bootstrap-page.js"), resolve(output,"bootstrap-page.js
 await cp(resolve(worker, "account-email.js"), resolve(output,"account-email.js"));
 await cp(resolve(worker, "account-pages.js"), resolve(output,"account-pages.js"));
 await cp(resolve(worker, "trial-page.js"), resolve(output,"trial-page.js"));
+await cp(resolve(worker, "welcome.js"), resolve(output, "welcome.js"));
 await cp(resolve(worker, "reauth-ui.js"),resolve(output,"reauth-ui.js"));
 await cp(resolve(worker, "mfa.js"), resolve(output,"mfa.js"));
 await cp(resolve(worker, "mfa-pages.js"), resolve(output,"mfa-pages.js"));
