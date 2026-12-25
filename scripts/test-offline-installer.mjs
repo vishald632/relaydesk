@@ -14,9 +14,14 @@ const sharedPage = await request(`/install?code=${code}`);
 assert.equal(sharedPage.status, 200);
 const sharedPageHtml = await sharedPage.text();
 assert.match(sharedPageHtml, /Code included in your link/);
+assert.ok(sharedPageHtml.includes(`type="hidden" id="installCode" value="${code}"`), "Personalized links must not ask for the code again");
+assert.ok(sharedPageHtml.includes('id="persistentConsent"'), "Link enrollment still requires explicit access approval");
+assert.ok(sharedPageHtml.includes('fetch("/api/install/native/download?full=1",'), "Normal enrollment must request the personalized EXE even when an MSI is published");
 assert.ok(sharedPageHtml.includes(`id="installCode" value="${code}"`));
 const manualPage = await request('/install');
-assert.match(await manualPage.text(), /Eight-character code<input/);
+const manualPageHtml = await manualPage.text();
+assert.match(manualPageHtml, /Eight-character code<input/);
+assert.ok(manualPageHtml.includes('fetch("/api/install/native/download?full=1",'), 'Manual code entry also downloads the personalized EXE');
 
 const shared = await info('?full=1');
 assert.equal(shared.format, 'exe');
