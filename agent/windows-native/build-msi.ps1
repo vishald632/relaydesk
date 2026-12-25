@@ -2,7 +2,7 @@ param(
   [Parameter(Mandatory = $true)]
   [string]$PayloadDirectory,
   [string]$CertificateThumbprint = "",
-  [string]$OutputPath = "$PSScriptRoot\artifacts\RelayDesk-2.6.20-x64.msi",
+  [string]$OutputPath = "$PSScriptRoot\artifacts\RelayDesk-2.6.21-x64.msi",
   [switch]$AllowUnsignedTest
 )
 
