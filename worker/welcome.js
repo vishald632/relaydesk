@@ -75,7 +75,7 @@ input::placeholder{color:var(--muted);opacity:.8}
 :focus-visible{outline:3px solid var(--accent);outline-offset:3px}
 input:not([type=checkbox],[type=radio]):focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 14%,transparent)}
 button,#checkout{display:block;width:100%;cursor:pointer;border:0;padding:15px;background:#5745dc;color:white;font-weight:650;font-size:15px;text-align:center;border-radius:11px;margin-top:23px;box-shadow:0 6px 16px #5148c225;transition:background .2s,transform .2s}
-button:not(.secondary):after{content:'→';margin-left:14px}
+button:not(.secondary):after{content:'';display:inline-block;width:16px;height:14px;vertical-align:-2px;margin-left:14px;background:currentColor;clip-path:polygon(0 44%,80% 44%,48% 9%,57% 0,100% 50%,57% 100%,48% 91%,80% 56%,0 56%)}
 button:hover,#checkout:hover{background:#4734c5;transform:translateY(-2px)}
 button:disabled{opacity:.65;cursor:wait}
 .secondary{background:var(--soft);color:var(--accent);margin-top:10px;box-shadow:none}

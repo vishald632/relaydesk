@@ -2090,7 +2090,7 @@
     {
       "path": "worker/welcome.js",
       "encoding": "text-lf",
-      "sha256": "14d3f4954211ccdbf7b970012bd9a034790f1f4d92ab959a33be34af88bb1ad5"
+      "sha256": "e16c22c055d93516cc1395bbf3466ba59715912e4d57e67c35f6c93d85b1f60d"
     },
     {
       "path": "scripts/check-welcome.mjs",
