@@ -691,8 +691,8 @@ async function serviceStatus(request, env, agentId) {
 }
 
 function deviceReadiness(row) {
-  const diagnostics = safeParse(row.diagnostics_json, {}), caps = diagnostics.capabilities || {};
-  const service = safeParse(row.service_status_json, {});
+  const diagnostics = safeParse(row.diagnostics_json, {}) || {}, caps = diagnostics.capabilities || {};
+  const service = safeParse(row.service_status_json, {}) || {};
   const serviceOnline = !row.revoked_at && Date.now() - Number(service.updatedAt || 0) < 45000;
   const desktopOnline = !row.revoked_at && Date.now() - Number(row.last_seen_at || 0) < AGENT_ONLINE_MS;
   const state = serviceOnline && !service.desktopSession ? "no-user-signed-in" : !desktopOnline ? "desktop-offline" : caps.desktopState || "not-reported";
@@ -1300,10 +1300,9 @@ async function installationProgress(request, env, user = null) {
   const codeHash = await hashToken(code), key = "install-progress/" + codeHash;
   if (request.method === "GET") {
     requireRole(user, ["administrator"]);
-    const invite = await dbFirst(env, "SELECT i.id, i.status, i.expires_at, i.redeemed_at, d.last_seen_at FROM install_invites i LEFT JOIN devices d ON d.id = i.redeemed_device_id AND d.workspace_id = i.workspace_id WHERE i.code_hash = ? AND i.workspace_id = ?", codeHash, user.workspaceId);
+    const invite = await dbFirst(env, "SELECT i.id, i.status, i.expires_at, i.redeemed_at, d.last_seen_at, d.revoked_at, d.service_status_json, d.diagnostics_json, d.agent_version FROM install_invites i LEFT JOIN devices d ON d.id = i.redeemed_device_id AND d.workspace_id = i.workspace_id WHERE i.code_hash = ? AND i.workspace_id = ?", codeHash, user.workspaceId);
     if (!invite) throw new HttpError(404, "Enrollment not found.");
     const status = (stage, message = "", updatedAt = null) => json({stage, message, updatedAt}, {headers: {"cache-control":"no-store"}});
-    if (invite.last_seen_at) return status(Date.now() - invite.last_seen_at < AGENT_ONLINE_MS ? "online" : "installed", "", invite.last_seen_at);
     if (invite.status === "open" && invite.expires_at <= Date.now()) return status("expired");
     const read = async name => {
       try {
@@ -1312,7 +1311,18 @@ async function installationProgress(request, env, user = null) {
       } catch { return null; }
     };
     const [setup, transfer] = await Promise.all([read(key), read("install-transfer/" + invite.id)]);
-    if (setup && !["downloading","verifying","enrolling"].includes(setup.stage)) return status(setup.stage, setup.message, setup.updatedAt);
+    if (invite.revoked_at) return status("revoked", "", invite.revoked_at);
+    // A desktop heartbeat can precede successful service provisioning. Preserve
+    // explicit setup failures and require fresh service/desktop readiness before
+    // confirming native agent health. Legacy installers may never report both.
+    const readiness = deviceReadiness(invite);
+    if (setup?.stage === "failed") return status("failed", setup.message, setup.updatedAt);
+    if (setup?.stage === "installing") return status("installing", setup.message, setup.updatedAt);
+    if (readiness.desktopOnline && readiness.serviceOnline && readiness.privilegedReady && safeParse(invite.service_status_json, {})?.desktopSession === true && parseVersion(readiness.serviceVersion) && parseVersion(invite.agent_version) && compareVersions(readiness.serviceVersion, invite.agent_version) === 0)
+      return status("online", "", invite.last_seen_at);
+    if (readiness.desktopOnline) return status("desktop_online", "Windows service and privileged operation readiness not yet verified.", invite.last_seen_at);
+    if (setup?.stage === "installed") return status("installed", setup.message, setup.updatedAt);
+    if (invite.last_seen_at) return status("offline_unverified", "", invite.last_seen_at);
     if (invite.status === "redeemed" || invite.status === "redeeming") return status("enrolling", "", invite.redeemed_at);
     const latest = !setup || transfer?.updatedAt > setup.updatedAt ? transfer : setup;
     return status(latest?.stage || "waiting", latest?.message, latest?.updatedAt);

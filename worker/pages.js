@@ -955,7 +955,7 @@ ${viewerLifecycleScript}
   function watchInstallProgress(){
     clearTimeout(state.installProgressTimer);
     var invite=state.installInvite, dialog=$("enrollDialog"), label=$("installProgress");
-    var stages={waiting:"Waiting for the installer download",downloading:"Downloading the installer",sent:"Installer sent · waiting for Windows setup",interrupted:"Transfer interrupted · retry the download",verifying:"Verifying installer",enrolling:"Code accepted · waiting for the agent to check in",installing:"Installing RelayDesk",installed:"Installed · waiting for a recent check-in",online:"Installed and online",failed:"Installation failed",expired:"Code expired · create a new code"};
+    var stages={waiting:"Waiting for the installer download",downloading:"Downloading the installer",sent:"Installer sent · waiting for Windows setup",interrupted:"Transfer interrupted · retry the download",verifying:"Verifying installer",enrolling:"Code accepted · waiting for the agent to check in",installing:"Installing RelayDesk",installed:"Setup reported complete · waiting for health checks",desktop_online:"Desktop online · setup verification pending",offline_unverified:"Agent offline · installation health unverified",online:"Desktop and Windows service ready",revoked:"Device access revoked",failed:"Installation failed",expired:"Code expired · create a new code"};
     function active(){return dialog.open&&state.installInvite===invite}
     async function poll(){
       if(!active())return;
@@ -963,7 +963,7 @@ ${viewerLifecycleScript}
         var p=await api("/api/admin/install-progress?code="+encodeURIComponent(invite.code));
         if(!active())return;
         label.textContent=(stages[p.stage]||p.stage)+(p.message?" · "+p.message:"");
-        if(p.stage==="online"||p.stage==="expired")return;
+        if(p.stage==="online"||p.stage==="expired"||p.stage==="revoked")return;
       }catch(error){if(active())label.textContent=error.message}
       if(active())state.installProgressTimer=setTimeout(poll,3000);
     }
