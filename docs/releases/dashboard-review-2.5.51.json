@@ -1325,7 +1325,7 @@
     {
       "path": "scripts/test-installer-package.mjs",
       "encoding": "text-lf",
-      "sha256": "2c5a88a058e605cd28249d34ed1b3a20954ecd004fa69405244b6ffb5942405e"
+      "sha256": "de6b95cc9d78569c9802650fb242076050e0b69ed62a01028b19dc43d2a8b7ca"
     },
     {
       "path": "scripts/test-live-input.mjs",
@@ -1875,7 +1875,7 @@
     {
       "path": "worker/index.js",
       "encoding": "text-lf",
-      "sha256": "445f0c37d11b6241ed8c797fb771dd0d57104cbf53e20b176531eb7e5aad78e0"
+      "sha256": "824cb5952b249cb3e72cd7120f68d9241d10a79b6e654326900f9fd14d8c05df"
     },
     {
       "path": "worker/input-hub.js",
@@ -1935,7 +1935,7 @@
     {
       "path": "worker/pages.js",
       "encoding": "text-lf",
-      "sha256": "bc8657bf74e6bfd03180e9a6fe119a0b45e6f09b15f566dd7d9e2204d995c418"
+      "sha256": "478ec6c15d376e46f94ae5e6dda65b7e656c8c01cf0a66993a7236dcbebe0354"
     },
     {
       "path": "worker/password-hash.js",

@@ -1416,13 +1416,28 @@ async function agentNativeUpdate(request, env, agentId, url) {
   const policy = await updatePolicy(env);
   const eligible = release && await rolloutEligible(env, device, release, policy);
   let available = Boolean(release && eligible && parseVersion(currentVersion) && compareVersions(release.version, currentVersion) > 0);
-  let attempt = null, rollback = null;
+  let attempt = null;
+  // Downloads resolve versioned archives, even when the offer came from active.json.
+  const [rollback, target] = available ? await Promise.all([
+    publishedNativeRelease(env,currentVersion), publishedNativeRelease(env,release.version)
+  ]) : [null,null];
+  if (available) {
+    const mode = installerPublicationMode(env);
+    const production = mode === 'production' || url.hostname === 'support.printnexas.com';
+    const complete = item => item && Number.isSafeInteger(item.size) && item.size > 0 &&
+      item.keys.length > 0 && item.keys.every(key => typeof key === 'string' && key.startsWith('native-installers/'));
+    available = mode !== 'invalid' && Boolean(complete(rollback) && complete(target)) &&
+      rollback.version === currentVersion && target.version === release.version &&
+      rollback.publisherThumbprint.toUpperCase() === target.publisherThumbprint.toUpperCase() &&
+      target.sha256 === release.sha256 && target.publisherThumbprint === release.publisherThumbprint &&
+      target.size === release.size && JSON.stringify(target.keys) === JSON.stringify(release.keys) &&
+      (!production || (mode === 'production' && [target, release, rollback].every(item => releaseQualification(item).productionEligible)));
+  }
   if (available) {
     const attemptId = randomToken("upd", 10);
     await dbRun(env, "INSERT INTO agent_update_attempts (id, device_id, from_version, target_version, status, offered_at) VALUES (?, ?, ?, ?, 'offered', ?) ON CONFLICT(device_id,target_version) DO NOTHING", attemptId, agentId, currentVersion, release.version, Date.now());
     attempt = await dbFirst(env, "SELECT id, status FROM agent_update_attempts WHERE device_id = ? AND target_version = ?", agentId, release.version);
     if (["failed", "rolled_back", "completed"].includes(attempt?.status)) available = false;
-    rollback = await publishedNativeRelease(env, currentVersion);
   }
   return json({
     available,
@@ -1615,7 +1630,9 @@ async function adminUpdateRollout(request, env, user) {
     if (enabled) {
       const target = await publishedNativeRelease(env);
       if (!target || (body.releaseHash && body.releaseHash !== target.sha256)) throw new HttpError(409, "Refresh and review the published release before enabling updates.");
-      if (rolloutPercent > 0 && !releaseQualification(target).productionEligible) throw new HttpError(409, "This build is limited to pilot devices. Choose 0% or publish a production-qualified release.");
+      const mode = installerPublicationMode(env);
+      if (mode === "invalid" || (new URL(request.url).hostname === "support.printnexas.com" && mode !== "production")) throw new HttpError(409, "Production signing and publication mode are required on this server.");
+      if ((mode === "production" || rolloutPercent > 0) && !releaseQualification(target).productionEligible) throw new HttpError(409, "This build is limited to pilot devices. Choose 0% or publish a production-qualified release.");
     }
     const autoPauseFailures = Math.max(1, Math.min(25, Number(body.autoPauseFailures) || 3));
     await dbRun(env, "UPDATE agent_update_policy SET enabled = ?, rollout_percent = ?, auto_pause_failures = ?, updated_by = ?, updated_at = ? WHERE id = 'global'", enabled, rolloutPercent, autoPauseFailures, user.id, Date.now());
@@ -1637,7 +1654,7 @@ async function adminUpdateRollout(request, env, user) {
       {sql: "SELECT COALESCE(a.ring,'general') AS ring, COUNT(*) AS n FROM devices d LEFT JOIN agent_update_assignments a ON a.device_id=d.id WHERE d.revoked_at IS NULL GROUP BY 1", values: []},
       {sql: "SELECT a.status, COUNT(*) AS n FROM agent_update_attempts a JOIN devices d ON d.id=a.device_id WHERE d.revoked_at IS NULL AND a.target_version=? GROUP BY a.status", values: [release?.version || ""]},
     ]);
-    fleet = {rings: Object.fromEntries(rings.results.map(r => [r.ring, Number(r.n)])), attempts: Object.fromEntries(outcomes.results.map(r => [r.status, Number(r.n)])), releaseHash: release?.sha256, qualified: releaseQualification(release).productionEligible};
+    fleet = {rings: Object.fromEntries(rings.results.map(r => [r.ring, Number(r.n)])), attempts: Object.fromEntries(outcomes.results.map(r => [r.status, Number(r.n)])), releaseHash: release?.sha256, qualified: releaseQualification(release).productionEligible, publicationMode: installerPublicationMode(env), productionHost: new URL(request.url).hostname === "support.printnexas.com"};
   }
   return json({
     fleet,

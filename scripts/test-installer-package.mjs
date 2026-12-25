@@ -133,9 +133,9 @@ console.log('MSI publication passed: standalone metadata, OLE signature, matchin
 {
   const {request,env,sqlite,owner,b}=await import('./test-saas.mjs');
   const post=(path,body)=>request(path,{cookie:owner,method:'POST',body});
-  const pkg={version:'3.1.2',sha256:'a'.repeat(64),publisherThumbprint:'b'.repeat(40),size:4,keys:['fixture-part'],signingProfile:'development'};
+  const pkg={version:'3.1.2',sha256:'a'.repeat(64),publisherThumbprint:'b'.repeat(40),size:4,keys:['native-installers/fixture-part'],signingProfile:'development'};
   await env.BUCKET.put('native-installers/active.json',JSON.stringify(pkg));
-  await env.BUCKET.put('fixture-part','test');
+  await env.BUCKET.put('native-installers/fixture-part','test');
   const invite=await post('/api/admin/install-invites',{name:'Progress PC'});
   assert.equal(invite.status,201,await invite.clone().text());
   const {code}=await invite.json();
@@ -170,11 +170,18 @@ console.log('MSI publication passed: standalone metadata, OLE signature, matchin
   assert.equal(await offer(),false);
   assert.equal((await assign('canary')).status,200);
   assert.ok((await stats(owner)).rings.canary>=1);
+  const archive=release=>env.BUCKET.put('native-installers/releases/'+release.version+'.json',JSON.stringify(release));
+  await archive(pkg);
+  assert.equal(await offer(),false,'Never offer without a rollback archive');
+  await archive({...pkg,version:'2.6.20',publisherThumbprint:'e'.repeat(40)});
+  assert.equal(await offer(),false,'An incompatible rollback signer blocks the upgrade');
+  await archive({...pkg,version:'2.6.20'});
   assert.equal(await offer(),true);
   assert.equal((await assign('hold')).status,200);
   assert.equal(await offer(),false);
   const qualifiedPkg={...pkg,version:'3.1.3',sha256:'c'.repeat(64),signed:true,msi:{signed:true},signingProfile:'user-supplied',productionEligible:true,qualificationGates:Object.fromEntries(qualificationGateNames.map(name=>[name,true]))};
   await env.BUCKET.put('native-installers/active.json',JSON.stringify(qualifiedPkg));
+  await archive(qualifiedPkg);
   assert.equal((await save(100)).status,409,'Reject an outdated release selection');
   assert.equal((await post(policy,{enabled:true,rolloutPercent:100,releaseHash:qualifiedPkg.sha256})).status,200);
   assert.equal(await offer(),false,'Hold still applies at 100 percent');
