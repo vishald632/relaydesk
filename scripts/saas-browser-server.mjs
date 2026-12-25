@@ -14,6 +14,30 @@ globalThis.fetch=async(url,options)=>{
 const server=createServer(async(req,res)=>{
  try{
   // Synthetic display records live only in this in-memory test server.
+  if((req.url==='/__test/fleet/start'||req.url==='/__test/fleet/stop')&&req.method==='POST'){
+   // This in-memory adapter serves only Bravo's test data. Use the existing Team
+   // fixture plan while testing a 26-device fleet, then restore the Mini plan.
+   if(!/(?:^|;\s*)rd_test_workspace=bravo(?:;|$)/.test(req.headers.cookie||'')){res.writeHead(403);res.end();return;}
+   const workspace=b.workspaceId;
+   sqlite.exec('BEGIN');
+   try{
+    sqlite.prepare("DELETE FROM devices WHERE workspace_id=? AND id LIKE 'browser-pagination-%'").run(workspace);
+    if(req.url.endsWith('/start')){
+     const ownerRow=sqlite.prepare("SELECT owner_user_id FROM devices WHERE workspace_id=? AND name='Bravo device'").get(workspace);
+     if(!ownerRow)throw Error('Bravo browser fixture device is missing');
+     sqlite.prepare("UPDATE workspace_subscriptions SET plan_id='team' WHERE workspace_id=? AND plan_id IN ('mini','team')").run(workspace);
+     const insert=sqlite.prepare("INSERT INTO devices(id,owner_user_id,name,secret_hash,status,created_at,workspace_id) VALUES(?,?,?,?,'offline',?,?)");
+     for(let index=0;index<26;index++){
+      const number=String(index).padStart(2,'0'),id='browser-pagination-'+number;
+      insert.run(id,ownerRow.owner_user_id,'Pagination device '+number,id,Date.now(),workspace);
+     }
+    }else{
+     sqlite.prepare("UPDATE workspace_subscriptions SET plan_id='mini' WHERE workspace_id=? AND plan_id='team'").run(workspace);
+    }
+    sqlite.exec('COMMIT');
+   }catch(error){sqlite.exec('ROLLBACK');throw error;}
+   res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});res.end('{}');return;
+  }
   if(req.url?.startsWith('/__test/history/start?')){
    const marker=new URL(req.url,'http://fixture.test').searchParams.get('marker')||'preview';if(!/^[a-z0-9-]{1,30}$/.test(marker)){res.writeHead(400);res.end();return;}
    const now=Date.now(),audit=sqlite.prepare('INSERT OR IGNORE INTO audit_events(id,actor_type,actor_id,action,target_type,target_id,detail_json,created_at,workspace_id) VALUES(?,?,?,?,?,?,?,?,?)'),security=sqlite.prepare('INSERT OR IGNORE INTO security_events(id,user_id,email,event_type,ip_hash,detail_json,created_at,workspace_id) VALUES(?,?,?,?,?,?,?,?)');

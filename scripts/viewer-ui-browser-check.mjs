@@ -140,44 +140,32 @@ export async function checkFleetControls(page,browserName){
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Fleet page overflows');
  }
  await page.setViewportSize(originalWidth);await page.evaluate(value=>document.documentElement.dataset.theme=value,theme||'dark');
- const snapshot=await page.evaluate(()=>structuredClone(window.__drawerSnapshot));
- const devices=Array.from({length:26},(_,i)=>({...snapshot.devices[0],id:'pagination-fixture-'+i,name:'Pagination device '+i}));
- const payload=pageNumber=>({...snapshot.overview,devices:devices.slice((pageNumber-1)*25,pageNumber*25),
-  fleet:{total:26,page:pageNumber,pages:2,enrolled:26,online:26,attention:0,groups:[]}});
- const paging='**/api/admin/overview?fleet=1*';
- const handler=route=>{
-  const params=new URL(route.request().url()).searchParams;
-  return route.fulfill({json:payload(Number(params.get('page'))||1)});
- };
- await page.route(paging,handler);
+ const fixtureOrigin=new URL(page.url()).origin;
+ assert.equal(fixtureOrigin,'http://127.0.0.1:4178','Pagination fixture must use the isolated local browser server');
+ const search=page.getByRole('textbox',{name:'Search devices',exact:true});
+ const setup=await page.request.post(fixtureOrigin+'/__test/fleet/start');assert.equal(setup.status(),200);
  try{
-  // Fetch the fixture through the actual dashboard controller. A synthetic React-only
-  // snapshot could be overwritten by a routine refresh before the next-page click.
+  // Real D1/SQLite fixture rows and the same overview endpoint used by customers.
   const waitPage=number=>page.waitForResponse(response=>{
    const url=new URL(response.url());
    return url.pathname==='/api/admin/overview' && url.searchParams.get('fleet')==='1' &&
-     (Number(url.searchParams.get('page'))||1)===number && response.ok();
+     url.searchParams.get('search')==='Pagination device' && (Number(url.searchParams.get('page'))||1)===number && response.ok();
   });
-  const firstPage=waitPage(1);
-  await page.getByRole('button',{name:'Refresh dashboard',exact:true}).click();
-  await firstPage;
-  await page.getByRole('button',{name:'Details for Pagination device 0',exact:true}).waitFor();
+  const first=waitPage(1);await search.fill('Pagination device');const firstData=await (await first).json();
+  assert.equal(firstData.fleet.total,26);assert.equal(firstData.devices.length,25);
+  await page.getByRole('button',{name:'Details for Pagination device 00',exact:true}).waitFor();
   assert.equal(await page.locator('.fleet-pagination .page-count').textContent(),'1 / 2');
-  const secondPage=waitPage(2);
-  await page.locator('.fleet-pagination').getByRole('button',{name:'Next',exact:true}).click();
-  await secondPage;
+  const second=waitPage(2);await page.locator('.fleet-pagination').getByRole('button',{name:'Next',exact:true}).click();
+  const secondData=await (await second).json();assert.equal(secondData.fleet.page,2);assert.equal(secondData.devices.length,1);
   await page.getByRole('button',{name:'Details for Pagination device 25',exact:true}).waitFor();
   assert.equal(await page.locator('.fleet-pagination .page-count').textContent(),'2 / 2');
   assert.equal(await page.locator('.fleet-pagination').getByRole('button',{name:'Next',exact:true}).isDisabled(),true);
-  const previousPage=waitPage(1);
-  await page.locator('.fleet-pagination').getByRole('button',{name:'Previous',exact:true}).click();
-  await previousPage;
-  await page.getByRole('button',{name:'Details for Pagination device 0',exact:true}).waitFor();
+  const previous=waitPage(1);await page.locator('.fleet-pagination').getByRole('button',{name:'Previous',exact:true}).click();await previous;
+  await page.getByRole('button',{name:'Details for Pagination device 00',exact:true}).waitFor();
  }finally{
-  await page.unroute(paging,handler);
-  const refreshed=page.waitForResponse(response=>new URL(response.url()).pathname==="/api/admin/overview"&&response.ok());
-  await page.getByRole("button",{name:"Refresh dashboard",exact:true}).click();
-  await refreshed;
+  const cleaned=await page.request.post(fixtureOrigin+'/__test/fleet/stop');assert.equal(cleaned.status(),200);
+  const refreshed=page.waitForResponse(response=>{const url=new URL(response.url());return url.pathname==='/api/admin/overview'&&url.searchParams.get('fleet')==='1'&&!url.searchParams.get('search')&&response.ok()});
+  await search.fill('');await refreshed;
  }
  await page.getByRole('button',{name:'Details for Bravo device',exact:true}).waitFor();
 }

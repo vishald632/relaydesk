@@ -1225,7 +1225,7 @@
     {
       "path": "scripts/saas-browser-server.mjs",
       "encoding": "text-lf",
-      "sha256": "6277d2c2b9cef1072fe0b3522c891177df2ff7ab78e45c6d00380a0535c805b4"
+      "sha256": "dd96cfeb6bc0e250b60235c140083fce13bbd0c3dcb4960a3cf8b72dfcf4a06b"
     },
     {
       "path": "scripts/saas-browser-test.mjs",
@@ -1625,7 +1625,7 @@
     {
       "path": "scripts/viewer-ui-browser-check.mjs",
       "encoding": "text-lf",
-      "sha256": "fe59bfcd3e2671542dc8e310ee3f25103a46b5bc680120982ad46635e5736568"
+      "sha256": "3f243ef8b3f4a342956473f0e591ebdb955fbb02e76fa478b83c2fc5ea3cbf22"
     },
     {
       "path": "scripts/webcrypto-random.js",
