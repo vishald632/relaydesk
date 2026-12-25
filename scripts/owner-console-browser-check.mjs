@@ -34,8 +34,10 @@ export async function checkOwnerConsole(browser,browserName){
   }
   await page.setViewportSize({width:1440,height:1000});await page.goto('http://127.0.0.1:4178/owner/overview');await page.getByRole('button',{name:'Open my workspace',exact:true}).first().click();await page.waitForURL('**/app/devices');await page.locator('#devicesView').waitFor({state:'visible'});
   await page.getByRole('button',{name:'Automation',exact:true}).click();await page.waitForURL('**/app/automation');
-  await page.getByRole('heading',{name:'Staged automatic updates',exact:true}).waitFor();
-  await page.getByRole('button',{name:'Save rollout policy',exact:true}).waitFor();
+  await page.getByRole('heading',{name:'Agent updates',exact:true}).waitFor();
+  for (const name of ['Upload installer','Pause updates','Refresh status']) await page.locator('#updateRolloutPanel').getByRole('button',{name,exact:true}).waitFor();
+  await page.locator('#fleetCounts').filter({hasText:'All companies'}).waitFor();
+  await page.getByRole('button',{name:'Review rollout',exact:true}).waitFor();
   await page.getByRole('button',{name:'Back to platform',exact:true}).click();await page.waitForURL('**/owner/overview');
   await page.goto('http://127.0.0.1:4178/owner/customers');await page.getByLabel('Search companies',{exact:true}).fill('no such customer 987654');await page.getByText('No companies found',{exact:true}).waitFor();await page.screenshot({path:`test-results/relaydesk-owner-empty-${browserName}.png`,fullPage:true});
   await context.route('**/api/owner/companies?*',route=>route.fulfill({status:503,json:{error:'Customer fixture unavailable'}}));await page.getByRole('button',{name:'Refresh customers',exact:true}).click();await page.getByRole('alert').filter({hasText:'Customer fixture unavailable'}).waitFor();await page.screenshot({path:`test-results/relaydesk-owner-error-${browserName}.png`,fullPage:true});await context.unroute('**/api/owner/companies?*');await page.getByRole('button',{name:'Retry customers',exact:true}).click();await page.getByText('No companies found',{exact:true}).waitFor();
@@ -44,7 +46,7 @@ export async function checkOwnerConsole(browser,browserName){
   await page.getByRole('button',{name:'View plan and usage',exact:true}).click();await page.waitForURL('**/app/billing');await page.getByRole('heading',{name:'Included features',exact:true}).waitFor();assert.equal(await page.getByRole('heading',{name:'Customer companies',exact:true}).count(),0);
   await page.goto('http://127.0.0.1:4178/app/automation');
   await page.getByRole('heading',{name:'Run an approved job across computers',exact:true}).waitFor();
-  assert.equal(await page.getByRole('heading',{name:'Staged automatic updates',exact:true}).count(),0);
+  assert.equal(await page.getByRole('heading',{name:'Agent updates',exact:true}).count(),0);
   assert.equal(await page.evaluate(async()=>{const r=await fetch('/api/owner/overview');return r.status}),403);
   assert.deepEqual(errors,[],'Console page runtime errors');
   console.log(`${browserName}: owner/company landing, customer search/details, deep links, metadata-only access, guarded editors, workspace switch, responsive themes, empty/error recovery and company separation passed.`);

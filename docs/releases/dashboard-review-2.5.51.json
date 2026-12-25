@@ -1155,7 +1155,7 @@
     {
       "path": "scripts/owner-console-browser-check.mjs",
       "encoding": "text-lf",
-      "sha256": "cbca4aa165db4b2fe264701567f83b14ad92888c099ea8f34f7bd855cf7c227b"
+      "sha256": "5d547226e971ad5be9b2dd55def207a9dfad449956009c0b06806fdeed083b50"
     },
     {
       "path": "scripts/parallel-transport-browser-check.mjs",
