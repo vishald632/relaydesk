@@ -2022,21 +2022,37 @@ async function pruneRealtimeViewers(env, deviceId, knownExpired) {
 
 function realtimeViewerLimit(accounts) { return Math.min(100, Math.max(4, Number(accounts) * 2)); }
 
-async function registerRealtimeViewer(env, user, deviceId, row, requestedId) {
+async function registerRealtimeViewer(env, user, deviceId, row, requestedId, attaching = false) {
   const viewerId = cleanText(requestedId, 100) || randomToken("view", 16);
   const now = Date.now();
   // Capacity and ownership are enforced by this one atomic statement. A failed
   // registration gets a diagnostic read; successful launches need no preflight.
   const supportGuard = user.supportAccess ? ` AND EXISTS (SELECT 1 FROM platform_support_grants
       WHERE workspace_id = ? AND owner_technician_id = ? AND expires_at > ?)` : "";
-  const registered = await dbWriteFirst(env, "INSERT INTO realtime_viewer_leases (id, device_id, owner_user_id, security_session_id, generation, expires_at, updated_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE ((SELECT COUNT(*) FROM realtime_viewer_leases WHERE device_id = ? AND expires_at > ?) < MIN(100, MAX(4, (SELECT COUNT(*) FROM technicians WHERE workspace_id = ? AND status = 'active') * 2)) OR EXISTS (SELECT 1 FROM realtime_viewer_leases WHERE id = ?))" + supportGuard + " ON CONFLICT(id) DO UPDATE SET generation = excluded.generation, expires_at = excluded.expires_at, updated_at = excluded.updated_at WHERE realtime_viewer_leases.device_id = excluded.device_id AND realtime_viewer_leases.owner_user_id = excluded.owner_user_id AND realtime_viewer_leases.security_session_id = excluded.security_session_id RETURNING id", viewerId, deviceId, user.id, user.securitySessionId, row.generation, Math.min(now + REALTIME_LEASE_MS, user.supportAccess?.expires_at ?? Infinity), now, deviceId, now, user.workspaceId, viewerId, ...(user.supportAccess ? [user.workspaceId, user.technicianId, now] : []));
+  // Recheck the stream at registration because control acquisition can outlive
+  // the startup snapshot. Count prior viewers before inserting in the same batch.
+  const registration = {
+    sql: "INSERT INTO realtime_viewer_leases (id, device_id, owner_user_id, security_session_id, generation, expires_at, updated_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE ((SELECT COUNT(*) FROM realtime_viewer_leases WHERE device_id = ? AND expires_at > ?) < MIN(100, MAX(4, (SELECT COUNT(*) FROM technicians WHERE workspace_id = ? AND status = 'active') * 2)) OR EXISTS (SELECT 1 FROM realtime_viewer_leases WHERE id = ?)) AND EXISTS (SELECT 1 FROM realtime_streams WHERE device_id = ? AND generation = ? AND desired_active = 1 AND local_paused = 0 AND lease_until > ?)" + supportGuard + " ON CONFLICT(id) DO UPDATE SET generation = excluded.generation, expires_at = excluded.expires_at, updated_at = excluded.updated_at WHERE realtime_viewer_leases.device_id = excluded.device_id AND realtime_viewer_leases.owner_user_id = excluded.owner_user_id AND realtime_viewer_leases.security_session_id = excluded.security_session_id RETURNING id",
+    values: [viewerId, deviceId, user.id, user.securitySessionId, row.generation, Math.min(now + REALTIME_LEASE_MS, user.supportAccess?.expires_at ?? Infinity), now, deviceId, now, user.workspaceId, viewerId, deviceId, row.generation, now, ...(user.supportAccess ? [user.workspaceId, user.technicianId, now] : [])],
+  };
+  let registered, warmResume = false;
+  if (attaching && row.publisher_connected_at) {
+    const [prior, inserted] = await dbWriteBatch(env, [
+      {sql: "SELECT 1 FROM realtime_viewer_leases WHERE device_id = ? AND generation = ? AND expires_at > ? LIMIT 1", values: [deviceId, row.generation, now]},
+      registration,
+    ]);
+    registered = inserted.results?.[0];
+    warmResume = !prior.results?.length;
+  } else {
+    registered = await dbWriteFirst(env, registration.sql, ...registration.values);
+  }
   if (!registered) {
     const existing = await dbFirst(env, "SELECT device_id, owner_user_id, security_session_id FROM realtime_viewer_leases WHERE id = ?", viewerId);
     if (existing && (existing.device_id !== deviceId || existing.owner_user_id !== user.id || existing.security_session_id !== user.securitySessionId)) throw new HttpError(403, "This viewer belongs to another browser session.");
     throw new HttpError(409, "The viewer limit was reached or this viewer belongs to another session.");
   }
   if (user.supportAccess) await writeAudit(env, { actorType: "admin", actorId: user.id, action: "platform_support.viewer_opened", targetType: "device", targetId: deviceId });
-  return viewerId;
+  return { viewerId, warmResume };
 }
 
 async function requireRealtimeViewer(env, user, deviceId, viewerId) {
@@ -2053,7 +2069,9 @@ async function startRealtime(request, env, user, deviceId, ctx) {
   const body = await parseBody(request);
   const viewOnly = user.role === "viewer" || body.viewOnly === true;
   if (viewOnly && body.restartPublisher) throw new HttpError(403, "Acquire control before restarting video.");
-  const startupReads = await dbReadBatch(env, [expiredRealtimeViewersQuery(deviceId), {sql: "SELECT * FROM device_control_leases WHERE device_id = ? AND expires_at > ?", values: [deviceId, Date.now()]}]);
+  const startupReads = await dbReadBatch(env, [expiredRealtimeViewersQuery(deviceId), {sql: "SELECT * FROM device_control_leases WHERE device_id = ? AND expires_at > ?", values: [deviceId, Date.now()]},
+    {sql: "SELECT * FROM realtime_streams WHERE device_id = ?", values: [deviceId]},
+  ]);
   const pruned = await pruneRealtimeViewers(env, deviceId, startupReads[0].results || []);
   // Pruning may release control. Never use the earlier snapshot in that case.
   const initialControl = pruned ? await currentControlLease(env, deviceId) : startupReads[1].results?.[0] || null;
@@ -2067,11 +2085,10 @@ async function startRealtime(request, env, user, deviceId, ctx) {
   const maxWidth = [0, 960, 1280, 1600, 1920].includes(Number(body.maxWidth)) ? Number(body.maxWidth) : 1920;
   const monitorId = cleanText(body.monitorId || device.selected_monitor_id || "display-0", 64);
   if (monitorId === "all" && Number(String(device.agent_version).split(".")[0]) >= 2) throw new HttpError(400, "The native capture engine supports individual displays. Select a monitor; combined native capture is not implemented yet.");
-  let previous = await ensureRealtimeRow(env, deviceId);
+  // Pruning may expire the stream, so discard that snapshot after any cleanup.
+  let previous = (!pruned && startupReads[2].results?.[0]) || await ensureRealtimeRow(env, deviceId);
   if (realtimeActive(previous) && body.restartPublisher !== true) {
-    const priorViewers = await dbFirst(env, "SELECT COUNT(*) AS n FROM realtime_viewer_leases WHERE device_id = ? AND generation = ? AND expires_at > ?", deviceId, previous.generation, Date.now());
-    const warmResume = Number(priorViewers.n) === 0 && Boolean(previous.publisher_connected_at) && warmIdleMs(env, device) > 0;
-    const viewerId = await registerRealtimeViewer(env, user, deviceId, previous, body.viewerId);
+    const {viewerId, warmResume} = await registerRealtimeViewer(env, user, deviceId, previous, body.viewerId, warmIdleMs(env, device) > 0);
     await dbRun(env, "UPDATE realtime_streams SET lease_until = ? WHERE device_id = ? AND generation = ? AND desired_active = 1", Date.now() + REALTIME_LEASE_MS, deviceId, previous.generation);
     await notifySignalHub(env, deviceId, { type: "realtime.changed", generation: Number(previous.generation) });
     return json({ ok: true, viewerId, warmResume, generation: Number(previous.generation), targetFps: Number(previous.target_fps), maxWidth: Number(previous.max_width), monitorId: previous.monitor_id, status: control.isController ? "attached" : "view_only", control }, { status: 202 });
@@ -2089,12 +2106,12 @@ async function startRealtime(request, env, user, deviceId, ctx) {
   }
   const startupTime = Date.now();
   const [changed, streamResult] = await dbWriteBatch(env, [
-    {sql: "UPDATE realtime_streams SET desired_active = 1, generation = generation + 1, target_fps = ?, max_width = ?, monitor_id = ?, publisher_session_id = NULL, publisher_mid = NULL, publisher_connected_at = NULL, last_error = NULL, updated_at = ?, lease_until = ? WHERE device_id = ? AND generation = ? AND desired_active = 0", values: [targetFps, maxWidth, monitorId, startupTime, startupTime + REALTIME_LEASE_MS, deviceId, previous.generation]},
+    {sql: "UPDATE realtime_streams SET desired_active = 1, generation = generation + 1, target_fps = ?, max_width = ?, monitor_id = ?, publisher_session_id = NULL, publisher_mid = NULL, publisher_connected_at = NULL, last_error = NULL, updated_at = ?, lease_until = ? WHERE device_id = ? AND generation = ? AND desired_active = 0 AND local_paused = 0", values: [targetFps, maxWidth, monitorId, startupTime, startupTime + REALTIME_LEASE_MS, deviceId, previous.generation]},
     {sql: "SELECT * FROM realtime_streams WHERE device_id = ?", values: [deviceId]},
   ]);
   const row = streamResult.results?.[0];
   if (!realtimeActive(row)) throw new HttpError(409, "The stream changed while connecting. Reopen the viewer.");
-  const viewerId = await registerRealtimeViewer(env, user, deviceId, row, body.viewerId);
+  const {viewerId} = await registerRealtimeViewer(env, user, deviceId, row, body.viewerId);
   if (body.restartPublisher === true && changed.meta?.changes) await dbRun(env, "UPDATE realtime_viewer_leases SET generation = ? WHERE device_id = ?", row.generation, deviceId);
   if (!changed.meta?.changes) return json({ ok: true, viewerId, generation: Number(row.generation), targetFps: Number(row.target_fps), maxWidth: Number(row.max_width), monitorId: row.monitor_id, status: "attached", control }, { status: 202 });
   // Access, control and the viewer lease are confirmed. Wake capture now while

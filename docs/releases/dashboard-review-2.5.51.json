@@ -1275,7 +1275,7 @@
     {
       "path": "scripts/test-connection-db-latency.mjs",
       "encoding": "text-lf",
-      "sha256": "0dcf8d95a98191cd83a662e0c245cce40deee3eed95beebbae234fde55cde3b1"
+      "sha256": "a1cb8fe10c3f4e62e2c888dc6df9bfa4bbb1c37c5d581321e61fc25513e65c1e"
     },
     {
       "path": "scripts/test-console-routing.mjs",
@@ -1875,7 +1875,7 @@
     {
       "path": "worker/index.js",
       "encoding": "text-lf",
-      "sha256": "502e08442d22b267c98b4524e8971a2f283e35d477afdd5c75aad70a80ff3065"
+      "sha256": "caf097fe87618aab02bb8042d74ea8a9b4e24e071b3b3117c234ef981f8f9800"
     },
     {
       "path": "worker/input-hub.js",

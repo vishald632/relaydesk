@@ -78,9 +78,29 @@ try{
 
  }
  const optimized=results.filter(row=>row.version==='optimized');
- const budgets={'cold bootstrap':4,'repeat bootstrap':4,'cold start':11,'repeat start':9,'warm resume start':9,'active attach':9,'startup state':3,'cold transport prepare':8,'cold transport answer':5,'cold subscribe':6,'repeat transport prepare':8,'repeat subscribe':6,answer:3,keepalive:6};
+ const budgets={'cold bootstrap':4,'repeat bootstrap':4,'cold start':10,'repeat start':7,'warm resume start':7,'active attach':7,'startup state':3,'cold transport prepare':8,'cold transport answer':5,'cold subscribe':6,'repeat transport prepare':8,'repeat subscribe':6,answer:3,keepalive:6};
  for(const row of optimized)assert.ok(row.roundTrips<=budgets[row.route],row.route+' exceeded its round-trip budget: '+row.roundTrips);
  if(baseline)for(const row of optimized){const before=results.find(r=>r.version==='baseline'&&r.route===row.route);assert.ok(row.roundTrips<=before.roundTrips,'No measured route may increase binding round trips');if(['cold bootstrap','repeat bootstrap','cold start','active attach','repeat start','warm resume start'].includes(row.route))assert.ok(row.roundTrips<before.roundTrips,'Startup and bootstrap must reduce actual binding round trips')}
+ // A local pause after the initial snapshot must still block attachment.
+ const originalBatch=env.DB.batch;
+ let pausedDuringStart=false;
+ env.DB.batch=async function(items){
+  const result=await originalBatch.call(this,items);
+  if(!pausedDuringStart && items.some(item=>item._statement.sql==='SELECT * FROM realtime_streams WHERE device_id = ?')){
+   sqlite.prepare('UPDATE realtime_streams SET local_paused=1 WHERE device_id=?').run(device.agentId);
+   pausedDuringStart=true;
+  }
+  return result;
+ };
+ try{
+  const paused=await request(root+'/realtime/start',{cookie:owner,method:'POST',body:{viewerId:'paused-during-attach'}});
+  assert.ok(pausedDuringStart);
+  assert.equal(paused.status,409);
+  assert.equal(sqlite.prepare('SELECT id FROM realtime_viewer_leases WHERE id=?').get('paused-during-attach'),undefined);
+ }finally{
+  env.DB.batch=originalBatch;
+  sqlite.prepare('UPDATE realtime_streams SET local_paused=0 WHERE device_id=?').run(device.agentId);
+ }
  // Expired control is ignored by a read-only state request, without taking or deleting another lease.
  sqlite.prepare('UPDATE device_control_leases SET expires_at=? WHERE device_id=?').run(Date.now()-1,device.agentId);
  const state=await request(root+'/realtime/state?startup=1',{cookie:owner});assert.equal(state.status,200);assert.equal((await state.json()).control.mode,'available');
