@@ -3,7 +3,7 @@
   "dashboard": "2.5.51",
   "agent": "2.6.21",
   "baseCommit": "141db10c779e9ac913051af5b0a78488960d9225",
-  "reviewBranch": "release/consolidated-baseline-20261225",
+  "reviewBranch": "release/customer-launch-ux-20261225",
   "previewWorker": "relaydesk-preview-3c7bd3fb",
   "hashFormat": "SHA-256; text-lf entries normalize CRLF to LF; bytes entries are unchanged",
   "files": [
@@ -755,7 +755,7 @@
     {
       "path": "frontend/admin/src/FleetWorkspace.tsx",
       "encoding": "text-lf",
-      "sha256": "8d439da6fac4051985df02c70cadcdeec7b084b19bbb600543af484eece46b84"
+      "sha256": "10d23a2e9acfe9e1461302639c744dc2e9e9b43579a7b3b2bd0ceb41d9613f90"
     },
     {
       "path": "frontend/admin/src/RecordingsWorkspace.tsx",
@@ -825,7 +825,7 @@
     {
       "path": "frontend/admin/src/company/CompanyOverview.tsx",
       "encoding": "text-lf",
-      "sha256": "6f27ddb260d72cfc83b6779054aafa6dd249f1fc2b887e70298226c25f8dba5b"
+      "sha256": "3e91eb0ad7d231bdb70b0d5ebeb2efb3bbb19ce66b85b140213698fd4229bc06"
     },
     {
       "path": "frontend/admin/src/company/CompanySettingsWorkspace.tsx",
@@ -845,7 +845,7 @@
     {
       "path": "frontend/admin/src/console.css",
       "encoding": "text-lf",
-      "sha256": "9a47c571332ec6d888379ed2530fbc45949232383ee5fcb901db5046f6749682"
+      "sha256": "1670660147da10d4183cd18de0b49d4b803865f507b2c8beda9e12b672eee96d"
     },
     {
       "path": "frontend/admin/src/dashboard.css",
@@ -1310,7 +1310,7 @@
     {
       "path": "scripts/test-dashboard.mjs",
       "encoding": "text-lf",
-      "sha256": "9b7e9d19cd0750291fd887bc38111088d666e78df7056fbf9143409971497df2"
+      "sha256": "0f63798e7221bce74e3f96be489cd79517a9758aabba943e964451725aee8acd"
     },
     {
       "path": "scripts/test-device-access.mjs",
@@ -1605,7 +1605,7 @@
     {
       "path": "scripts/trial-onboarding-browser-check.mjs",
       "encoding": "text-lf",
-      "sha256": "430da5068530579212f4cbb84606a927b6fe3a821069e0de582757963608f242"
+      "sha256": "ee50d06684fd8fa5751d7160f676f16f5ed28b5ca7071def186f52a7895a355b"
     },
     {
       "path": "scripts/validate-native-agent.mjs",

@@ -29,6 +29,14 @@ assert.match(select, /<option value="auto" selected="">Automatic quality<\/optio
 assert.match(select, /<option value="sharp">Sharp text<\/option>/);
 const sample = { ...snapshot, devices: [{ id: "test-device", name: '<script>alert("unsafe")</script>', online: true, hostname: "TEST-PC", agentVersion: "2.5.5", groups: [{ id: "grp", name: "Office" }] }] };
 const fleet = renderDashboard(sample);
+const aggregate = renderDashboard({...sample, overview:{devices:sample.devices,disabledDevices:[],latestAgentVersion:"2.6.21",openSessions:2,actionsToday:8,fleet:{total:30,page:2,pages:2,enrolled:31,online:18,attention:4,groups:[]}},disabledDevices:[{id:"disabled",name:"Disabled PC",online:false}]});
+assert.match(aggregate, /aria-label="Fleet health"/);
+assert.match(aggregate, /60% of managed devices reporting/);
+assert.match(aggregate, /aria-label="Online share of managed devices" value="18" max="30"/);
+assert.match(aggregate, /1 shown/);
+assert.ok(main.includes("Enroll your first computer"),"Missing first-device action");
+assert.ok(!renderDashboard({...snapshot,role:"viewer"}).includes("Enroll your first computer"),"Viewer unexpectedly received an enrollment action");
+
 assert.ok(fleet.includes("&lt;script&gt;") && !fleet.includes('<script>alert("unsafe")'));
 for (const label of ["Managed devices", "Office", "2.5.5", "Connect", "Devices", "Diagnostics", "Recordings", "Automation", "Audit history"]) assert.ok(fleet.includes(label), `Missing dashboard feature: ${label}`);
 for (const view of ["devices", "diagnostics", "recordings", "automation", "security", "audit"]) assert.ok(renderDashboard({ ...snapshot, currentView: view }).includes(`aria-current="page"`));
@@ -92,3 +100,4 @@ assert.equal(resetDisabled(renderRepairDrawer({...repairDevice,permissions:{canV
 assert.equal(resetDisabled(renderRepairDrawer({...repairDevice,online:false},{operations:true})),true);
 assert.ok(operationsOnly.includes('Diagnose</button>'));
 console.log('Repair controls: operation-specific plan permission, view-only/device denial, offline denial and separate diagnosis passed.');
+
