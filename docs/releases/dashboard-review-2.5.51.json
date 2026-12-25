@@ -10,7 +10,7 @@
     {
       "path": ".github/workflows/live-input-windows.yml",
       "encoding": "text-lf",
-      "sha256": "622b0792d715dc59a90bed765f78e54e0009aaaa5483d7d740676d1051d5d1d2"
+      "sha256": "c38536c48b53426c93bb422f2c7f9341bd9286c1d96ff74fefe018e5065a1650"
     },
     {
       "path": ".github/workflows/saas-beta.yml",
@@ -65,7 +65,7 @@
     {
       "path": "agent/windows-native/Directory.Build.props",
       "encoding": "text-lf",
-      "sha256": "65aa65c3be97b0fa3179fc9c500d709a83986177d12de7a410d0e3ab79620c1a"
+      "sha256": "df5e576b12f4b2b5d0f74c1b236f282785628c97dee2f91f88558c9dc723e091"
     },
     {
       "path": "agent/windows-native/Install-HostViewer.ps1",
@@ -75,7 +75,7 @@
     {
       "path": "agent/windows-native/Install-RelayDeskMsi.ps1",
       "encoding": "text-lf",
-      "sha256": "c8bb9ed12979424b4b63e578c173e20c6924704c843c55fd9c4a2c701f7b35a8"
+      "sha256": "3bc0c96999eac302b346423129b945a6bfbca00e4c10fe0f622f0c0fb8e3e354"
     },
     {
       "path": "agent/windows-native/New-RelayDeskTestCertificate.ps1",
@@ -2010,7 +2010,7 @@
     {
       "path": "worker/release-metadata.js",
       "encoding": "text-lf",
-      "sha256": "1a81efd60106bb8cb05ed7fc23770f2014860d71c9eeab15d709b3848236a193"
+      "sha256": "2688f5fa64e971daba72b27bce19717fc78c0498b58866d158357436b6a4ab32"
     },
     {
       "path": "worker/release-qualification.js",
