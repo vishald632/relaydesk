@@ -30,7 +30,7 @@ internal static class NativeOperations
     public static bool Elevated { get { using var identity = WindowsIdentity.GetCurrent(); return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator); } }
     public static object Capabilities() => new
     {
-        commands = new[] { "input", "stream-config", "screenshot-request", "privacy-screen", "local-input", "clipboard-set", "clipboard-sync", "operation-run", "wake-on-lan", "diagnose-repair", "file-download", "file-upload" }.Concat(ServiceIpcClient.PrivilegedReady ? new[] { "system-restart", "system-shutdown", "agent-uninstall", "rotate-secret" } : Array.Empty<string>()).Concat(ServiceIpcClient.PrivilegedReady && SecureAttentionAllowed ? new[] { "secure-attention" } : Array.Empty<string>()).ToArray(),
+        commands = new[] { "input", "shared-browser-input", "stream-config", "screenshot-request", "privacy-screen", "local-input", "clipboard-set", "clipboard-sync", "operation-run", "wake-on-lan", "diagnose-repair", "file-download", "file-upload" }.Concat(ServiceIpcClient.PrivilegedReady ? new[] { "system-restart", "system-shutdown", "agent-uninstall", "rotate-secret" } : Array.Empty<string>()).Concat(ServiceIpcClient.PrivilegedReady && SecureAttentionAllowed ? new[] { "secure-attention" } : Array.Empty<string>()).ToArray(),
         operations = Operations.Where(pair => !pair.Value.Admin || Elevated || ServiceIpcClient.Ready).Select(pair => pair.Key).ToArray(),
         elevated = Elevated,
         serviceReady = ServiceIpcClient.Ready,

@@ -12,6 +12,7 @@ validatePreviewResources(state);validatePreviewSecrets(secrets);
 validatePreviewBuildBranch({WORKERS_CI:'1',WORKERS_CI_BRANCH:'release/isolated-previews'});
 validatePreviewBuildBranch({WORKERS_CI:'1',WORKERS_CI_BRANCH:'release/dashboard-review'});
 validatePreviewBuildBranch({WORKERS_CI:'1',WORKERS_CI_BRANCH:'release/startup-relay-recovery'});
+validatePreviewBuildBranch({WORKERS_CI:'1',WORKERS_CI_BRANCH:'release/consolidated-baseline-20261225'});
 assert.throws(()=>validatePreviewBuildBranch({WORKERS_CI:'1',WORKERS_CI_BRANCH:'main'}),/not approved/);
 assert.throws(()=>validatePreviewBuildBranch({WORKERS_CI:'1',WORKERS_CI_BRANCH:'feature/unreviewed'}),/not approved/);
 for(const mutate of [s=>s.workerName='relaydesk-production',s=>s.accountId='another-account',s=>s.databaseId='218502ec-d2cd-4fc5-90f0-1de61e8397bd',s=>s.databaseId='00000000-0000-0000-0000-000000000000',s=>s.resourceName='relaydesk-production',s=>s.previewName='production',s=>s.origin='https://support.printnexas.com',s=>s.origin+='/?token=private',s=>s.routes=['support.printnexas.com'],s=>s.keysCreated='yes']){

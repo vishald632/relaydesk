@@ -1,5 +1,5 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="RelayDesk Remote Support" Manufacturer="RelayDesk" Version="2.6.17" UpgradeCode="52A791B7-71F6-4D4A-A326-542729A670C2" Scope="perMachine">
+  <Package Name="RelayDesk Remote Support" Manufacturer="RelayDesk" Version="2.6.21" UpgradeCode="52A791B7-71F6-4D4A-A326-542729A670C2" Scope="perMachine">
     <Property Id="DefaultUIFont" Value="RelayDeskFont" />
     <Property Id="RELAYDESK_ENROLL_AFTER_INSTALL" Value="1" />
     <CustomAction Id="LaunchRelayDeskEnrollment" FileRef="DesktopExe" ExeCommand="--enroll" Execute="immediate" Return="asyncNoWait" Impersonate="yes" />

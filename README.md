@@ -2,7 +2,7 @@
 
 Source for RelayDesk remote support.
 
-The 2.5.51 dashboard and 2.6.17 Windows agent are release candidates. See [the release notes](docs/releases/upgrade-2.5.51.md) for staging, test coverage and deployment order.
+The reviewed consolidation candidate preserves dashboard 2.5.51 and the controlled-test Windows agent 2.6.21. See [the release baseline and rollback procedure](docs/releases/consolidated-baseline-2026-12-25.md). The Windows test build is not production-signing qualification.
 
 ## Development
 

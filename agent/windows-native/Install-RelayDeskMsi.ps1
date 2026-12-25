@@ -150,12 +150,9 @@ if ($hasNewConfig) {
 if (-not $ServiceUpdate) {
   $setupStage = "Provisioning privileged service authority"
   Invoke-DesktopConfiguration "--provision-service --service-child"
-  $sasPolicyPath = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System"
-  $existingSas = Get-ItemProperty -Path $sasPolicyPath -Name SoftwareSASGeneration -ErrorAction SilentlyContinue
-  if ($null -eq $existingSas) {
-    New-Item -Path $sasPolicyPath -Force | Out-Null
-    New-ItemProperty -Path $sasPolicyPath -Name SoftwareSASGeneration -PropertyType DWord -Value 1 -Force | Out-Null
-  }
+  # This optional Windows security policy is managed by the device owner.
+  # Installation and service readiness must not depend on changing it.
+  Write-Host "Protected service authority provisioned. Windows security policies were left unchanged."
 }
 
 $setupStage = "Configuring service recovery"
@@ -203,7 +200,7 @@ Write-SetupResult @{ status = "completed"; stage = "Finished"; serviceRunning = 
 exit 0
 } catch {
   $message = $_.Exception.Message
-  try { Write-SetupResult @{ status = "failed"; stage = $setupStage; message = $message; serviceRunning = $false; enrollmentValid = $false } } catch { }
+  try { Write-SetupResult @{ status = "failed"; stage = $setupStage; message = $message; errorType = $_.Exception.GetType().FullName; errorId = $_.FullyQualifiedErrorId; scriptLine = $_.InvocationInfo.ScriptLineNumber; serviceRunning = $false; enrollmentValid = $false } } catch { }
   Write-Error "$setupStage`: $message" -ErrorAction Continue
   exit 1
 }

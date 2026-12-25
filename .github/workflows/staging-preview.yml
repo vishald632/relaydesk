@@ -8,7 +8,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   preview:
-    if: github.ref == 'refs/heads/upgrade/reliability-and-release' || github.ref == 'refs/heads/release/dashboard-review'
+    if: github.ref == 'refs/heads/upgrade/reliability-and-release' || github.ref == 'refs/heads/release/dashboard-review' || github.ref == 'refs/heads/release/consolidated-baseline-20261225'
     environment: relaydesk-staging
     runs-on: ubuntu-latest
     timeout-minutes: 15

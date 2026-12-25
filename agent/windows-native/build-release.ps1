@@ -14,7 +14,9 @@ param(
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\PackagingTools.ps1"
 & "$PSScriptRoot\Test-Packaging.ps1"
-$version = "2.6.17"
+$projectProperties = [xml](Get-Content -LiteralPath (Join-Path $PSScriptRoot "Directory.Build.props") -Raw)
+$version = [string]$projectProperties.Project.PropertyGroup.Version
+if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'The native agent must have a valid release version in Directory.Build.props.' }
 $releaseRoot = [IO.Path]::GetFullPath((Join-Path $OutputDirectory "RelayDesk-Native-$version-$Runtime"))
 $payloadOutput = Join-Path $releaseRoot "payload"
 $serviceOutput = Join-Path $releaseRoot "service"
@@ -48,6 +50,10 @@ $productionGateNames = @(
 )
 $releaseGates = Get-Content "$PSScriptRoot\release-gates.json" -Raw | ConvertFrom-Json
 $allProductionGatesPassed = ($productionGateNames | Where-Object { -not $releaseGates.$_ }).Count -eq 0
+
+if ($signingProfile -eq 'user-supplied' -and $BuildMsi -and $allProductionGatesPassed -and !$env:RELAYDESK_TIMESTAMP_SERVER) {
+  throw 'Set RELAYDESK_TIMESTAMP_SERVER to the timestamp service supplied by your signing provider.'
+}
 
 if (-not (Get-Command dotnet.exe -ErrorAction SilentlyContinue)) {
   throw "The .NET 10 SDK is required to build RelayDesk Native Agent."
