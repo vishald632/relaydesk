@@ -1,7 +1,7 @@
 name: Live input Windows build
 on:
   push:
-    branches: [feature/public-enquiries, feature/self-service-trial-onboarding, main, upgrade/fast-monitor-switch, upgrade/reliability-and-release, fix/windows-setup-2.6.21]
+    branches: [feature/public-enquiries, feature/self-service-trial-onboarding, main, upgrade/fast-monitor-switch, upgrade/reliability-and-release, fix/windows-setup-2.6.21-rebuild]
     paths: ['agent/windows-native/**', 'viewer/windows-native/**', 'worker/installer-package.js', 'worker/release-*.js', 'worker/live-input*.js', 'worker/input-hub.js', 'worker/signal-hub.js', 'worker/index.js', 'scripts/prepare-release-metadata.mjs', 'scripts/check-native-release-gates.mjs', 'scripts/review-dashboard.ps1', 'Deploy-Staging.cmd', 'Review-Local.cmd', '.github/workflows/live-input-windows.yml']
   pull_request:
     paths: ['agent/windows-native/**', 'viewer/windows-native/**', 'worker/installer-package.js', 'worker/release-*.js', 'worker/live-input*.js', 'worker/input-hub.js', 'worker/signal-hub.js', 'worker/index.js', 'scripts/prepare-release-metadata.mjs', 'scripts/check-native-release-gates.mjs', 'scripts/review-dashboard.ps1', 'Deploy-Staging.cmd', 'Review-Local.cmd', '.github/workflows/live-input-windows.yml']
