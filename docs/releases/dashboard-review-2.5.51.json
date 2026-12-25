@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "dashboard": "2.5.51",
-  "agent": "2.6.20",
+  "agent": "2.6.21",
   "baseCommit": "141db10c779e9ac913051af5b0a78488960d9225",
   "reviewBranch": "upgrade/reliability-and-release",
   "previewWorker": "relaydesk-preview-3c7bd3fb",
@@ -10,7 +10,7 @@
     {
       "path": ".github/workflows/live-input-windows.yml",
       "encoding": "text-lf",
-      "sha256": "c38536c48b53426c93bb422f2c7f9341bd9286c1d96ff74fefe018e5065a1650"
+      "sha256": "02e87b3fa463f75a508344a042b13ecdcc3417d3b28ea077415a6605bd046a9a"
     },
     {
       "path": ".github/workflows/saas-beta.yml",
@@ -60,7 +60,7 @@
     {
       "path": "agent/windows-native/Build-RelayDeskTestMsi.ps1",
       "encoding": "text-lf",
-      "sha256": "7d81b4eb820671daa66f73953b5b82425d831629ecfe90b9b6a6dfcbc0b24f5f"
+      "sha256": "cbcbefa7eb168b4e9c32a5d7244a6c393c651b1d0f7026a18fbea71f0edd05eb"
     },
     {
       "path": "agent/windows-native/Directory.Build.props",
@@ -145,7 +145,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Core/RelayDeskApiClient.cs",
       "encoding": "text-lf",
-      "sha256": "d8673ffff0e5b36d147b85fd7a97a07f59c2477bd13360441abb23595b1decaa"
+      "sha256": "c5843bdc41969434a5d3b4b28fc35936399eab2c6225dcfe3ee49b68c73e5b31"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Core/SecureConfigStore.cs",
@@ -170,7 +170,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/AgentRuntime.cs",
       "encoding": "text-lf",
-      "sha256": "3cf5895010e981d224be7989a49b002d7b32f1b2e0f72cd550c805998815026f"
+      "sha256": "eaeffda8b9485702de1e97287265bb173d81a14b67e89e9b0e8642a579523cb5"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/CloudflareRealtimePublisher.cs",
@@ -395,7 +395,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Bootstrap/Bootstrap.cs",
       "encoding": "text-lf",
-      "sha256": "3e6d84959bbb7d7e03b20687043cd78e0103e37f820f385f65cea8dd4bc5814e"
+      "sha256": "5278adcd6d75614dd458818d3f1ed6cb02a3a883f25ff850ba43d527a97ee49c"
     },
     {
       "path": "agent/windows-native/RelayDesk.Host.Viewer/Program.cs",
@@ -415,7 +415,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Setup/Program.cs",
       "encoding": "text-lf",
-      "sha256": "a583493cbc851a8a6225f3f2f7b779a3fdc6a89c9617204e6c9e4b3cd6e98684"
+      "sha256": "20f1f392d5d5bba50e48ddd4c43a5b78a81e8cb1a9b465f692e4afd4b98da4ee"
     },
     {
       "path": "agent/windows-native/RelayDesk.Setup/RelayDesk.Setup.csproj",
@@ -445,22 +445,22 @@
     {
       "path": "agent/windows-native/build-msi.ps1",
       "encoding": "text-lf",
-      "sha256": "4e1c7eb9cebda2cdc4182788e85c2073b99fca66aa5dbf5b423262649e1e853f"
+      "sha256": "216dcf0fa101c390d31279c29b7acc1bfec52c2b877e6dbe337cba57274237b9"
     },
     {
       "path": "agent/windows-native/build-release.ps1",
       "encoding": "text-lf",
-      "sha256": "a8ddf771c69b93b1ef3582053d3f0e29714b36deba2d318ffc7ae96979820392"
+      "sha256": "26d7f16ab09a47c91fe4392c85e1d984fe58d958a78e8422c6084e7a77f7d1a7"
     },
     {
       "path": "agent/windows-native/install-native-agent.ps1",
       "encoding": "text-lf",
-      "sha256": "e733b77ec6983ab7aa47758721ba76d1db9e785fad0640005f1f4700deafd297"
+      "sha256": "e475db67774fa8f6111423538dff0f0bf6a2aa2ffeee2a96f43cfbafd8621782"
     },
     {
       "path": "agent/windows-native/installer/RelayDesk.wxs",
       "encoding": "text-lf",
-      "sha256": "ca06774e20efd9ab66884713d923cec2d94549a7673608373cb710f05e165cac"
+      "sha256": "8c3139979fde5e472ced41fc505174c0597a9d088d2b721350f5b3bbf0220182"
     },
     {
       "path": "agent/windows-native/release-gates.json",
@@ -470,7 +470,7 @@
     {
       "path": "agent/windows-native/test-windows-vm.ps1",
       "encoding": "text-lf",
-      "sha256": "f74885a3bb4210d7789c87b8e5ce5647744491d5253aca0e6c894d6f2920d8e5"
+      "sha256": "cef3f4d6eb3981b78e47c374fd373fb020c4ee62d5f40a41cf7b9121346bb207"
     },
     {
       "path": "agent/windows-node/README.md",
@@ -1075,7 +1075,7 @@
     {
       "path": "scripts/dashboard-review.mjs",
       "encoding": "text-lf",
-      "sha256": "f77f18e6009e71157a34da445edb1a5992daa8c15768391adde990b82eaee590"
+      "sha256": "994f653ad12cd8058de64a40d74c83f0f10f95c96545bdd6f407e07971e062ad"
     },
     {
       "path": "scripts/deploy-account-email.ps1",
