@@ -14,7 +14,9 @@ param(
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\PackagingTools.ps1"
 & "$PSScriptRoot\Test-Packaging.ps1"
-$version = "2.6.20"
+$projectProperties = [xml](Get-Content -LiteralPath (Join-Path $PSScriptRoot "Directory.Build.props") -Raw)
+$version = [string]$projectProperties.Project.PropertyGroup.Version
+if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'The native agent must have a valid release version in Directory.Build.props.' }
 $releaseRoot = [IO.Path]::GetFullPath((Join-Path $OutputDirectory "RelayDesk-Native-$version-$Runtime"))
 $payloadOutput = Join-Path $releaseRoot "payload"
 $serviceOutput = Join-Path $releaseRoot "service"
