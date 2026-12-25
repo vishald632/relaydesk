@@ -1625,7 +1625,7 @@
     {
       "path": "scripts/viewer-ui-browser-check.mjs",
       "encoding": "text-lf",
-      "sha256": "6998cbe109d5662a6116fe2416f5dab5eb79ecaa020abb086bd90fe2442df4d1"
+      "sha256": "fe59bfcd3e2671542dc8e310ee3f25103a46b5bc680120982ad46635e5736568"
     },
     {
       "path": "scripts/webcrypto-random.js",

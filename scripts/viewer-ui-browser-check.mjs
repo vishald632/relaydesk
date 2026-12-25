@@ -151,14 +151,27 @@ export async function checkFleetControls(page,browserName){
  };
  await page.route(paging,handler);
  try{
-  const overview=payload(1);
-  await page.evaluate(({snapshot,overview})=>{
-   window.dispatchEvent(new CustomEvent('relaydesk:dashboard',{detail:{...snapshot,devices:overview.devices,overview}}));
-  },{snapshot,overview});
+  // Fetch the fixture through the actual dashboard controller. A synthetic React-only
+  // snapshot could be overwritten by a routine refresh before the next-page click.
+  const waitPage=number=>page.waitForResponse(response=>{
+   const url=new URL(response.url());
+   return url.pathname==='/api/admin/overview' && url.searchParams.get('fleet')==='1' &&
+     (Number(url.searchParams.get('page'))||1)===number && response.ok();
+  });
+  const firstPage=waitPage(1);
+  await page.getByRole('button',{name:'Refresh dashboard',exact:true}).click();
+  await firstPage;
+  await page.getByRole('button',{name:'Details for Pagination device 0',exact:true}).waitFor();
+  assert.equal(await page.locator('.fleet-pagination .page-count').textContent(),'1 / 2');
+  const secondPage=waitPage(2);
   await page.locator('.fleet-pagination').getByRole('button',{name:'Next',exact:true}).click();
+  await secondPage;
   await page.getByRole('button',{name:'Details for Pagination device 25',exact:true}).waitFor();
+  assert.equal(await page.locator('.fleet-pagination .page-count').textContent(),'2 / 2');
   assert.equal(await page.locator('.fleet-pagination').getByRole('button',{name:'Next',exact:true}).isDisabled(),true);
+  const previousPage=waitPage(1);
   await page.locator('.fleet-pagination').getByRole('button',{name:'Previous',exact:true}).click();
+  await previousPage;
   await page.getByRole('button',{name:'Details for Pagination device 0',exact:true}).waitFor();
  }finally{
   await page.unroute(paging,handler);
