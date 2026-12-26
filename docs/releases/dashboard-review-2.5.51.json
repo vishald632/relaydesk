@@ -115,7 +115,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Core/Contracts.cs",
       "encoding": "text-lf",
-      "sha256": "324adaebfc84b20f253448ffa99d70799ebf5fcea3aa5a53c8239f61b6485109"
+      "sha256": "9606741f3cb8a8603756e481777a282359e7019f123b00ff9c76548077aea8b9"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Core/IAgentTransport.cs",
@@ -235,7 +235,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/NativeDeviceReport.cs",
       "encoding": "text-lf",
-      "sha256": "437ed4bcbab85a5082627bd0638955b936dd1ca89cab38350b14ee33ec6f3e01"
+      "sha256": "0346934cc1c30b5c540dedf5062df4b0cefd353b2ecc7d3403bd294b464deab8"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/NativeFileTransfer.cs",
@@ -498,6 +498,11 @@
       "sha256": "5d2bda25e15f9b7b628ead73e776d660827625de8acfdf1bf309548ad10bcf69"
     },
     {
+      "path": "docs/fleet-analytics.md",
+      "encoding": "text-lf",
+      "sha256": "aad973119d1739e016e83e5bd59086d11c176d94217bb12201b215e5424bb14e"
+    },
+    {
       "path": "docs/releases/consolidated-baseline-2026-12-25.md",
       "encoding": "text-lf",
       "sha256": "39e52fc8b9439039efcd1137c74a1208189ee56a1b8b0890b26e3615fc89a61c"
@@ -715,7 +720,7 @@
     {
       "path": "frontend/admin/src/App.tsx",
       "encoding": "text-lf",
-      "sha256": "0b30cd0a6098caf1715c3955e0460a4fcd2edf9358a0747707b7c3fe59e239f3"
+      "sha256": "4c93a286bb49bfef0955752e390b4ccebbe95f252c157117f73b13c7aecf0e0b"
     },
     {
       "path": "frontend/admin/src/BillingWorkspace.tsx",
@@ -750,12 +755,17 @@
     {
       "path": "frontend/admin/src/DiagnosticsWorkspace.tsx",
       "encoding": "text-lf",
-      "sha256": "2d943a250f3cb1f987de0a8a9d9139399d822be76296ddc09d7bd29bfd0bbcb5"
+      "sha256": "38b1930b45f75e24bfcf82687f631fcb7b051da84db6be74d1c0fb92abff3b51"
+    },
+    {
+      "path": "frontend/admin/src/FleetAnalytics.tsx",
+      "encoding": "text-lf",
+      "sha256": "db6c8b6aacb7b2f791d56917a2ab5a55f5d0c51a2c15708ac477854cbd909754"
     },
     {
       "path": "frontend/admin/src/FleetWorkspace.tsx",
       "encoding": "text-lf",
-      "sha256": "faad26bb1471be41c50801a4887da10c198b1fa674a3bdd92b9ad7dbdca3918f"
+      "sha256": "18502243baf8763187dfd2c1c19e109bc4bc009a45ab9613524219843002d995"
     },
     {
       "path": "frontend/admin/src/RecordingsWorkspace.tsx",
@@ -851,6 +861,11 @@
       "path": "frontend/admin/src/dashboard.css",
       "encoding": "text-lf",
       "sha256": "705bb4ea3143e871eb273acfdf52ebc7977bc8bdf05cf7a68e215e1bf53cb74d"
+    },
+    {
+      "path": "frontend/admin/src/fleet-analytics.css",
+      "encoding": "text-lf",
+      "sha256": "9c313753f0314ab4cc93eb065a2aca560ddd6772f5705d2f7a97e634cca94ecd"
     },
     {
       "path": "frontend/admin/src/history/HistoryWorkspace.tsx",
@@ -1035,7 +1050,7 @@
     {
       "path": "package.json",
       "encoding": "text-lf",
-      "sha256": "2f62c405f52c49ac2128ff6e3ef38749ffcb7a86b8291c86fe195312e6c91e30"
+      "sha256": "0dce06f77b6c41225df0442db52f7434b16f9696f14dc713b73e4bdb3521dddd"
     },
     {
       "path": "scripts/account-email-browser-check.mjs",
@@ -1333,6 +1348,11 @@
       "sha256": "96ab822792d39c696ec9a445486965f724cc424633875e7a1ca66bf892411141"
     },
     {
+      "path": "scripts/test-fleet-analytics.mjs",
+      "encoding": "text-lf",
+      "sha256": "c6a1794a1d779ee858110a8fd892f3678d651d5b7bcee2076565cdb036d36844"
+    },
+    {
       "path": "scripts/test-fleet-pages.mjs",
       "encoding": "text-lf",
       "sha256": "e8febddb9c769e88873f366a26e7bab91ee72796b0609a5ffad31d5d72f19824"
@@ -1575,7 +1595,7 @@
     {
       "path": "scripts/test-viewer-lifecycle.mjs",
       "encoding": "text-lf",
-      "sha256": "77ada74521f32b1e69574a47b677466653207c92d112a20e744c1fd2217acec3"
+      "sha256": "167d502ca44993aee1d0f9376e1cfd629e761576caae9f549c976985085b9ccb"
     },
     {
       "path": "scripts/test-viewer-sharing.mjs",
@@ -1895,7 +1915,7 @@
     {
       "path": "worker/index.js",
       "encoding": "text-lf",
-      "sha256": "824cb5952b249cb3e72cd7120f68d9241d10a79b6e654326900f9fd14d8c05df"
+      "sha256": "7394a3e75fadeef67a4d73e8f13670bb083dd69b9fa002c8a80403f8f958dd28"
     },
     {
       "path": "worker/input-hub.js",
@@ -2100,7 +2120,7 @@
     {
       "path": "worker/viewer-lifecycle.js",
       "encoding": "text-lf",
-      "sha256": "880223b16f21b55cdfcafccbe20840cf12f71278fa5fb337043f8debd3c6ebb1"
+      "sha256": "e109e8ee7599a9a6e45d4c12d547ac83e203896d35805968d7c3956243f80e2a"
     },
     {
       "path": "worker/welcome.js",

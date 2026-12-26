@@ -207,19 +207,21 @@ export const viewerLifecycleScript = String.raw`
       if($("streamPath"))$("streamPath").textContent=path;
       var previous=ctx.lastStats;var elapsed=previous&&inbound.timestamp>previous.timestamp?inbound.timestamp-previous.timestamp:0;
       var fps=inbound.framesPerSecond;
-      if(fps==null&&elapsed&&decoded!=null&&previous.framesDecoded!=null)fps=Math.max(0,(decoded-previous.framesDecoded)*1000/elapsed);
+      if(fps==null&&elapsed&&previous.id===inbound.id&&decoded!=null&&previous.framesDecoded!=null&&decoded>=previous.framesDecoded)fps=Math.max(0,(decoded-previous.framesDecoded)*1000/elapsed);
       var bitrate=elapsed?Math.max(0,(Number(inbound.bytesReceived||0)-previous.bytesReceived)*8000/elapsed):0;
       var latency=pair&&pair.currentRoundTripTime!=null?Math.round(pair.currentRoundTripTime*1000):null;
-      var lost=previous?Math.max(0,Number(inbound.packetsLost||0)-previous.packetsLost):0;
-      var received=previous?Math.max(0,Number(inbound.packetsReceived||0)-previous.packetsReceived):0;
-      var loss=lost+received>0?lost/(lost+received):0;
+      var countersValid=previous&&previous.id===inbound.id&&Number.isFinite(previous.packetsLost)&&Number.isFinite(previous.packetsReceived)&&Number.isFinite(inbound.packetsLost)&&Number.isFinite(inbound.packetsReceived)&&inbound.packetsLost>=previous.packetsLost&&inbound.packetsReceived>=previous.packetsReceived;
+      var lost=countersValid?inbound.packetsLost-previous.packetsLost:0;
+      var received=countersValid?inbound.packetsReceived-previous.packetsReceived:0;
+      var measuredLoss=lost+received>0?lost/(lost+received):null;
+      var loss=measuredLoss??0;
       var framesAdvanced=!previous||decoded!=null&&decoded>previous.framesDecoded;
       var packetsAdvanced=previous&&Number(inbound.bytesReceived||0)>previous.bytesReceived;
       if(framesAdvanced){ctx.lastDecodedAt=Date.now();ctx.subscriberRecoveryCount=0}
       // A connected peer holding a decoded static desktop is healthy, even when
       // all byte/frame counters stay still. Rebuild only a confirmed decoder stall.
       if(decoded!=null&&packetsAdvanced&&!framesAdvanced&&Date.now()-(ctx.lastDecodedAt||Date.now())>20000){recoverRealtimeVideo(ctx,"Video packets arrived but decoding stalled.");return}
-      ctx.lastStats={timestamp:inbound.timestamp,framesDecoded:decoded,bytesReceived:Number(inbound.bytesReceived||0),packetsLost:Number(inbound.packetsLost||0),packetsReceived:Number(inbound.packetsReceived||0)};
+      ctx.lastStats={id:inbound.id,timestamp:inbound.timestamp,framesDecoded:decoded,bytesReceived:Number(inbound.bytesReceived||0),packetsLost:inbound.packetsLost,packetsReceived:inbound.packetsReceived};
       await adaptRealtimeQuality(ctx,loss,latency);checkRealtimePeer(ctx,pc);
       var rounded=fps==null?null:Math.round(fps);var resolution=inbound.frameWidth?inbound.frameWidth+"×"+inbound.frameHeight:video.videoWidth+"×"+video.videoHeight;
       var quality=!packetsAdvanced&&!framesAdvanced?"Stable":rounded>=45&&(!latency||latency<220)&&loss<.03?"Excellent":rounded>=28&&loss<.08?"Good":"Adapting";
@@ -228,7 +230,14 @@ export const viewerLifecycleScript = String.raw`
       $("adaptiveState").className="pill "+tone;$("adaptiveState").textContent=quality;
       $("streamResolution").textContent=resolution;$("streamFps").textContent=rounded==null?"—":rounded+" FPS";
       $("streamBitrate").textContent=bitrate?(bitrate/1000000).toFixed(2)+" Mbps":quality==="Stable"?"Static screen":"Measuring";
-      $("streamLatency").textContent=latency==null?"—":latency+" ms";$("streamPacketLoss").textContent=(loss*100).toFixed(loss>.01?1:2)+"%";
+      $("streamLatency").textContent=latency==null?"—":latency+" ms";$("streamPacketLoss").textContent=measuredLoss==null?"—":(measuredLoss*100).toFixed(measuredLoss>.01?1:2)+"%";
+      if(pc.relaydeskFrameReported&&previous&&(!ctx.lastQualityReportAt||Date.now()-ctx.lastQualityReportAt>=60000)){
+        var detail={path:path};
+        if(Number.isFinite(rounded)&&rounded>=0&&rounded<=120)detail.fps=rounded;
+        if(Number.isFinite(latency)&&latency>=0)detail.latencyMs=latency;
+        if(measuredLoss!==null)detail.lossPercent=measuredLoss*100;
+        if(Object.keys(detail).length>1){ctx.lastQualityReportAt=Date.now();reportViewerConnection(ctx,"quality_sample",detail)}
+      }
       updateMonitorPreview();
     }catch(error){}finally{if(ctx.statsPc===pc)ctx.statsPc=null}
   }

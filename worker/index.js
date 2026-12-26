@@ -1620,6 +1620,59 @@ async function adminOverview(env, user, searchParams) {
   });
 }
 
+async function fleetAnalytics(env, user, url) {
+  if (user.nativeLaunchId || user.supportAccess) throw new HttpError(403, "Use your own workspace dashboard.");
+  const now = Date.now();
+  const scope = ["d.workspace_id = ?", "d.revoked_at IS NULL"];
+  const values = [user.workspaceId];
+  if (user.role !== "administrator") {
+    scope.push("(EXISTS (SELECT 1 FROM device_permissions dp WHERE dp.device_id=d.id AND dp.technician_id=? AND dp.can_view=1) OR EXISTS (SELECT 1 FROM group_permissions gp JOIN device_group_members gm ON gm.group_id=gp.group_id WHERE gm.device_id=d.id AND gp.technician_id=? AND gp.can_view=1))");
+    values.push(user.technicianId,user.technicianId);
+  }
+  const where = scope.join(" AND ");
+  const release = await publishedNativeRelease(env).catch(()=>null);
+  const target = release?.version || null;
+  const [rows, attempts] = await Promise.all([
+    dbAll(env, `SELECT d.id,d.name,d.hostname,d.agent_version,d.last_seen_at,d.inventory_json,d.health_json,d.last_inventory_at FROM devices d WHERE ${where} ORDER BY d.name COLLATE NOCASE,d.id`, ...values),
+    target ? dbAll(env,`SELECT a.device_id,a.status FROM agent_update_attempts a JOIN devices d ON d.id=a.device_id WHERE ${where} AND a.target_version=?`,...values,target) : Promise.resolve([]),
+  ]);
+  const stateById = new Map(attempts.map(a=>[a.device_id,a.status]));
+  const versions = new Map(), updateCounts = new Map();
+  const boundedPercent = n => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 100 ? n : null;
+  const usedPercent = (total,free) => typeof total === "number" && typeof free === "number" && total > 0 && free >= 0 && free <= total ? Math.round((total-free)/total*100) : null;
+  const date = value => Number.isFinite(Date.parse(value)) ? Date.parse(value) : null;
+  const devices = rows.map(row=>{
+    const rawInventory=safeParse(row.inventory_json,{}), rawHealth=safeParse(row.health_json,{});
+    const inventory=rawInventory&&typeof rawInventory==="object"?rawInventory:{}, health=rawHealth&&typeof rawHealth==="object"?rawHealth:{};
+    const seen=Number(row.last_seen_at)||null, online=!!seen&&now-seen<AGENT_ONLINE_MS;
+    const collectedAt=date(inventory.collectedAt), healthAt=date(health.collectedAt);
+    const version=row.agent_version||"Unknown";
+    versions.set(version,(versions.get(version)||0)+1);
+    const available=!!target&&!!parseVersion(row.agent_version)&&versionIsOlder(row.agent_version,target);
+    const updateStatus=stateById.get(row.id) || (target && parseVersion(row.agent_version) ? available ? "not_offered" : "current" : "unknown");
+    updateCounts.set(updateStatus,(updateCounts.get(updateStatus)||0)+1);
+    const disks=(Array.isArray(inventory.disks)?inventory.disks:[]).slice(0,16).filter(d=>d&&typeof d==="object").map(d=>({name:cleanText(d.name,80),usedPercent:usedPercent(d.sizeBytes,d.freeBytes)}));
+    const win=health.windowsUpdate;
+    return {id:row.id,name:row.name,hostname:row.hostname,online,lastSeenAt:seen,agentVersion:version,updateStatus,
+      collectedAt,healthAt,cpuPercent:collectedAt?boundedPercent(inventory.cpuUtilizationPercent):null,
+      memoryPercent:collectedAt?usedPercent(inventory.memoryTotalBytes,inventory.memoryFreeBytes):null,
+      disks:collectedAt?disks:[],uptimeSeconds:collectedAt&&typeof inventory.uptimeSeconds==="number"&&Number.isFinite(inventory.uptimeSeconds)&&inventory.uptimeSeconds>=0?inventory.uptimeSeconds:null,
+      health:healthAt&&["healthy","warning","critical"].includes(health.overall)?health.overall:"unknown",
+      windowsUpdate:win&&date(win.collectedAt)?{rebootRequired:typeof win.rebootRequired==="boolean"?win.rebootRequired:null,lastSuccessfulInstall:date(win.lastSuccessfulInstall),collectedAt:date(win.collectedAt)}:null};
+  });
+  const filter = cleanText(url.searchParams.get("deviceId"),100);
+  if (filter && !devices.some(d=>d.id===filter)) throw new HttpError(404,"Device not found.");
+  const historyWhere = where+(filter?" AND d.id=?":"");
+  const historyValues = filter?[...values,filter]:values;
+  const [gaps,samples] = await Promise.all([
+    dbAll(env,`SELECT e.device_id,d.name,e.created_at,e.detail_json FROM connection_events e JOIN devices d ON d.id=e.device_id WHERE ${historyWhere} AND e.source='agent' AND e.code='contact_resumed' AND e.created_at>=? ORDER BY e.created_at DESC,e.id LIMIT 100`,...historyValues,now-7*86400000),
+    dbAll(env,`SELECT e.device_id,d.name,e.created_at,e.detail_json FROM connection_events e JOIN devices d ON d.id=e.device_id WHERE ${historyWhere} AND e.source='browser' AND e.code='quality_sample' AND e.created_at>=? ORDER BY e.created_at DESC,e.id LIMIT 100`,...historyValues,now-7*86400000),
+  ]);
+  const history=gaps.flatMap(r=>{const last=safeParse(r.detail_json,{}).lastContactAt;return Number.isFinite(last)&&last<r.created_at?[{deviceId:r.device_id,name:r.name,lastContactAt:last,resumedAt:r.created_at}]:[]});
+  const quality=samples.map(r=>({deviceId:r.device_id,name:r.name,at:r.created_at,...connectionDetail(safeParse(r.detail_json,{}))}));
+  return json({generatedAt:now,targetVersion:target,historyDeviceId:filter||null,devices,versions:[...versions].map(([version,count])=>({version,count})).sort((a,b)=>b.count-a.count||a.version.localeCompare(b.version)),updates:Object.fromEntries(updateCounts),history,quality,historyDays:7});
+}
+
 async function adminUpdateRollout(request, env, user) {
   if(request.method === "POST") requirePlatform(user);
   if (request.method === "POST") {
@@ -2581,6 +2634,8 @@ const connectionEventCatalog = {
   video_wait_timeout: ["Video", "warning", "Browser waited for video frames but none became playable."],
   signaling_delayed: ["Signaling", "warning", "Status or lease request was delayed; existing video was preserved."],
   quality_adapted: ["Quality", "info", "Viewer adjusted the requested video profile."],
+  quality_sample: ["Quality", "info", "Browser reported a measured connection sample."],
+  contact_resumed: ["Availability", "info", "Agent contact resumed after an observed reporting gap."],
   ended: ["Session", "info", "Viewer closed its remote screen session."],
   connection_failed: ["Connection", "error", "Viewer could not establish or continue the session."],
   publisher_connected: ["Publisher", "info", "Agent reported its publisher connected."],
@@ -2590,7 +2645,7 @@ const connectionEventCatalog = {
 function connectionDetail(value) {
   const input = value && typeof value === "object" ? value : {};
   const result = {};
-  for (const [key, max] of Object.entries({ attempt: 1000, httpStatus: 599, width: 7680, height: 4320, fps: 120, latencyMs: 120000, startupMs: 300000, switchMs: 300000, lossPercent: 100, bitrateKbps: 100000, adaptationLevel: 3 })) {
+  for (const [key, max] of Object.entries({ attempt: 1000, httpStatus: 599, width: 7680, height: 4320, fps: 120, latencyMs: 120000, startupMs: 300000, switchMs: 300000, lossPercent: 100, bitrateKbps: 100000, adaptationLevel: 3, lastContactAt: Number.MAX_SAFE_INTEGER })) {
     const number = input[key]; if (typeof number === "number" && Number.isFinite(number) && number >= 0 && number <= max) result[key] = Math.round(number * 100) / 100;
   }
   if (typeof input.warmResume === "boolean") result.warmResume = input.warmResume;
@@ -2621,7 +2676,7 @@ async function reportConnectionEvent(request, env, user, deviceId) {
   await ownedDevice(env, user, deviceId);
   const body = await parseBody(request, 4096);
   const code = cleanText(body.code, 50), viewerId = cleanText(body.viewerId, 100);
-  if (!Object.hasOwn(connectionEventCatalog, code) || code.startsWith("publisher_") && code !== "publisher_restart") throw new HttpError(400, "Unknown browser connection event.");
+  if (!Object.hasOwn(connectionEventCatalog, code) || code === "contact_resumed" || code.startsWith("publisher_") && code !== "publisher_restart") throw new HttpError(400, "Unknown browser connection event.");
   if (!/^[a-zA-Z0-9_-]{8,100}$/.test(viewerId)) throw new HttpError(400, "A valid viewer incident ID is required.");
   const recent = await dbFirst(env, "SELECT COUNT(*) AS count FROM connection_events WHERE device_id = ? AND actor_user_id = ? AND created_at > ?", deviceId, user.id, Date.now() - 60000);
   if (Number(recent?.count) >= 120) throw new HttpError(429, "Connection event reporting is temporarily rate limited.");
@@ -2668,7 +2723,7 @@ async function connectionEvents(env, user, url) {
       monitorFrame:metrics(times("monitor_frame","switchMs")), reconnect:metrics(reconnects.sort((a,b)=>a-b)),
       reconnectStarted,monitorTimeouts:count("monitor_timeout"),monitorRejected:count("monitor_rejected")});
   }
-  const rows = await dbAll(env, `SELECT e.*, d.name AS device_name FROM connection_events e JOIN devices d ON d.id = e.device_id WHERE ${conditions.join(" AND ")} ORDER BY e.created_at DESC, e.id LIMIT 100`, ...values);
+  const rows = await dbAll(env, `SELECT e.*, d.name AS device_name FROM connection_events e JOIN devices d ON d.id = e.device_id WHERE ${conditions.join(" AND ")} AND e.code<>'quality_sample' ORDER BY e.created_at DESC, e.id LIMIT 100`, ...values);
   return json({ events: rows.map((row) => ({ id: row.id, deviceId: row.device_id, deviceName: row.device_name, viewerId: row.viewer_id, source: row.source, generation: row.generation, layer: row.layer, code: row.code, severity: row.severity, message: row.message, createdAt: row.created_at, detail: connectionDetail(safeParse(row.detail_json, {})) })) });
 }
 
@@ -3508,13 +3563,17 @@ function normalizeDiagnostics(value) {
 function normalizeInventory(value) {
   const source = value && typeof value === "object" ? value : {};
   const disk = Array.isArray(source.disks) ? source.disks.slice(0, 16).map((item) => ({ name: cleanText(item?.name, 80), filesystem: cleanText(item?.filesystem, 40), sizeBytes: Math.round(clamp(item?.sizeBytes, 0, Number.MAX_SAFE_INTEGER, 0)), freeBytes: Math.round(clamp(item?.freeBytes, 0, Number.MAX_SAFE_INTEGER, 0)) })) : [];
-  return { cpu: cleanText(source.cpu, 200), cpuCores: Math.round(clamp(source.cpuCores, 0, 512, 0)), memoryTotalBytes: Math.round(clamp(source.memoryTotalBytes, 0, Number.MAX_SAFE_INTEGER, 0)), memoryFreeBytes: Math.round(clamp(source.memoryFreeBytes, 0, Number.MAX_SAFE_INTEGER, 0)), osName: cleanText(source.osName, 160), osVersion: cleanText(source.osVersion, 120), architecture: cleanText(source.architecture, 40), uptimeSeconds: Math.round(clamp(source.uptimeSeconds, 0, Number.MAX_SAFE_INTEGER, 0)), localIps: Array.isArray(source.localIps) ? source.localIps.slice(0, 16).map((item) => cleanText(item, 80)).filter(Boolean) : [], disks: disk, collectedAt: cleanText(source.collectedAt, 40) };
+  return { cpu: cleanText(source.cpu, 200), cpuUtilizationPercent: typeof source.cpuUtilizationPercent === "number" && Number.isFinite(source.cpuUtilizationPercent) && source.cpuUtilizationPercent >= 0 && source.cpuUtilizationPercent <= 100 ? Math.round(source.cpuUtilizationPercent * 10) / 10 : null, cpuCores: Math.round(clamp(source.cpuCores, 0, 512, 0)), memoryTotalBytes: Math.round(clamp(source.memoryTotalBytes, 0, Number.MAX_SAFE_INTEGER, 0)), memoryFreeBytes: Math.round(clamp(source.memoryFreeBytes, 0, Number.MAX_SAFE_INTEGER, 0)), osName: cleanText(source.osName, 160), osVersion: cleanText(source.osVersion, 120), architecture: cleanText(source.architecture, 40), uptimeSeconds: Math.round(clamp(source.uptimeSeconds, 0, Number.MAX_SAFE_INTEGER, 0)), localIps: Array.isArray(source.localIps) ? source.localIps.slice(0, 16).map((item) => cleanText(item, 80)).filter(Boolean) : [], disks: disk, collectedAt: cleanText(source.collectedAt, 40) };
 }
 
 function normalizeHealth(value) {
   const source = value && typeof value === "object" ? value : {};
   const entries = (items) => Array.isArray(items) ? items.slice(0, 30).map((item) => ({ name: cleanText(item?.name, 120), state: cleanText(item?.state, 40), detail: cleanText(item?.detail, 300) })) : [];
-  return { overall: ["healthy", "warning", "critical"].includes(source.overall) ? source.overall : "unknown", services: entries(source.services), processes: entries(source.processes), collectedAt: cleanText(source.collectedAt, 40) };
+  return { overall: ["healthy", "warning", "critical"].includes(source.overall) ? source.overall : "unknown", services: entries(source.services), processes: entries(source.processes), collectedAt: cleanText(source.collectedAt, 40), windowsUpdate: source.windowsUpdate && typeof source.windowsUpdate === "object" ? {
+    rebootRequired: typeof source.windowsUpdate.rebootRequired === "boolean" ? source.windowsUpdate.rebootRequired : null,
+    lastSuccessfulInstall: cleanText(source.windowsUpdate.lastSuccessfulInstall, 64),
+    collectedAt: cleanText(source.windowsUpdate.collectedAt, 40),
+  } : null };
 }
 
 async function agentHeartbeat(request, env, agentId) {
@@ -3549,6 +3608,10 @@ async function agentHeartbeat(request, env, agentId) {
     now,
     agentId,
   );
+  if (device.last_seen_at && now - Number(device.last_seen_at) >= AGENT_ONLINE_MS) {
+    try { await appendConnectionEvent(env, {deviceId: agentId, viewerId: "agent-contact", source: "agent", code: "contact_resumed", detail: {lastContactAt: Number(device.last_seen_at)}}); }
+    catch { console.warn("Agent availability history unavailable"); }
+  }
   const activeAttempt = await dbFirst(env, "SELECT id, target_version FROM agent_update_attempts WHERE device_id = ? AND status IN ('offered','downloading','installing') ORDER BY offered_at DESC LIMIT 1", agentId);
   // Service health may report rollback after the new version's first heartbeat.
   const failedAttempt = diagnostics.update?.attemptId && ["failed", "rolled_back"].includes(diagnostics.update.state)
@@ -4295,6 +4358,7 @@ async function router(request, env, ctx) {
 
   if (pathname === "/theme.js" && request.method === "GET") return new Response(themeScript,{headers:securityHeaders({"content-type":"text/javascript; charset=utf-8"})});
   if (pathname === "/api/admin/release-readiness" && request.method === "GET") {const user=await requireAdmin(request,env);requirePlatform(user);const release=await activeInstaller(env),bootstrap=await activeInstaller(env,"bootstrap");return json({expectedAgentVersion:CURRENT_NATIVE_AGENT_VERSION,publishedVersion:release?.version||null,...releaseQualification(release),installerPublicationMode:installerPublicationMode(env),bootstrapReady:!!(release&&bootstrap?.fullSha256===release.sha256),realtimeConfigured:realtimeConfig(env).configured,durableSignaling:!!env.SIGNAL_HUB,onlinePayments:false,billingMode:'manual',retentionSchedule:'hourly'});}
+  if (pathname === "/api/admin/fleet-analytics" && request.method === "GET") return fleetAnalytics(env, await requireAdmin(request, env), url);
   if (pathname === "/api/admin/overview" && request.method === "GET") return adminOverview(env, await requireAdmin(request, env), url.searchParams);
   if (pathname === "/api/admin/connection-events" && request.method === "GET") return connectionEvents(env, await requireAdmin(request, env), url);
   const connectionEventRoute = pathname.match(/^\/api\/admin\/devices\/([^/]+)\/connection-events$/);
@@ -4448,7 +4512,7 @@ async function router(request, env, ctx) {
 export default {
   async scheduled(event, env, ctx) {
     if(razorpayMode(env,env.PUBLIC_APP_URL))ctx.waitUntil(onlineBilling(env,{HttpError,json,origin:env.PUBLIC_APP_URL}).reconcile().catch(()=>console.warn('Razorpay reconciliation needs review')));
-    ctx.waitUntil((async()=>{try{await subscriptionMail(env).queueDue();}catch{console.warn('Subscription reminder scheduling failed');}try{await accountMail(env).drain();}catch{console.warn('Account email retry failed');}if(event.cron==='*/5 * * * *')return;try{await accountMail(env).cleanup();await mfa(env).cleanup();await enquiries(env).cleanup();}catch{console.warn('Account email cleanup failed');}await cleanupExpiredRecordings(env);await cleanupExpiredTransfers(env);await dbRun(env,"DELETE FROM signal_messages WHERE id IN (SELECT id FROM signal_messages WHERE created_at < ? ORDER BY created_at LIMIT 500)",Date.now()-2*60*60*1000);await dbRun(env,"DELETE FROM password_tokens WHERE expires_at < ?",Date.now()-86400000);await dbRun(env,"DELETE FROM security_events WHERE event_type='password.attempt' AND created_at < ?",Date.now()-86400000);const expired=await dbAll(env,"SELECT workspace_id FROM workspace_subscriptions WHERE expires_at<=? OR status NOT IN ('active','trialing')",Date.now());for(const row of expired)await reconcileWorkspaceAccess(env,row.workspace_id);})());
+    ctx.waitUntil((async()=>{try{await subscriptionMail(env).queueDue();}catch{console.warn('Subscription reminder scheduling failed');}try{await accountMail(env).drain();}catch{console.warn('Account email retry failed');}if(event.cron==='*/5 * * * *')return;try{await accountMail(env).cleanup();await mfa(env).cleanup();await enquiries(env).cleanup();}catch{console.warn('Account email cleanup failed');}await cleanupExpiredRecordings(env);await cleanupExpiredTransfers(env);await dbRun(env,"DELETE FROM connection_events WHERE id IN (SELECT id FROM connection_events WHERE created_at < ? ORDER BY created_at LIMIT 1000)",Date.now()-7*86400000);await dbRun(env,"DELETE FROM signal_messages WHERE id IN (SELECT id FROM signal_messages WHERE created_at < ? ORDER BY created_at LIMIT 500)",Date.now()-2*60*60*1000);await dbRun(env,"DELETE FROM password_tokens WHERE expires_at < ?",Date.now()-86400000);await dbRun(env,"DELETE FROM security_events WHERE event_type='password.attempt' AND created_at < ?",Date.now()-86400000);const expired=await dbAll(env,"SELECT workspace_id FROM workspace_subscriptions WHERE expires_at<=? OR status NOT IN ('active','trialing')",Date.now());for(const row of expired)await reconcileWorkspaceAccess(env,row.workspace_id);})());
   },
   async fetch(request, env, ctx) {
     const timed = /\/(realtime\/(start|state|subscribe|answer|ice|keepalive)|viewer-bootstrap)$/.test(new URL(request.url).pathname);

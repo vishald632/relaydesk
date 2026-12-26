@@ -106,6 +106,23 @@ for (const status of [500, 502, 503, undefined]) {
   check(h.element("adaptiveState").textContent === "Stable", "Static content has a stable status, not a false freeze error");
 }
 {
+  const h = harness(), reports=[];
+  h.context.reportViewerConnection=(ctx,code,detail)=>{if(code==="quality_sample")reports.push(detail)};
+  const video={id:"inbound-video",type:"inbound-rtp",kind:"video",timestamp:1000,framesDecoded:10,framesPerSecond:30,bytesReceived:1000,packetsLost:2,packetsReceived:50,frameWidth:1920,frameHeight:1080};
+  h.samples=new Map([["video",video],["pair",{type:"candidate-pair",state:"succeeded",nominated:true,currentRoundTripTime:.045}]]);
+  await h.context.updateRealtimeStats(h.ctx);
+  check(h.element("streamPacketLoss").textContent==="—"&&reports.length===0,"First RTP sample cannot establish interval packet loss");
+  h.advance(2000);video.timestamp+=2000;video.packetsReceived+=98;video.packetsLost+=2;video.framesDecoded+=60;video.bytesReceived+=5000;
+  await h.context.updateRealtimeStats(h.ctx);
+  check(reports.length===1&&reports[0].fps===30&&reports[0].latencyMs===45&&reports[0].lossPercent===2,"Reports measured FPS, transport RTT, interval packet loss");
+  h.advance(2000);video.timestamp+=2000;video.packetsReceived+=100;video.framesDecoded+=60;video.bytesReceived+=5000;
+  await h.context.updateRealtimeStats(h.ctx);
+  check(reports.length===1&&h.element("streamPacketLoss").textContent==="0.00%","Actual zero loss remains measured and reporting is throttled");
+  h.advance(60000);video.timestamp+=60000;delete video.packetsLost;video.framesDecoded+=60;
+  await h.context.updateRealtimeStats(h.ctx);
+  check(reports.length===2&&!Object.hasOwn(reports[1],"lossPercent")&&h.element("streamPacketLoss").textContent==="—","Missing browser packet counters remain unavailable");
+}
+{
   const h = harness(); h.ctx.pc.relaydeskFrameReported=false; h.element("realtimeScreen").videoWidth = 0; h.element("realtimeScreen").readyState = 0;
   await h.context.updateRealtimeStats(h.ctx); h.advance(16_000); await h.context.updateRealtimeStats(h.ctx);
   check(h.ctx.reconnecting && h.ctx.subscriberRecoveryCount === 1, "No first video frame triggers bounded subscriber recovery");

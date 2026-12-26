@@ -53,6 +53,7 @@ export function FleetWorkspace({ snapshot, controller, access }: { snapshot: Das
       <div className="fleet-health-heading"><div><h3>Fleet availability</h3><p className="muted">{managedCount ? Math.round(onlineCount/managedCount*100)+'% of managed devices reporting' : 'No active managed devices'} · {disabledCount} disabled</p></div><div className="fleet-health-count"><strong>{onlineCount}</strong><span> / {managedCount} online</span></div></div>
       {managedCount>0&&<progress aria-label="Online share of managed devices" value={Math.min(onlineCount,managedCount)} max={managedCount}/>}
       <div className="fleet-health-actions" aria-label="Quick device filters">
+        <Button onClick={()=>controller?.navigate("diagnostics")}>Fleet analytics <Icon name="diagnostics"/></Button>
         <Button aria-pressed={status==="all"&&!search&&group==="all"} onClick={()=>selectStatus("all")}>All devices <strong>{managedCount}</strong></Button>
         <Button aria-pressed={status==="online"&&!search&&group==="all"} onClick={()=>selectStatus("online")}>Online <strong>{onlineCount}</strong></Button>
         <Button aria-pressed={status==="offline"&&!search&&group==="all"} onClick={()=>selectStatus("offline")}>Offline <strong>{offlineCount}</strong></Button>

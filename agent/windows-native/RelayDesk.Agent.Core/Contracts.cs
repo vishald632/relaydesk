@@ -93,15 +93,19 @@ public sealed record AgentInventory(
     long UptimeSeconds,
     IReadOnlyList<string> LocalIps,
     IReadOnlyList<AgentDisk> Disks,
-    string CollectedAt);
+    string CollectedAt,
+    double? CpuUtilizationPercent = null);
 
 public sealed record AgentHealthEntry(string Name, string State, string Detail);
+
+public sealed record WindowsUpdateHealth(bool? RebootRequired, string? LastSuccessfulInstall, string CollectedAt);
 
 public sealed record AgentHealth(
     string Overall,
     IReadOnlyList<AgentHealthEntry> Services,
     IReadOnlyList<AgentHealthEntry> Processes,
-    string CollectedAt);
+    string CollectedAt,
+    WindowsUpdateHealth? WindowsUpdate = null);
 
 public sealed record DeviceAccessPolicy(string ClipboardMode = "approval", string FileMode = "approval");
 public sealed record HeartbeatResponse(string? SelectedMonitorId, DeviceAccessPolicy? AccessPolicy = null);
