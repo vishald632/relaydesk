@@ -29,6 +29,18 @@ export async function checkTrialOnboarding(browser,browserName){
   await page.getByRole('button',{name:'Add your first device',exact:true}).click();await page.getByRole('heading',{name:'Enroll a Windows device',exact:true}).waitFor();await page.locator('#enrollDialog').getByRole('button',{name:'Done',exact:true}).click();
   assert.match(await progress.innerText(),/no domain or email setup is needed/);
   assert.match(await progress.innerText(),/1 of 4 complete/);assert.match(await progress.innerText(),/email verification: recorded/);assert.match(await page.locator('.trial-summary').innerText(),/14 days left/);
+  const analytics=page.getByRole('region',{name:'Workspace analytics'});await analytics.waitFor();
+  for(const label of ['Online devices','Needs attention','Open sessions','Actions today'])assert.match(await analytics.innerText(),new RegExp(label));
+  await page.getByRole('progressbar',{name:'Devices capacity used',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Manage devices Search, connect and review computer health',exact:false}).click();
+  await page.waitForURL('**/app/devices');
+  const health=page.getByRole('region',{name:'Fleet health'});await health.waitFor();
+  await health.getByRole('button',{name:/^Offline/}).click();
+  assert.equal(await page.getByLabel('Device status',{exact:true}).inputValue(),'offline');
+  await page.getByRole('button',{name:'Clear filters',exact:true}).click();
+  assert.equal(await page.getByLabel('Device status',{exact:true}).inputValue(),'all');
+  await page.getByRole('button',{name:'Enroll your first computer',exact:true}).waitFor();
+  await page.goto(base+'/app/overview');await progress.waitFor();
   assert.equal((await context.request.get(base+'/api/owner/companies')).status(),403);
   for(const width of [320,390,768,1440])for(const theme of ['light','dark']){
    await page.setViewportSize({width,height:1100});await page.getByLabel('Theme',{exact:true}).selectOption(theme);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),`Onboarding overflows ${width} ${theme}`);
@@ -49,3 +61,4 @@ export async function checkTrialOnboarding(browser,browserName){
   assert.deepEqual(errors,[],'Trial onboarding runtime errors');console.log(`${browserName}: real local trial request → trapped email → one-use verification → password login → isolated onboarding and owner progress passed. No real email sent.`);
  }finally{await context.request.get(base+'/__test/trial/stop');await context.close()}
 }
+
