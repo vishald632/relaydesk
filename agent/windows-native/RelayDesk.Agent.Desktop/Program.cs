@@ -14,6 +14,7 @@ internal static class Program
 
         try
         {
+            if (args.Contains("--enroll", StringComparer.OrdinalIgnoreCase)) return EnrollmentForm.RunSetup();
             if (args.Contains("--provision-service", StringComparer.OrdinalIgnoreCase))
             {
                 ServiceEnrollment.Provision(SecureConfigStore.LoadAsync().GetAwaiter().GetResult());

@@ -8,6 +8,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
+    <AssemblyMetadata Include="RelayDeskServerUrl" Value="$(RelayDeskServerUrl)" />
     <ProjectReference Include="..\RelayDesk.Agent.Core\RelayDesk.Agent.Core.csproj" />
     <PackageReference Include="Microsoft.MixedReality.WebRTC" Version="2.0.2" />
     <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />

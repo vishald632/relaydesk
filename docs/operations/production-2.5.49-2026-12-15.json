@@ -1,0 +1,45 @@
+{
+  "version": "2.5.49",
+  "deployed_at": "2026-12-15T11:10:07.103Z",
+  "origin": "https://support.printnexas.com",
+  "source_branch": "fix/monitor-header-placement",
+  "application_commit": "5a3bc03236596ce0ea92e1d8aad9eeea0f250d80",
+  "packaging_commit": "db6df37fb51cbe9fed39eda7a133515a78bfb117",
+  "pull_request": "https://github.com/vishald632/relaydesk/pull/54",
+  "previous_worker_version": "7fe384ea-3ac9-4923-9a6b-2cd24144a42a",
+  "production_worker_version": "4e13d529-8238-45e4-89bd-94c6e98c161f",
+  "traffic": "100%",
+  "status": "Ready",
+  "bundle_sha256": "4d6fe9cb0178e8a31a8e248cd61474b9b6442715361fc9667ae42e389a0da802",
+  "previous_bundle_sha256": "93d634398dec472301a8adb0e30ff55e0ded94153735606a5b65506acffa1eee",
+  "d1_bookmark": "000022d2-000201d7-00005142-7130575ab8872eb9c0d81d697a6b5da1",
+  "counts_before": {
+    "users": 6,
+    "devices": 14,
+    "workspaces": 5,
+    "migrations": 28
+  },
+  "counts_after": {
+    "users": 6,
+    "devices": 14,
+    "workspaces": 5,
+    "migrations": 28
+  },
+  "validation": {
+    "typecheck": "passed",
+    "build": "passed",
+    "monitor_selection": "passed",
+    "monitor_selection_api": "passed",
+    "dashboard": "passed",
+    "viewer_workspace": "passed",
+    "viewer_window": "passed",
+    "dashboard_review_source": "passed",
+    "dashboard_review_test": "passed",
+    "release_audit": "passed",
+    "wrangler_dry_run": "passed",
+    "homepage_http_status": 200,
+    "published_js_css_assets_verified": 10,
+    "physical_dual_monitor_visual_check": "pending user verification"
+  },
+  "deployment_method": "Code-only Cloudflare Quick Edit with old and new source SHA256 verification; no migrations, settings, secrets, bindings, agent or installer changes."
+}

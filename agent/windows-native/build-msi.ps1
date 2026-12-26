@@ -2,12 +2,13 @@ param(
   [Parameter(Mandatory = $true)]
   [string]$PayloadDirectory,
   [string]$CertificateThumbprint = "",
-  [string]$OutputPath = "$PSScriptRoot\artifacts\RelayDesk-2.6.11-x64.msi",
+  [string]$OutputPath = "$PSScriptRoot\artifacts\RelayDesk-2.6.21-x64.msi",
   [switch]$AllowUnsignedTest
 )
 
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\PackagingTools.ps1"
+Copy-Item "$PSScriptRoot\Install-RelayDeskMsi.ps1" $PayloadDirectory -Force
 $required = @("RelayDesk.Agent.Desktop.exe", "RelayDesk.Agent.Watchdog.exe", "RelayDesk.Agent.Service.exe", "mrwebrtc.dll")
 foreach ($name in $required) {
   if (-not (Test-Path (Join-Path $PayloadDirectory $name))) { throw "Missing MSI payload: $name" }

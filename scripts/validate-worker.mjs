@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { adminPage } from "../dist/server/pages.js";
 
@@ -18,7 +18,7 @@ class D1Database {
 const module = await import("../dist/server/index.js");
 
 const sqlite = new DatabaseSync(":memory:");
-for (const filename of ["0000_relaydesk_core.sql", "0001_durable_signaling.sql", "0002_one_file_install.sql", "0003_realtime_streaming.sql", "0004_reliability_center.sql", "0005_security_center.sql", "0006_device_operations.sql", "0007_native_host_viewer.sql", "0008_connectivity_operations_recording_wol.sql", "0013_email_password_login.sql"]) {
+for (const filename of (await readdir(new URL("../drizzle/",import.meta.url))).filter(name=>name.endsWith(".sql")).sort()) {
   sqlite.exec((await readFile(new URL(`../drizzle/${filename}`, import.meta.url), "utf8")).replaceAll("--> statement-breakpoint", ""));
 }
 const validationEnv = { AUTH_MODE: "sites", DB: new D1Database(sqlite), ADMIN_USER_IDS: "owner-1", RELAYDESK_SECURITY_KEY: Buffer.alloc(32, 9).toString("base64url") };
@@ -33,8 +33,8 @@ if (typeof module.default?.fetch !== "function") {
 }
 
 const root = await module.default.fetch(new Request("https://example.test/"));
-if (root.status !== 302 || root.headers.get("location") !== "/join") {
-  throw new Error("Root route must redirect customers to /join");
+if (root.status !== 200 || !(await root.text()).includes('href="/join"')) {
+  throw new Error("Root product website must keep customer join links reachable");
 }
 
 const manifest = await module.default.fetch(new Request("https://example.test/relaydesk.webmanifest"));
@@ -92,6 +92,8 @@ if (!admin.ok || !compiledHtml.includes('id="root"') || !compiledHtml.includes("
 // Validate the retained session engine separately from the React page shell.
 // The React DOM compatibility harness below verifies its mounted control IDs.
 const adminHtml = adminPage();
+// The manual account form is React-owned; test-dashboard verifies its actual
+// rendered IDs and browser checks exercise review, save and status changes.
 if (
   !adminHtml.includes('id="deviceViewerCard"') ||
   !adminHtml.includes('id="viewerToolbar"') ||
@@ -112,7 +114,7 @@ if (
   !adminHtml.includes('var url="/admin?viewer="') ||
   !adminHtml.includes('body.viewer-window') ||
   !adminHtml.includes('function syncViewerActionButtons()') ||
-  !adminHtml.includes('Browser viewer') ||
+  !adminHtml.includes('function installCleanViewerLayout()') ||
   !adminHtml.includes('Native fallback') ||
   !adminHtml.includes('requestViewerWakeLock') ||
   !adminHtml.includes('function networkProfile(override)') ||
@@ -127,7 +129,6 @@ if (
   !adminHtml.includes('keepalive:true') ||
   !adminHtml.includes('Both are also cancelled automatically when the remote viewer stops') ||
   !adminHtml.includes('function maybeAutoConnect()') ||
-  !adminHtml.includes('id="attendedFullscreen"') ||
   !adminHtml.includes('id="createInstallCode"') ||
   !adminHtml.includes('id="installCodeResult"') ||
   !adminHtml.includes('id="adaptiveState"') ||
@@ -148,10 +149,6 @@ if (
   !adminHtml.includes('headers["if-none-match"]') ||
   !adminHtml.includes("requestFullscreen") ||
   !adminHtml.includes('id="securityView"') ||
-  !adminHtml.includes('id="technicianForm"') ||
-  !adminHtml.includes('id="securitySessionRows"') ||
-  !adminHtml.includes('id="ipAllowlist"') ||
-  !adminHtml.includes('id="exportAudit"') ||
   !adminHtml.includes('id="rotateSecret"') ||
   !adminHtml.includes('id="inventoryOs"') ||
   !adminHtml.includes('id="operationHealth"') ||

@@ -129,7 +129,8 @@ public sealed record NativeRealtimeState(
     string MonitorId,
     MonitorDescriptor? Monitor,
     bool Idle = false,
-    long LeaseUntil = 0);
+    long LeaseUntil = 0,
+    long MonitorRevision = 0);
 
 public sealed record SessionDescription(string Type, string Sdp);
 
@@ -146,7 +147,10 @@ public sealed record NativeRealtimeStatusRequest(
     long Generation,
     string SessionId,
     bool Connected,
-    NativeStreamTelemetry? Telemetry = null);
+    NativeStreamTelemetry? Telemetry = null,
+    string? MonitorId = null,
+    long MonitorRevision = 0,
+    bool MonitorReady = false);
 
 public sealed record NativeStreamTelemetry(
     int FramesPerSecond,

@@ -26,13 +26,13 @@ if ($DevelopmentSigning) {
 }
 & "$PSScriptRoot\build-release.ps1" @buildArguments -BuildMsi
 
-$releaseRoot = "$PSScriptRoot\artifacts\RelayDesk-Native-2.6.11-win-x64"
+$releaseRoot = "$PSScriptRoot\artifacts\RelayDesk-Native-2.6.21-win-x64"
 $desktop = Get-Item "$releaseRoot\msi-payload\RelayDesk.Agent.Desktop.exe"
 $nativeWebRtc = Get-Item "$releaseRoot\msi-payload\mrwebrtc.dll"
 $service = Get-Item "$releaseRoot\msi-payload\RelayDesk.Agent.Service.exe"
 $hostViewer = Get-Item "$releaseRoot\viewer\RelayDesk.Host.Viewer.exe"
 $setup = Get-Item "$releaseRoot\RelayDesk-Setup.exe"
-$msi = Get-Item "$releaseRoot\RelayDesk-2.6.11-win-x64.msi"
+$msi = Get-Item "$releaseRoot\RelayDesk-2.6.21-win-x64.msi"
 . "$PSScriptRoot\PackagingTools.ps1"
 Assert-RelayDeskSharedPayload -Directory "$releaseRoot\msi-payload"
 $result = [ordered]@{

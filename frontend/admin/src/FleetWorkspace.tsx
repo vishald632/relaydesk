@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { permissionReason, type Access } from "./permissions";
+import { useEffect, useMemo, useState } from "react";
 import type { DashboardController, DashboardSnapshot, Device } from "./types";
 import { DevicePreview } from "./DevicePreview";
 import { Button, Empty, Icon, Status, formatTime } from "./ui";
@@ -6,7 +7,9 @@ import { Button, Empty, Icon, Status, formatTime } from "./ui";
 export function needsAttention(device: Device): boolean {
   return !!device.updateAvailable || Object.values(device.diagnostics ?? {}).some((entry) => /^(failed|error|missing)$/i.test(entry?.state ?? ""));
 }
-export function FleetWorkspace({ snapshot, controller }: { snapshot: DashboardSnapshot; controller: DashboardController | null }) {
+export function FleetWorkspace({ snapshot, controller, access }: { snapshot: DashboardSnapshot; controller: DashboardController | null; access?: Access }) {
+  const permissions = access ?? {features:snapshot.features, active:false, ready:false, role:snapshot.role};
+  const reason = (device: Device, control = false) => permissionReason(permissions, control ? "remoteControl" : "remoteView", {device, control});
   const [thumbnails, setThumbnails] = useState(false);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
@@ -14,19 +17,27 @@ export function FleetWorkspace({ snapshot, controller }: { snapshot: DashboardSn
   const [disabledOpen, setDisabledOpen] = useState(false);
   const [page, setPage] = useState(1);
   const [pendingRestore, setPendingRestore] = useState("");
-  const groups = useMemo(() => [...new Map(snapshot.devices.flatMap((device) => device.groups ?? []).map((item) => [item.id, item])).values()].sort((a, b) => a.name.localeCompare(b.name)), [snapshot.devices]);
+  const fleet = snapshot.overview?.fleet;
+  useEffect(() => {
+    if (!controller?.setFleetQuery || snapshot.currentView !== "devices") return;
+    const timer = setTimeout(() => controller.setFleetQuery?.({search:search.slice(0,160),group,status,page}), 180);
+    return () => clearTimeout(timer);
+  }, [controller,snapshot.currentView,search,group,status,page]);
+  const localGroups = useMemo(() => [...new Map(snapshot.devices.flatMap((device) => device.groups ?? []).map((item) => [item.id, item])).values()].sort((a, b) => a.name.localeCompare(b.name)), [snapshot.devices]);
   const filtered = useMemo(() => snapshot.devices.filter((device) => {
     const text = [device.name, device.hostname, device.platform, device.agentVersion, ...(device.groups ?? []).map((item) => item.name)].join(" ").toLowerCase();
     return text.includes(search.toLowerCase()) && (group === "all" || device.groups?.some((item) => item.id === group)) && (status === "all" || status === "online" && device.online || status === "offline" && !device.online || status === "attention" && needsAttention(device));
   }), [snapshot.devices, search, group, status]);
-  const pages = Math.max(1, Math.ceil(filtered.length / 25));
-  const currentPage = Math.min(page, pages);
-  const rows = filtered.slice((currentPage - 1) * 25, currentPage * 25);
+  const groups = fleet?.groups ?? localGroups;
+  const total = fleet?.total ?? filtered.length;
+  const pages = fleet?.pages ?? Math.max(1, Math.ceil(total / 25));
+  const currentPage = fleet?.page ?? Math.min(page, pages);
+  const rows = fleet && snapshot.overview ? snapshot.overview.devices : filtered.slice((currentPage - 1) * 25, currentPage * 25);
   const online = snapshot.devices.filter((device) => device.online).length;
   const metrics = [
-    { label: "Devices", value: snapshot.devices.length + snapshot.disabledDevices.length, id: "metricDevices", detail: "Enrolled computers", icon: "devices" },
-    { label: "Online", value: online, id: "metricOnline", detail: "Reporting recently", icon: "diagnostics" },
-    { label: "Support sessions", value: snapshot.overview?.openSessions ?? 0, id: "metricSessions", detail: "Attended sessions", icon: "sessions" },
+    { label: "Devices", value: fleet?.enrolled ?? snapshot.devices.length + snapshot.disabledDevices.length, id: "metricDevices", detail: "Enrolled computers", icon: "devices" },
+    { label: "Online", value: fleet?.online ?? online, id: "metricOnline", detail: "Reporting recently", icon: "diagnostics" },
+    { label: "Needs attention", value: fleet?.attention ?? snapshot.devices.filter(needsAttention).length, id: "metricAttention", detail: "Updates or reported issues", icon: "diagnostics" },
     { label: "Actions today", value: snapshot.overview?.actionsToday ?? 0, id: "metricActions", detail: "Audited operations", icon: "audit" },
   ];
   return <div className="fleet-workspace">
@@ -38,24 +49,24 @@ export function FleetWorkspace({ snapshot, controller }: { snapshot: DashboardSn
       ["Signaling", snapshot.overview.architecture.sessionCoordinator],
     ] as const).map(([label, health]) => health && <div key={label} title={health.detail}><span>{label}</span><Status tone={health.state === "healthy" ? "good" : health.state === "setup" || health.state === "warning" ? "warning" : "neutral"}>{health.state === "healthy" ? "Available" : health.state === "fallback" ? "Polling" : health.state === "setup" ? "Setup needed" : health.state === "idle" ? "Idle" : "Attention"}</Status></div>)}</div>}
     <section className="fleet-table-card card">
-      <div className="workspace-heading"><div><h2>Managed devices</h2><span className="muted">Select for details. Double-click or press Enter to open a screen.</span></div><div className="fleet-display-actions"><Button aria-pressed={thumbnails} onClick={() => setThumbnails(!thumbnails)}>{thumbnails ? "List view" : "Thumbnails"}</Button><Status>{filtered.length} shown</Status></div></div>
+      <div className="workspace-heading"><div><h2>Managed devices</h2><span className="muted">Your fleet, one connection away.</span></div><div className="fleet-display-actions">{snapshot.role !== "viewer" && <a className="button small" href="/app/quick-support">Quick support</a>}<Button aria-pressed={thumbnails} onClick={() => setThumbnails(!thumbnails)}>{thumbnails ? "List view" : "Thumbnails"}</Button><Status>{filtered.length} shown</Status></div></div>
       <div className="fleet-filters">
-        <label className="search-field"><span className="sr-only">Search devices</span><Icon name="search"/><input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Search name, computer, group…" autoComplete="off"/></label>
+        <label className="search-field"><span className="sr-only">Search devices</span><Icon name="search"/><input value={search} maxLength={160} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Search name, computer, group…" autoComplete="off"/></label>
         <label><span className="sr-only">Device status</span><select value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}><option value="all">All statuses</option><option value="online">Online</option><option value="offline">Offline</option><option value="attention">Needs attention</option></select></label>
         <label><span className="sr-only">Device group</span><select value={group} onChange={(event) => { setGroup(event.target.value); setPage(1); }}><option value="all">All groups</option>{groups.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
       </div>
-      {thumbnails ? <div className="preview-grid">{rows.map(device => <article className="preview-card" key={device.id}><button className="device-name" onClick={() => controller?.select(device.id)}><strong>{device.name}</strong><Status tone={device.online ? "good" : "neutral"}>{device.online ? "Online" : device.readiness?.serviceOnline ? "Service online · no desktop" : "Offline"}</Status></button><DevicePreview device={device} controller={controller}/><div className="preview-controls"><Button disabled={!device.online || !controller} onClick={() => controller?.openViewer(device.id)}>Connect</Button><Button disabled={!device.online || !controller} onClick={() => controller?.openViewer(device.id,true)}>View only</Button></div></article>)}</div> : <div className="table-wrap"><table className="fleet-table"><thead><tr><th>Device</th><th>Status</th><th>Groups</th><th>Agent</th><th>Last seen</th><th><span className="sr-only">Connect</span></th></tr></thead><tbody>
-        {rows.map((device) => <tr key={device.id} className={snapshot.selectedId === device.id ? "selected" : ""} onDoubleClick={() => controller?.openViewer(device.id)}>
-          <td><button className="device-name" onClick={() => controller?.select(device.id)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); controller?.openViewer(device.id); } }} aria-label={`Details for ${device.name}`}><span className={`computer-avatar ${device.online ? "online" : ""}`}><Icon name="monitor"/></span><span><strong>{device.name}</strong><small>{device.hostname || device.platform || "Waiting for first connection"}</small></span></button></td>
+      {thumbnails ? <div className="preview-grid">{rows.map(device => <article className="preview-card" key={device.id}><button className="device-name" onClick={() => controller?.select(device.id)}><strong>{device.name}</strong><Status tone={device.online ? "good" : "neutral"}>{device.online ? "Online" : device.readiness?.serviceOnline ? "Service online · no desktop" : "Offline"}</Status></button><DevicePreview device={device} controller={controller} permission={reason(device)}/><div className="preview-controls"><Button title={reason(device,true)} disabled={!!reason(device,true) || !controller} onClick={() => controller?.openViewer(device.id)}>Connect</Button><Button title={reason(device)} disabled={!!reason(device) || !controller} onClick={() => controller?.openViewer(device.id,true)}>View only</Button></div>{reason(device,true) && <p className="permission-feedback">{reason(device,true)}</p>}</article>)}</div> : <div className="table-wrap"><table className="fleet-table"><thead><tr><th>Device</th><th>Status</th><th>Groups</th><th>Agent</th><th>Last seen</th><th><span className="sr-only">Connect</span></th></tr></thead><tbody>
+        {rows.map((device) => <tr key={device.id} className={snapshot.selectedId === device.id ? "selected" : ""}>
+          <td><button className="device-name" onClick={() => controller?.select(device.id)} aria-label={`Details for ${device.name}`}><span className={`computer-avatar ${device.online ? "online" : ""}`}><Icon name="monitor"/></span><span><strong>{device.name}</strong><small>{device.hostname || device.platform || "Waiting for first connection"}</small></span></button>{(reason(device,true)||reason(device)) && <small className="permission-feedback">{reason(device,true)||reason(device)}</small>}</td>
           <td><Status tone={device.online ? "good" : "neutral"}>{device.online ? "Online" : device.readiness?.serviceOnline ? "Service online · no desktop" : "Offline"}</Status></td>
           <td><span className="group-tags">{device.groups?.length ? device.groups.map((item) => <span key={item.id}>{item.name}</span>) : <span className="muted">Ungrouped</span>}</span></td>
           <td><span className="agent-version">{device.agentVersion || "Not reported"}</span>{device.updateAvailable && <span className="update-label">Update available</span>}</td>
           <td className="last-seen">{formatTime(device.lastSeenAt)}</td>
-          <td onDoubleClick={event => event.stopPropagation()}><Button className="small" disabled={!device.online || !controller} onClick={event => { event.stopPropagation(); controller?.openViewer(device.id, true); }}>View only</Button><Button className="small connect-button" disabled={!device.online || !controller} onClick={(event) => { event.stopPropagation(); controller?.openViewer(device.id); }}><Icon name="sessions"/><span>Connect</span></Button></td>
+          <td onDoubleClick={event => event.stopPropagation()}><div className="fleet-row-actions"><Button className="small" title={reason(device)} disabled={!!reason(device) || !controller} onClick={event => { event.stopPropagation(); controller?.openViewer(device.id, true); }}>View only</Button><Button className="small connect-button" title={reason(device,true)} disabled={!!reason(device,true) || !controller} onClick={(event) => { event.stopPropagation(); controller?.openViewer(device.id); }}><Icon name="sessions"/><span>Connect</span></Button></div></td>
         </tr>)}
       </tbody></table></div>}
       {!rows.length && <Empty title={snapshot.loading ? "Loading your devices…" : search || status !== "all" || group !== "all" ? "No devices match" : "No enrolled devices"}>{!snapshot.loading && (search || status !== "all" || group !== "all" ? "Try a different search or filter." : "Enroll a computer to begin remote support.")}</Empty>}
-      <div className="table-footer"><span>{filtered.length ? `${(currentPage - 1) * 25 + 1}–${Math.min(currentPage * 25, filtered.length)} of ${filtered.length}` : "0 devices"}</span><div><Button className="small" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>Previous</Button><span>{currentPage} / {pages}</span><Button className="small" disabled={currentPage >= pages} onClick={() => setPage(currentPage + 1)}>Next</Button></div></div>
+      <div className="table-footer"><span>{total ? `${(currentPage - 1) * 25 + 1}–${Math.min(currentPage * 25, total)} of ${total}` : "0 devices"}</span><div className="fleet-pagination"><span className="sr-only" aria-live="polite">Page {currentPage} of {pages}</span>{pages > 1 && <><Button className="small" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>Previous</Button><span className="page-count">{currentPage} / {pages}</span><Button className="small" disabled={currentPage >= pages} onClick={() => setPage(currentPage + 1)}>Next</Button></>}</div></div>
     </section>
     {!!snapshot.disabledDevices.length && <section className="card disabled-fleet"><Button className="disabled-fleet-toggle" aria-expanded={disabledOpen} onClick={() => setDisabledOpen(!disabledOpen)}><span>Disabled devices <Status>{snapshot.disabledDevices.length}</Status></span><span>{disabledOpen ? "Hide" : "Show"}</span></Button>{disabledOpen && <div className="disabled-fleet-rows">{snapshot.disabledDevices.map((device) => <div key={device.id}><span><strong>{device.name}</strong><small>Disabled {formatTime(device.revokedAt)}</small></span><Button className="small" disabled={!controller || !!pendingRestore} onClick={async () => { setPendingRestore(device.id); try { await controller?.restore(device.id); } finally { setPendingRestore(""); } }}>{pendingRestore === device.id ? "Restoring…" : "Restore"}</Button></div>)}</div>}</section>}
   </div>;

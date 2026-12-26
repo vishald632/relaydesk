@@ -1,0 +1,13 @@
+# Dashboard 2.5.44 — command authorization and bounded uploads
+
+This candidate builds on 2.5.43 and retains its startup summary and TURN relay recovery. Native Agent remains 2.6.15. No database migration, re-enrollment, credential rotation or installer replacement is required.
+
+Queued commands recheck the requesting technician's active account, current company, device/group grants and current role at each delivery/retry. Remote input, clipboard and safety activation also require current control ownership. File and clipboard policies are rechecked. Wake-on-LAN checks both relay and target permissions. Commands that lost authorization expire instead of being delivered; pending operation jobs expire with them. Exact privacy/local-input disable and stream-stop commands remain deliverable for safety after account or subscription access ends. Already delivered/running commands cannot be recalled by this delivery check; privileged service execution retains its separate authorization check.
+
+JSON, file, recording and JPEG uploads enforce byte limits while reading streams, including absent or false Content-Length. Oversized streams are cancelled before storage or processing. Installer JSON metadata is also bounded. Existing upload size limits and empty-file validation remain. Large uploads use a bounded buffer after the first MiB to avoid a second full-size concatenation; this is not a new multipart upload protocol.
+
+Update diagnostics retain native state, attemptId and message, with legacy status/error aliases. Authenticated heartbeat rollback/failure reports are tied to a device's matching update attempt. A late service rollback can correct an initially completed heartbeat attempt; an older attempt cannot fail a newer active attempt. Completion wording now states that the version was confirmed by heartbeat rather than asserting service health.
+
+Validation includes real SQLite-backed Worker integration tests for revoked command authority, retries and preserved safety releases; authenticated oversized JSON/JPEG streams; native/legacy update reports; stale attempt isolation; and rollback after initial completion. The bounded-reader tests cover byte boundaries, UTF-8, missing/false lengths, cancellation and large-upload buffering. The normal full project check also applies. Automated native source checks are not a fresh Windows compile or physical remote-control test. This candidate does not claim a measured improvement to connection latency.
+
+Deployment must preserve existing production bindings, secrets, signup flags and schedules. The checked-in development/default variables must not replace live values. Live deployment and Windows/browser smoke verification are separate from local test results.

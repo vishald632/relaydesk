@@ -106,6 +106,146 @@
       "when": 1791626400000,
       "tag": "0014_native_update_rollout",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "6",
+      "when": 1791870769000,
+      "tag": "0015_device_access_readiness",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1791888698000,
+      "tag": "0016_native_viewer_sessions",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1791960548000,
+      "tag": "0017_saas_beta",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1791967202000,
+      "tag": "0018_subscription_features",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1792221952000,
+      "tag": "0019_account_email",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1792230276000,
+      "tag": "0020_mfa_security",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1792255715000,
+      "tag": "0021_parallel_viewer_transport",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "6",
+      "when": 1792307010000,
+      "tag": "0022_workspace_onboarding",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1792325549000,
+      "tag": "0023_team_invitations",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1792333988000,
+      "tag": "0024_email_delivery",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1792346854000,
+      "tag": "0025_company_setup_invitations",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1792637724000,
+      "tag": "0026_subscription_reminders",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "6",
+      "when": 1792655375000,
+      "tag": "0027_product_enquiries",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "6",
+      "when": 1797408000000,
+      "tag": "0028_monitor_capture_ready",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1797408000001,
+      "tag": "0029_test_billing",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "6",
+      "when": 1797465600000,
+      "tag": "0030_platform_support_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1797811200000,
+      "tag": "0031_shared_browser_input",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1797897600000,
+      "tag": "0032_razorpay_subscriptions",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1797984000000,
+      "tag": "0033_razorpay_reconciliation",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "6",
+      "when": 1798070400000,
+      "tag": "0034_trial_mandates",
+      "breakpoints": true
     }
   ]
 }

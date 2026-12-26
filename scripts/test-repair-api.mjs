@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import {sqlite,request,env,owner,b} from './test-saas.mjs';
+async function result(path,options={},status=200){const r=await request(path,options);assert.equal(r.status,status,await r.clone().text());return r.json();}
+const device=await result('/api/admin/agents',{cookie:owner,method:'POST',body:{name:'Repair fixture'}},201);
+const path='/api/admin/devices/'+device.agentId;
+await result('/api/agent/heartbeat?agentId='+device.agentId,{method:'POST',headers:{authorization:'Bearer '+device.config.secret},body:{hostname:'REPAIR',platform:'Windows',agentVersion:'2.6.12',monitors:[],diagnostics:{capabilities:{commands:['diagnose-repair'],operations:[]}}}});
+const plan=sqlite.prepare("SELECT p.* FROM subscription_plans p JOIN workspace_subscriptions s ON s.plan_id=p.id WHERE s.workspace_id='global'").get();
+const features=JSON.parse(plan.features_json);
+sqlite.prepare('UPDATE subscription_plans SET features_json=? WHERE id=?').run(JSON.stringify({...features,operations:true,remoteView:false,remoteControl:false}),plan.id);
+const count=()=>sqlite.prepare("SELECT COUNT(*) AS n FROM commands WHERE device_id=? AND type='diagnose-repair'").get(device.agentId).n;
+const before=count();await result(path+'/realtime/state',{cookie:owner});assert.equal(count(),before,'Read-only diagnosis cannot queue reset');
+const queued=await result(path+'/repair',{cookie:owner,method:'POST'},202);assert.ok(queued.commandId);assert.match(queued.message,/not yet been verified/);
+assert.equal(count(),before+1);
+const pending=await result('/api/admin/commands/'+queued.commandId,{cookie:owner});assert.equal(pending.status,'pending');
+await result(path+'/repair',{cookie:b.cookie,method:'POST'},404);
+sqlite.prepare('UPDATE subscription_plans SET features_json=? WHERE id=?').run(JSON.stringify({...features,operations:false}),plan.id);
+await result(path+'/repair',{cookie:owner,method:'POST'},403);
+await result(path+'/repair',{method:'POST'},401);
+assert.equal(count(),before+1,'Denied resets cannot queue commands');
+console.log('Repair API passed: diagnosis does not queue, operations-only reset permission, queued wording, command status, company isolation and feature/authentication denial.');

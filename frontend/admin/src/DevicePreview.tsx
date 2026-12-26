@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { DashboardController, Device } from "./types";
 import { Button } from "./ui";
 
-export function DevicePreview({ device, controller }: { device: Device; controller: DashboardController | null }) {
+export function DevicePreview({ device, controller, permission = "" }: { device: Device; controller: DashboardController | null; permission?: string }) {
   const [image, setImage] = useState("");
   const [capturedAt, setCapturedAt] = useState("");
   const [busy, setBusy] = useState(false);
@@ -47,7 +47,8 @@ export function DevicePreview({ device, controller }: { device: Device; controll
   }
   return <section className="device-preview" aria-label={`Screen preview for ${device.name}`}>
     <div className="preview-image">{image ? <img src={image} alt={`Last captured screen of ${device.name}`}/> : <span>Refresh to capture a screen preview</span>}</div>
-    <div className="preview-controls"><Button className="small" disabled={!device.online || !controller || busy} onClick={() => void refresh()}>{busy ? "Capturing…" : "Refresh preview"}</Button><small>{capturedAt ? `Captured ${capturedAt}` : "No preview captured"}</small></div>
+    <div className="preview-controls"><Button className="small" disabled={!!permission || !device.online || !controller || busy} onClick={() => void refresh()}>{busy ? "Capturing…" : "Refresh preview"}</Button><small>{capturedAt ? `Captured ${capturedAt}` : "No preview captured"}</small></div>
+    {permission && <p className="permission-feedback">{permission}</p>}
     {error && <p role="status" className="inline-error">{error}</p>}
   </section>;
 }

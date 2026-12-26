@@ -58,3 +58,29 @@ for (const method of ['setPrivacyMode', 'setLocalInputBlocked']) {
   assert.equal(h.timers.size, 0);
 }
 console.log('Privacy/input heartbeat renewal, expiry recovery, and failed renewal checks passed.');
+
+for (const method of ['setPrivacyMode','setLocalInputBlocked']) {
+ const h=harness();h.result={status:'pending'};await h.ctx[method](true);
+ assert.equal(h.state.privacyEnabled||h.state.localInputBlocked,false,'An unconfirmed command cannot claim active safety controls');
+}
+const failedRestore=harness();failedRestore.result={status:'failed'};await failedRestore.ctx.releaseSafetyControls({notify:true});
+assert.equal(failedRestore.state.safetyRestorePending,true,'Failed restoration must remain visible instead of claiming success');
+const sync=source.split('\n').find(line=>line.trimStart().startsWith('function syncSafetyControls('));
+const elements=new Map();const element=id=>{if(!elements.has(id))elements.set(id,{hidden:true,disabled:false,textContent:'',setAttribute(){},classList:{toggle(){}}});return elements.get(id);};
+const restricted={selected:{online:false},streaming:false,controlMode:'available',privacyEnabled:true,localInputBlocked:true,safetyBusy:false,planFeatures:{remoteControl:false,screenBlank:false,localInputBlock:false},planActive:false};
+const ctx=vm.createContext({state:restricted,$:element});vm.runInContext(sync+';syncSafetyControls();',ctx);
+assert.equal(element('viewerSafetyBanner').hidden,false);
+assert.equal(element('restoreLocalControls').disabled,false,'Restore must stay reachable after a downgrade or connection loss');
+assert.equal(element('toolbarPrivacy').disabled,false);
+assert.equal(element('toolbarInputPause').disabled,false);
+console.log('Safety visibility: unconfirmed enable, failed restore and downgrade/offline release remain accurate and reachable.');
+
+const confirmation=source.split('\n').find(line=>line.trimStart().startsWith('async function requestSafetyToggle('));
+for(const choice of ['cancel','enable']){
+ const h=harness();let closed;
+ const dialog={open:false,returnValue:'cancel',addEventListener(name,callback){closed=callback;},showModal(){this.open=true;queueMicrotask(()=>{this.open=false;this.returnValue=choice;closed();});}};
+ h.ctx.$=id=>id==='safetyConfirmDialog'?dialog:{textContent:''};h.ctx.document={activeElement:null};
+ vm.runInContext(confirmation,h.ctx);await h.ctx.requestSafetyToggle('privacy');
+ assert.equal(h.commands.length,choice==='cancel'?0:1,'Cancelled confirmation cannot enable a restriction');
+}
+console.log('Safety confirmation: cancel performs no remote action; confirm enables only the connected device.');

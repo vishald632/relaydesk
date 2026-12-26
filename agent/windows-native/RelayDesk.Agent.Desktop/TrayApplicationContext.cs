@@ -66,10 +66,13 @@ internal sealed class TrayApplicationContext : ApplicationContext, ILocalAgentUi
         BeginUi(() => _privacyOverlay.Close());
     }
 
+    public Task<LiveInputOutcome> DispatchLiveInputAsync(Func<LiveInputOutcome> action, CancellationToken cancellationToken)
+        => _dispatcher.InvokeAsync(action, cancellationToken);
+
     public bool PrivacyScreenActive => InvokeUi(() => _privacyOverlay.Active);
 
-    public bool RequestApproval(string title, string message, int timeoutSeconds = 45) =>
-        InvokeUi(() => ConsentDialog.Ask(title, message, timeoutSeconds));
+    public bool RequestApproval(string title, string message, int timeoutSeconds = 45, CancellationToken cancellationToken = default) =>
+        InvokeUi(() => ConsentDialog.Ask(title, message, timeoutSeconds, cancellationToken));
 
     public void ShowPrivacyScreen(int seconds) => InvokeUi(() =>
     {
@@ -85,9 +88,11 @@ internal sealed class TrayApplicationContext : ApplicationContext, ILocalAgentUi
 
     public void SetClipboardText(string text) => InvokeUi(() =>
     {
-        Clipboard.SetText(text);
+        if (text.Length == 0) Clipboard.Clear(); else Clipboard.SetText(text);
         return true;
     });
+
+    public string? GetClipboardText() => InvokeUi(() => Clipboard.ContainsText() ? Clipboard.GetText() : null);
 
     public void ReportStatus(string status, bool online) => BeginUi(() =>
     {

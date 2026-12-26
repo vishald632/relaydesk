@@ -1,8 +1,8 @@
 # RelayDesk
 
-Private source repository for RelayDesk on support.printnexas.com.
+Source for RelayDesk remote support.
 
-Current snapshot: dashboard 2.4.11, Windows native agent 2.6.11.
+The reviewed consolidation candidate preserves dashboard 2.5.51 and the controlled-test Windows agent 2.6.21. See [the release baseline and rollback procedure](docs/releases/consolidated-baseline-2026-12-25.md). The Windows test build is not production-signing qualification.
 
 ## Development
 
@@ -47,3 +47,33 @@ Store installers as release assets or in your configured R2 distribution storage
 
 The web validation suite passed for this snapshot. Native builds and desktop/session
 behavior require Windows testing; they cannot be validated by the web suite alone.
+
+## Native Windows viewer preview
+
+Development of the separate native technician viewer is on `feature/native-viewer`.
+See [viewer build and Windows validation](viewer/windows-native/README.md).
+The browser viewer stays the default; this preview is not production validated.
+
+## Subscription release
+
+See [subscription upgrade and deployment](docs/subscription-release.md).
+Migration 0018 is required before deploying dashboard 2.5.0. Existing plan
+features default to enabled; online payments remain unconfigured.
+
+Trial and subscription management review (2.5.31): [behavior, reminders and local testing](docs/trial-subscription-management-2.5.31.md). Manual billing; Agent remains 2.6.14.
+
+Website enquiry review (2.5.32): [direct submission, company-domain email, owner inbox and local testing](docs/website-enquiries-2.5.32.md).
+
+Private enquiry recipient correction (2.5.33): [Gmail routing without public disclosure](docs/private-enquiry-inbox-2.5.33.md).
+
+Self-service trial review: [2.5.34 setup and local testing](docs/self-service-trial-2.5.34.md).
+
+[Offline MSI and desktop popup review](docs/offline-msi-viewer-2.5.35.md).
+
+## Release consolidation review
+
+Before preparing a release, read [PR 0 integration and migration audit](docs/releases/consolidation-audit-2026-10-29.md). Run `npm run build` then `npm run audit:release -- --output test-results/release-source-audit.json` for local source/build evidence. This does not deploy, read live D1 or qualify the production Windows installer. The [staged backlog](docs/IMPLEMENTATION_BACKLOG.md) separates later work from PR 0.
+
+## Isolated Cloudflare previews
+
+Use [the preview setup guide](docs/isolated-previews.md) and `scripts/setup-preview.ps1` for a separate test Worker/D1/R2 environment. The guarded `npm run preview:deploy` command uses generated preview configuration and pinned Wrangler; it does not use the default production configuration or run a production deployment. Cloudflare authentication and preview-only build inputs are required.

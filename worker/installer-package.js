@@ -1,3 +1,5 @@
+import {readBoundedJson} from './request-body.js';
+import {releaseQualification,installerPublicationMode} from "./release-qualification.js";
 // Immutable, bounded chunks keep large self-contained Windows setups below
 // request/memory limits. Only a complete upload becomes the active installer.
 const ROOT = 'native-installers/';
@@ -6,24 +8,28 @@ const VERIFY_BATCH = 16;
 const MAX_SIZE = 512 * 1024 * 1024;
 const readJson = async object => object ? JSON.parse(await new Response(object.body).text()) : null;
 export async function activeInstaller(env, kind = "full") {
-  return env.BUCKET ? readJson(await env.BUCKET.get(ROOT + (kind === 'bootstrap' ? 'bootstrap.json' : 'active.json'))) : null;
+  return env.BUCKET ? readJson(await env.BUCKET.get(ROOT + (kind === 'bootstrap' ? 'bootstrap.json' : kind === 'msi' ? 'msi.json' : 'active.json'))) : null;
 }
 export async function installerAdmin(request, env, user, deps) {
   const { HttpError, json, audit, publishRelease } = deps;
   if (user.role !== 'administrator') throw new HttpError(403, 'Only an administrator can publish an installer.');
   if (!env.BUCKET) throw new HttpError(503, 'Installer storage is unavailable.');
+  const publicationMode = installerPublicationMode(env);
+  if (publicationMode === 'invalid') throw new HttpError(503, 'Installer publication mode is invalid. Configure controlled-test or production.');
   const url = new URL(request.url);
   if (request.method === 'GET') {
     const active = await activeInstaller(env);
     const bootstrap = await activeInstaller(env, "bootstrap");
-    return json({ bootstrapReady: !!bootstrap && bootstrap.fullSha256 === active?.sha256, bootstrapSize: bootstrap?.size, ready: !!active, version: active?.version, signingProfile: active?.signingProfile, size: active?.size, publishedAt: active?.publishedAt });
+    const msi = await activeInstaller(env,"msi");
+    return json({ publicationMode: publicationMode, bootstrapReady: !!bootstrap && bootstrap.fullSha256 === active?.sha256, bootstrapSize: bootstrap?.size, msiReady: !!msi && msi.fullSha256 === active?.sha256, msiSize: msi?.size, ready: !!active, version: active?.version, signingProfile: active?.signingProfile, ...releaseQualification(active), size: active?.size, publishedAt: active?.publishedAt });
   }
   const action = url.searchParams.get('action');
   if (action === 'start' && request.method === 'POST') {
-    const body = await request.json();
+    const body = await readBoundedJson(request, 256 * 1024, HttpError);
     const original = body.release;
-    const kind = body.kind === 'bootstrap' ? 'bootstrap' : 'full';
-    const release = kind === 'bootstrap' && original?.bootstrap ? { ...original, sha256: original.bootstrap.sha256 } : original;
+    const kind = body.kind === 'bootstrap' ? 'bootstrap' : body.kind === 'msi' ? 'msi' : 'full';
+    const release = kind === 'bootstrap' && original?.bootstrap ? { ...original, sha256: original.bootstrap.sha256 } : kind === 'msi' && original?.msi ? {...original,sha256:original.msi.sha256} : original;
+    if(kind==='msi'&&(!original?.msi?.standaloneEnrollment||!original.msi.signed||!Number.isSafeInteger(original.msi.size)||original.msi.size!==body.size||!/^[a-f0-9]{64}$/i.test(original.msi.sha256||'')))throw new HttpError(400,'Choose the standalone-enrollment MSI and matching release.json.');
     if (kind === 'bootstrap' && (!original?.bootstrap?.sha256 || body.size > 8 * 1024 * 1024)) throw new HttpError(400, 'Select the small bootstrap EXE and its matching release.json.');
     if (!release || release.installerFormat !== 'native-msi-setup-v1' || !release.msi?.signed || !release.signed ||
         !/^\d+\.\d+\.\d+$/.test(release.version) || !/^[a-f0-9]{64}$/i.test(release.sha256) ||
@@ -32,8 +38,11 @@ export async function installerAdmin(request, env, user, deps) {
       throw new HttpError(400, 'Choose the MSI-based RelayDesk-Setup.exe and matching release.json from the new build (maximum 512 MB).');
     if (String(release.serverUrl).replace(/\/$/, '') !== url.origin)
       throw new HttpError(400, 'This installer was built for a different RelayDesk server. Rebuild it using this site address.');
+    const qualification = releaseQualification(release);
+    if (release.productionEligible === true && !qualification.productionEligible) throw new HttpError(400, 'Production qualification requires a user-supplied signer and all native build gates.');
+    if (publicationMode === 'production' && !qualification.productionEligible) throw new HttpError(409, 'Production publication requires a qualified signed release. Controlled-test installers are not eligible.');
     const id = crypto.randomUUID();
-    const record = { id, kind, fullSha256: original.sha256, owner: user.id, createdAt: Date.now(), size: body.size, version: release.version, sha256: release.sha256.toLowerCase(), publisherThumbprint: release.publisherThumbprint, signingProfile: release.signingProfile, chunkSize: INSTALLER_CHUNK_SIZE, count: Math.ceil(body.size / INSTALLER_CHUNK_SIZE) };
+    const record = { signed: release.signed === true, msi: {signed: release.msi?.signed === true}, ...qualification, id, kind, fullSha256: original.sha256, owner: user.id, createdAt: Date.now(), size: body.size, version: release.version, sha256: release.sha256.toLowerCase(), publisherThumbprint: release.publisherThumbprint, signingProfile: release.signingProfile, chunkSize: INSTALLER_CHUNK_SIZE, count: Math.ceil(body.size / INSTALLER_CHUNK_SIZE) };
     await env.BUCKET.put(ROOT + id + '/upload.json', JSON.stringify(record));
     return json({ uploadId: id, chunkSize: INSTALLER_CHUNK_SIZE, parts: record.count });
   }
@@ -41,7 +50,7 @@ export async function installerAdmin(request, env, user, deps) {
   if (!/^[a-f0-9-]{36}$/.test(id)) throw new HttpError(400, 'Invalid upload identifier.');
   const record = await readJson(await env.BUCKET.get(ROOT + id + '/upload.json'));
   if (!record && action === 'complete') {
-    const candidates = await Promise.all([activeInstaller(env), activeInstaller(env, 'bootstrap')]);
+    const candidates = await Promise.all([activeInstaller(env), activeInstaller(env, 'bootstrap'),activeInstaller(env,'msi')]);
     const active = candidates.find(item => item?.id === id);
     if (active?.id === id && active.owner === user.id) return json({ ready: true, version: active.version });
   }
@@ -61,7 +70,8 @@ export async function installerAdmin(request, env, user, deps) {
       if (offset + value.length > expected) { await reader.cancel(); throw new HttpError(413, 'Installer part is too large.'); }
       bytes.set(value, offset); offset += value.length;
     }
-    if (offset !== expected || (part === 0 && (bytes[0] !== 77 || bytes[1] !== 90))) throw new HttpError(400, 'Choose the complete Windows setup executable.');
+    const signature=record.kind==='msi'?[208,207,17,224,161,177,26,225]:[77,90];
+    if (offset !== expected || (part === 0 && !signature.every((value,index)=>bytes[index]===value))) throw new HttpError(400, 'Choose the complete Windows setup executable.');
     // Content-addressed parts are never overwritten after publication.
     const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2, '0')).join('');
     const key = ROOT + id + '/part-' + part + '-' + digest;
@@ -69,7 +79,8 @@ export async function installerAdmin(request, env, user, deps) {
     return json({ part, digest, size: expected });
   }
   if (action === 'complete' && request.method === 'POST') {
-    const body = await request.json();
+    if (publicationMode === 'production' && !releaseQualification(record).productionEligible) throw new HttpError(409, 'This staged upload is not qualified for production publication.');
+    const body = await readBoundedJson(request, 256 * 1024, HttpError);
     if (!Array.isArray(body.parts) || body.parts.length !== record.count || body.sha256 !== record.sha256)
       throw new HttpError(400, 'The setup file does not match release.json or its upload is incomplete.');
     const keys = [];
@@ -97,20 +108,20 @@ export async function installerAdmin(request, env, user, deps) {
     }
     await audit('installer.published', { version: record.version, sha256: record.sha256, signingProfile: record.signingProfile });
     const published = { ...record, keys, publishedAt: Date.now() };
-    if (record.kind !== 'bootstrap') {
+    if (record.kind === 'full') {
       const previous = await activeInstaller(env);
       if (previous?.version) await env.BUCKET.put(ROOT + 'releases/' + previous.version + '.json', JSON.stringify(previous));
       await env.BUCKET.put(ROOT + 'releases/' + record.version + '.json', JSON.stringify(published));
     }
-    await env.BUCKET.put(ROOT + (record.kind === 'bootstrap' ? 'bootstrap.json' : 'active.json'), JSON.stringify(published));
-    if (record.kind !== 'bootstrap' && publishRelease) await publishRelease(published);
+    await env.BUCKET.put(ROOT + (record.kind === 'bootstrap' ? 'bootstrap.json' : record.kind === 'msi' ? 'msi.json' : 'active.json'), JSON.stringify(published));
+    if (record.kind === 'full' && publishRelease) await publishRelease(published);
     await env.BUCKET.delete(ROOT + id + '/upload.json');
     return json({ ready: true, version: record.version });
   }
   throw new HttpError(405, 'Unsupported installer operation.');
 }
 
-export function installerDownload(env, release, code, request) {
+export function installerDownload(env, release, code, request, observe) {
   const etag = '"' + release.sha256 + '"';
   let first = 0, last = release.size - 1, partial = false;
   const range = request?.headers.get('range');
@@ -143,12 +154,14 @@ export function installerDownload(env, release, code, request) {
     }
     await writable.close();
   };
-  void transfer().catch(async error => {
+  const transferring = transfer();
+  if (observe) observe(transferring, partial);
+  void transferring.catch(async error => {
     try { await writable.abort(error); } catch { /* client already disconnected */ }
   });
   const headers = {
-    'content-type': 'application/octet-stream', 'content-length': String(length),
-    'content-disposition': `attachment; filename="RelayDesk-Setup-${code}.exe"`,
+    'content-type': release.kind==='msi'?'application/x-msi':'application/octet-stream', 'content-length': String(length),
+    'content-disposition': `attachment; filename="RelayDesk-Setup-${code}.${release.kind==='msi'?'msi':'exe'}"`,
     'accept-ranges': 'bytes', 'etag': etag,
     'cache-control': 'no-store, no-transform', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',
   };

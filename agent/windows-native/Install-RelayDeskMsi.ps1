@@ -1,6 +1,7 @@
 param(
-  [Parameter(Mandatory = $true)]
-  [string]$MsiPath,
+  [string]$MsiPath = "",
+  [switch]$ConfigureOnly,
+  [int]$EnrollmentProcessId = 0,
   [string]$ConfigPath = "",
   [string]$DevelopmentCertificatePath = "",
   [string]$ResultPath = "",
@@ -35,7 +36,7 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
   throw "Open PowerShell as Administrator and run this script again. This is the one required administrator approval."
 }
 
-$MsiPath = (Resolve-Path $MsiPath).Path
+if (-not $ConfigureOnly) { $MsiPath = (Resolve-Path $MsiPath).Path }
 $hasNewConfig = -not [string]::IsNullOrWhiteSpace($ConfigPath)
 if ($hasNewConfig) { $ConfigPath = (Resolve-Path $ConfigPath).Path }
 $configProtected = Join-Path $env:LOCALAPPDATA "RelayDesk\config.dpapi"
@@ -96,7 +97,8 @@ if (-not [string]::IsNullOrWhiteSpace($DevelopmentCertificatePath)) {
 }
 
 $setupStage = "Verifying installer signature"
-$signature = Get-AuthenticodeSignature -FilePath $MsiPath
+$signaturePath = if ($ConfigureOnly) { Join-Path $env:ProgramFiles "RelayDesk\RelayDesk.Agent.Desktop.exe" } else { $MsiPath }
+$signature = Get-AuthenticodeSignature -FilePath $signaturePath
 if ($signature.Status -ne "Valid") {
   throw "Windows does not trust the MSI signature: $($signature.StatusMessage)"
 }
@@ -112,17 +114,21 @@ try {
   if ($existingService -and $existingService.Status -eq "Running") { Stop-Service -Name RelayDeskAgent -Force }
   $expectedDesktopPath = Join-Path $env:ProgramFiles "RelayDesk\RelayDesk.Agent.Desktop.exe"
   Get-Process "RelayDesk.Agent.Desktop" -ErrorAction SilentlyContinue | Where-Object {
-    try { $_.Path -and $_.Path.Equals($expectedDesktopPath, [StringComparison]::OrdinalIgnoreCase) } catch { $false }
+    try { $_.Id -ne $EnrollmentProcessId -and $_.Path -and $_.Path.Equals($expectedDesktopPath, [StringComparison]::OrdinalIgnoreCase) } catch { $false }
   } | Stop-Process -Force -ErrorAction SilentlyContinue
 
 $logDirectory = Join-Path $env:ProgramData "RelayDesk"
 New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
 $installLog = Join-Path $logDirectory "msi-install.log"
+$installer = [pscustomobject]@{ ExitCode = 0 }
+if (-not $ConfigureOnly) {
 $msiArguments = "/i `"$MsiPath`" /qn /norestart /L*v `"$installLog`""
 $setupStage = "Installing the MSI"
 $installer = Start-Process msiexec.exe -ArgumentList $msiArguments -Wait -PassThru
 if ($installer.ExitCode -notin @(0, 3010)) {
   throw "Windows Installer stopped with code $($installer.ExitCode). Review $installLog"
+}
+
 }
 
 $installDirectory = Join-Path $env:ProgramFiles "RelayDesk"
@@ -144,12 +150,9 @@ if ($hasNewConfig) {
 if (-not $ServiceUpdate) {
   $setupStage = "Provisioning privileged service authority"
   Invoke-DesktopConfiguration "--provision-service --service-child"
-  $sasPolicyPath = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System"
-  $existingSas = Get-ItemProperty -Path $sasPolicyPath -Name SoftwareSASGeneration -ErrorAction SilentlyContinue
-  if ($null -eq $existingSas) {
-    New-Item -Path $sasPolicyPath -Force | Out-Null
-    New-ItemProperty -Path $sasPolicyPath -Name SoftwareSASGeneration -PropertyType DWord -Value 1 -Force | Out-Null
-  }
+  # This optional Windows security policy is managed by the device owner.
+  # Installation and service readiness must not depend on changing it.
+  Write-Host "Protected service authority provisioned. Windows security policies were left unchanged."
 }
 
 $setupStage = "Configuring service recovery"
@@ -197,7 +200,7 @@ Write-SetupResult @{ status = "completed"; stage = "Finished"; serviceRunning = 
 exit 0
 } catch {
   $message = $_.Exception.Message
-  try { Write-SetupResult @{ status = "failed"; stage = $setupStage; message = $message; serviceRunning = $false; enrollmentValid = $false } } catch { }
+  try { Write-SetupResult @{ status = "failed"; stage = $setupStage; message = $message; errorType = $_.Exception.GetType().FullName; errorId = $_.FullyQualifiedErrorId; scriptLine = $_.InvocationInfo.ScriptLineNumber; serviceRunning = $false; enrollmentValid = $false } } catch { }
   Write-Error "$setupStage`: $message" -ErrorAction Continue
   exit 1
 }

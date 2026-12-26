@@ -8,11 +8,13 @@ namespace RelayDesk.Agent.Desktop;
 
 internal interface ILocalAgentUi
 {
-    bool RequestApproval(string title, string message, int timeoutSeconds = 45);
+    Task<LiveInputOutcome> DispatchLiveInputAsync(Func<LiveInputOutcome> action, CancellationToken cancellationToken);
+    bool RequestApproval(string title, string message, int timeoutSeconds = 45, CancellationToken cancellationToken = default);
     void ShowPrivacyScreen(int seconds);
     void ClosePrivacyScreen();
     bool PrivacyScreenActive { get; }
     void SetClipboardText(string text);
+    string? GetClipboardText();
     void ReportStatus(string status, bool online);
     void ShowNotice(string title, string message);
     void ReportUpdate(UpdateManifest? update, bool manualCheck);
@@ -20,7 +22,7 @@ internal interface ILocalAgentUi
 
 internal sealed class AgentRuntime : IDisposable
 {
-    public const string Version = "2.6.11";
+    public const string Version = "2.6.21";
     private AgentConfig _config;
     private DeviceAccessPolicy _accessPolicy = new();
     private readonly ILocalAgentUi _ui;
@@ -43,6 +45,7 @@ internal sealed class AgentRuntime : IDisposable
     private readonly SemaphoreSlim _mediaWake = new(0, 1);
     private readonly SemaphoreSlim _commandWake = new(0, 1);
     private int _mediaWakeRequested;
+    private int _signalingConnected;
     private IReadOnlyList<MonitorDescriptor> _monitors = [];
 
     public AgentRuntime(AgentConfig config, ILocalAgentUi ui)
@@ -82,6 +85,7 @@ internal sealed class AgentRuntime : IDisposable
         // ICE gathering/publication can take tens of seconds. It must not block
         // heartbeat, command acknowledgements, or the service's safety controls.
         var mediaLoop = RunNativeMediaLoopAsync(cancellationToken);
+        var inputLoop = new LiveInputClient(() => _config, ExecuteLiveInput, NativeDesktop.ReleaseInjectedInput, Log, send => new NativeClipboardSync(_ui, () => !Paused && _nativeMedia.State == NativeMediaPipelineState.Capturing && _accessPolicy.ClipboardMode != "disabled", () => _accessPolicy.ClipboardMode == "unattended" && _config.Safety.PreauthorizedAtInstallation, send)).RunAsync(cancellationToken);
         var signalLoop = new LiveSignalClient(() => _config, WakeForSignal, Log).RunAsync(cancellationToken);
         // Inventory/DNS collection must not delay the live signaling connection.
         var heartbeatLoop = Task.Run(() => RunHeartbeatLoopAsync(cancellationToken), cancellationToken);
@@ -103,7 +107,8 @@ internal sealed class AgentRuntime : IDisposable
                 failures = 0;
                 // Poll faster only while a screen is active; retain idle/backoff behavior.
                 var pollDelay = _stream.Active || _nativeMedia.State == NativeMediaPipelineState.Capturing
-                    ? 100 : Math.Clamp(_config.PollIntervalMs, 500, 10_000);
+                    ? (Volatile.Read(ref _signalingConnected) == 1 ? 350 : 100)
+                    : Math.Clamp(_config.PollIntervalMs, 500, 10_000);
                 await _commandWake.WaitAsync(TimeSpan.FromMilliseconds(pollDelay), cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -137,7 +142,7 @@ internal sealed class AgentRuntime : IDisposable
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
         try { await signalLoop; }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
-        try { await Task.WhenAll(_backgroundJobs.Values); }
+        try { await inputLoop; await Task.WhenAll(_backgroundJobs.Values); }
         catch (Exception error) { Log($"Pending operation stopped: {error.Message}"); }
         await _nativeMedia.DisposeAsync();
         _ui.ClosePrivacyScreen();
@@ -160,12 +165,14 @@ internal sealed class AgentRuntime : IDisposable
 
     private void WakeForSignal(string type)
     {
+        if (type is "connected" or "disconnected")
+            Volatile.Write(ref _signalingConnected, type == "connected" ? 1 : 0);
         if (type is "realtime.changed" or "connected")
         {
             Interlocked.Exchange(ref _mediaWakeRequested, 1);
             try { _mediaWake.Release(); } catch (SemaphoreFullException) { }
         }
-        if (type is "command.available" or "connected")
+        if (type is "command.available" or "connected" or "disconnected")
             try { _commandWake.Release(); } catch (SemaphoreFullException) { }
     }
 
@@ -199,6 +206,7 @@ internal sealed class AgentRuntime : IDisposable
             Interlocked.Exchange(ref _lastRemoteStateAt, Environment.TickCount64);
             if (!state.DesiredActive && !_stream.Active) NativeDesktop.ReleaseInjectedInput();
             await _nativeMedia.SynchronizeAsync(state, cancellationToken);
+            if (state.DesiredActive) _stream.MonitorId = state.MonitorId;
             if (_nativeMedia.State == NativeMediaPipelineState.Capturing)
                 _ui.ReportStatus(_nativeMedia.Detail, true);
         }
@@ -409,7 +417,7 @@ internal sealed class AgentRuntime : IDisposable
                 case "local-input":
                     if (!GetBoolean(command.Payload, "enabled"))
                     {
-                        NativeDesktop.ReleaseInjectedInput();
+                        if (LocalInputFilter.Instance.Blocking) NativeDesktop.ReleaseInjectedInput();
                         NativeDesktop.RestoreLocalInput();
                         Interlocked.Exchange(ref _inputLeaseUntil, 0);
                         message = "Local input restored.";
@@ -461,8 +469,49 @@ internal sealed class AgentRuntime : IDisposable
         await _transport.PostResultAsync(result, cancellationToken);
     }
 
-    private string ExecuteInput(JsonElement payload)
+    private async Task<LiveInputOutcome> ExecuteLiveInput(JsonElement payload, string channel, long deadline, CancellationToken cancellationToken)
     {
+        var remaining = deadline - Environment.TickCount64;
+        if (remaining <= 0) return new(false, "INPUT_EXECUTION_BUDGET");
+        using var dispatch = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        dispatch.CancelAfter(TimeSpan.FromMilliseconds(remaining));
+        try
+        {
+            return await _ui.DispatchLiveInputAsync(() =>
+            {
+                if (dispatch.IsCancellationRequested || Environment.TickCount64 >= deadline)
+                    return new(false, "INPUT_EXECUTION_BUDGET");
+                return ApplyLiveInput(payload, channel);
+            }, dispatch.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && dispatch.IsCancellationRequested)
+        {
+            return new(false, "INPUT_EXECUTION_BUDGET");
+        }
+    }
+
+    private LiveInputOutcome ApplyLiveInput(JsonElement payload, string channel)
+    {
+        var outcome = LiveInputExecution.Apply(Paused,
+            () => _nativeMedia.State == NativeMediaPipelineState.Capturing && DesktopReadiness.IsReady(),
+            ConsentDialog.Active, () => ExecuteInput(payload, channel), () => NativeDesktop.ReleaseInjectedInput(channel));
+        if (outcome.Code == "INPUT_OS_BLOCKED")
+        {
+            var operation = GetString(payload, "action") switch
+            {
+                "click" when GetString(payload, "button") == "right" => "right click",
+                "click" or "double-click" or "move" or "down" or "up" => "pointer",
+                "wheel" => "wheel",
+                _ => "keyboard",
+            };
+            Log($"Live {operation} on the active desktop was rejected by Windows (Win32 error {outcome.WindowsError}).");
+        }
+        return outcome;
+    }
+
+    private string ExecuteInput(JsonElement payload, string channel = "")
+    {
+        if (ConsentDialog.Active) throw new InvalidOperationException("Local approval is pending.");
         var action = GetString(payload, "action") ?? string.Empty;
         switch (action)
         {
@@ -472,10 +521,10 @@ internal sealed class AgentRuntime : IDisposable
             case "down":
             case "up":
                 var button = GetString(payload, "button") ?? "left";
-                NativeDesktop.Pointer(_stream.MonitorId, GetDouble(payload, "x", 0.5), GetDouble(payload, "y", 0.5), button, action);
+                NativeDesktop.Pointer(_stream.MonitorId, GetDouble(payload, "x", 0.5), GetDouble(payload, "y", 0.5), button, action, channel);
                 return $"Pointer {action} completed.";
             case "wheel":
-                NativeDesktop.Wheel(GetInteger(payload, "deltaX", 0), GetInteger(payload, "deltaY", 0));
+                NativeDesktop.Wheel(GetInteger(payload, "deltaX", 0), GetInteger(payload, "deltaY", 0), channel);
                 return "Pointer wheel completed.";
             case "type":
                 var text = GetString(payload, "text") ?? string.Empty;
@@ -486,7 +535,7 @@ internal sealed class AgentRuntime : IDisposable
                 NativeDesktop.SendKey(key);
                 return $"Key {key} sent.";
             case "key-state":
-                NativeDesktop.SetKeyState(GetString(payload, "key") ?? string.Empty, GetBoolean(payload, "pressed"));
+                NativeDesktop.SetKeyState(GetString(payload, "key") ?? string.Empty, GetBoolean(payload, "pressed"), channel);
                 return "Key state updated.";
             default:
                 throw new InvalidOperationException("The requested input action is not supported.");

@@ -1,0 +1,57 @@
+name: Subscription release checks
+on:
+  push:
+    branches: [main, "release/**", "upgrade/**"]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: saas-beta-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  beta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Check application and SaaS isolation
+        run: npm run check
+      - name: Check staging isolation guards
+        run: node scripts/test-staging-config.mjs
+      - name: Validate migration in local Cloudflare D1
+        run: npm exec --offline -- wrangler d1 migrations apply DB --local
+      - name: Check account email and MFA in the Workers runtime
+        run: |
+          node scripts/test-account-email-runtime.mjs
+          node scripts/test-mfa-runtime.mjs
+          node scripts/test-team-invitations-runtime.mjs
+          node scripts/test-company-setup-runtime.mjs
+          node scripts/test-subscription-management-runtime.mjs
+          node scripts/test-enquiries-runtime.mjs
+          node scripts/test-turn-runtime.mjs
+      - name: Install browser test runtime
+        run: |
+          npm install --no-save --package-lock=false playwright@1.62.1
+          npx playwright install --with-deps chromium
+      - name: Check desktop and mobile billing workflows
+        run: |
+          node scripts/saas-browser-server.mjs > /tmp/saas-browser-server.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          node scripts/saas-browser-test.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: RelayDesk-SaaS-Browser-Checks
+          path: test-results/*.png
+          retention-days: 7
