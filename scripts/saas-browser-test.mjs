@@ -42,6 +42,19 @@ console.log('Audit browser:',browserName,await browser.version());
 const page=await browser.newPage({viewport:{width:1440,height:1000}});
 await page.addInitScript(()=>window.addEventListener('relaydesk:dashboard',event=>{window.__drawerSnapshot=structuredClone(event.detail)}));
 const errors=[];page.on('pageerror',error=>errors.push(error.message));
+const providerBillingPaths=['/api/admin/billing/test','/api/admin/billing/razorpay'];
+const providerBillingReads=[];
+page.on('request',request=>{
+ const path=new URL(request.url()).pathname;
+ if(request.method()==='GET'&&providerBillingPaths.includes(path))providerBillingReads.push(path);
+});
+page.on('requestfailed',request=>{
+ const path=new URL(request.url()).pathname;
+ if(providerBillingPaths.includes(path))console.log('Billing transport diagnostic:',path,request.failure()?.errorText,new URL(page.url()).pathname);
+});
+function waitForCustomerBillingReads(){
+ return Promise.all(providerBillingPaths.map(path=>page.waitForResponse(response=>response.request().method()==='GET'&&new URL(response.url()).pathname===path)));
+}
 for(let attempt=0;attempt<60;attempt++){
  try{const ready=await fetch('http://127.0.0.1:4178/admin');if(ready.ok)break;}catch{}
  if(attempt===59)throw new Error('Browser verification server did not start.');
@@ -131,8 +144,11 @@ const nav=page.getByRole('dialog',{name:'Workspace navigation',exact:true});awai
 await page.keyboard.press('Shift+Tab');assert.ok(await nav.evaluate(el=>el.contains(document.activeElement)),'Navigation focus escaped');
 await page.keyboard.press('Escape');await nav.waitFor({state:'hidden'});
 assert.equal(await page.getByRole('button',{name:'Toggle navigation',exact:true}).evaluate(el=>el===document.activeElement),true);
+assert.deepEqual(providerBillingReads,[],'Internal owner workspace must not fetch payment-provider status.');
+const initialCustomerBilling=waitForCustomerBillingReads();
 await page.goto('http://127.0.0.1:4178/__test/login?workspace=bravo');
 await page.getByRole('heading',{name:'Company Bravo',exact:true}).waitFor();
+for(const response of await initialCustomerBilling)assert.equal(response.status(),200,'Customer billing read failed: '+new URL(response.url()).pathname);
 assert.equal(await page.getByRole('heading',{name:'Customer companies',exact:true}).count(),0);
 assert.equal(await page.getByRole('heading',{name:'Subscription plans',exact:true}).count(),0);
 assert.equal(await page.getByRole('heading',{name:'Configure plan and feature permissions',exact:true}).count(),0);
@@ -169,7 +185,10 @@ await checkViewerUi(browser,await page.context().cookies(),viewerDeviceId,browse
 const {checkParallelTransport}=await import('./parallel-transport-browser-check.mjs');await checkParallelTransport(browser,browserName);
 const {checkFileTransfers}=await import("./transfer-browser-check.mjs");await checkFileTransfers(browser,browserName);
 assert.equal(await detailButton.evaluate(el=>el===document.activeElement),true,'Device details did not return keyboard focus');
+const reopenedCustomerBilling=waitForCustomerBillingReads();
 await page.getByRole('button',{name:'Toggle navigation',exact:true}).click();await page.locator('.sidebar [data-view="billing"]').click();
+for(const response of await reopenedCustomerBilling)assert.equal(response.status(),200,'Reopened customer billing read failed: '+new URL(response.url()).pathname);
+console.log(browserName+': customer billing endpoints returned 200 after opening and reopening the customer workspace.');
 await page.getByRole('button',{name:'Enroll device',exact:true}).click();
 await page.getByRole('heading',{name:'Enroll a Windows device',exact:true}).waitFor();
 assert.equal(await page.getByText('Publish Windows installer (platform owner)',{exact:true}).isVisible(),false);
@@ -220,6 +239,7 @@ if(browserName==='chromium'){
  await page.context().grantPermissions(['clipboard-read','clipboard-write']);await page.getByRole('button',{name:'Copy brief',exact:true}).click();
  await page.getByRole('status').getByText('Brief copied.',{exact:false}).waitFor();assert.match(await page.evaluate(()=>navigator.clipboard.readText()),/Test product brief/);
 }else console.log('Manual check still required: operating-system clipboard permissions for',browserName);
+const customerBillingReadCount=providerBillingReads.length;
 await page.goto('http://127.0.0.1:4178/__test/login');
 await page.getByRole('heading',{name:'Company & subscription',exact:true}).waitFor();
 await page.waitForFunction(()=>window.__drawerSnapshot?.ready===true);
@@ -291,7 +311,10 @@ assert.equal(await page.locator('html').getAttribute('data-theme'),'dark','Dashb
 console.log('Dashboard cleanup passed: retired controls absent, old links canonicalized, mobile navigation and both themes at 320/390/768/1440px.');
 await checkAccountEmailPages(browser,browserName);
 await checkMfaPages(browser,browserName);
+assert.equal(providerBillingReads.length,customerBillingReadCount,'Owner navigation or reload started a payment-provider read.');
 assert.deepEqual(errors,[],`Browser page errors: ${errors.join('; ')}`);
+console.log(browserName+': repeated owner navigation/reload generated no unnecessary payment reads or page errors.');
+
 console.log('Browser checks passed: billing navigation, actual API company creation, setup link, activation, mobile dialog and no horizontal page overflow.');
 await checkCompanyUsers(browser,browserName);
 await checkDeviceAccess(browser,browserName);

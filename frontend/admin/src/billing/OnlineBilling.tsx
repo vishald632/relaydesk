@@ -17,7 +17,9 @@ export function OnlineBilling({controller,active,refreshAccess}:{controller:Dash
   const refresh = useCallback(async (signal?:AbortSignal) => {
     if (!controller) return;
     try {
-      const state = await controller.request(endpoint,{signal}) as Billing;
+      // This is a read-only request. An inactive view ignores its result instead of
+      // aborting the transport during WebKit navigation.
+      const state = await controller.request(endpoint) as Billing;
       if (!signal?.aborted) {setBilling(state);setError("");}
     } catch (problem) {
       if (!signal?.aborted) setError(problem instanceof Error ? problem.message : "Could not load online billing.");
@@ -27,8 +29,8 @@ export function OnlineBilling({controller,active,refreshAccess}:{controller:Dash
   useEffect(() => {
     if (!active) return;
     const abort = new AbortController();
-    void refresh(abort.signal);
-    return () => abort.abort();
+    const timer = setTimeout(() => void refresh(abort.signal), 0);
+    return () => { clearTimeout(timer); abort.abort(); };
   },[active,refresh]);
 
   async function submit(path:string,body:object) {
