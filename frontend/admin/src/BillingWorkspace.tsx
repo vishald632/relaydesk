@@ -154,8 +154,10 @@ export function BillingWorkspace({active, controller,mode="legacy"}: {active: bo
       </section>}
       {companyMode&&summary.subscription.planId!=="internal"&&<section className="card"><SubscriptionHealth subscription={summary.subscription} workspaceStatus={summary.workspace.status}/></section>}{companyMode&&<section className="card"><h3>Included features</h3><div className="plan-grid">{Object.entries(summary?.featureDefinitions??{}).filter(([key])=>summary.subscription.features[key]).map(([key,label])=><div key={key}>{label}</div>)}</div><p>Features are subject to your user role, device permissions and company policy.</p></section>}
       {summary.platformAdmin && plansMode && <PlanCatalog plans={summary.plans} busy={busy} edit={openPlan} create={trigger=>openPlan(undefined,trigger)}/>}
-      {companyMode&&<TestBilling controller={controller} active={active}/>}
-      {companyMode&&<OnlineBilling controller={controller} active={active} refreshAccess={refresh}/>}
+      {/* Internal owner access has no payable plan. Avoid starting provider reads when
+          the owner opens/closes the billing workspace, especially during WebKit navigation. */}
+      {companyMode&&summary.subscription.planId!=="internal"&&<TestBilling controller={controller} active={active}/>}
+      {companyMode&&summary.subscription.planId!=="internal"&&<OnlineBilling controller={controller} active={active} refreshAccess={refresh}/>}
       {companyMode && summary.events.length > 0 && <details className="card"><summary>Subscription history</summary><div className="table-wrap"><table className="fleet-table"><thead><tr><th>Time</th><th>Action</th><th>Reference</th></tr></thead><tbody>{summary.events.map((event,index) => <tr key={`${event.createdAt}-${index}`}><td>{formatTime(event.createdAt)}</td><td>{event.action}</td><td>{typeof event.detail.reason === "string" ? event.detail.reason : typeof event.detail.planId === "string" ? event.detail.planId : "—"}</td></tr>)}</tbody></table></div></details>}
       {summary.platformAdmin && <>
         {readiness && <ReleaseReadinessCard readiness={readiness}/>}

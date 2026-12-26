@@ -720,7 +720,7 @@
     {
       "path": "frontend/admin/src/BillingWorkspace.tsx",
       "encoding": "text-lf",
-      "sha256": "bdb6330420b7db963f88be2e9247a954bf717e39392a1006c78f21ebfd370589"
+      "sha256": "2ba38bac977772e541629dbaf6e7d797bd196a78b87a5ae882955ec27001a2a6"
     },
     {
       "path": "frontend/admin/src/ConnectionEventDetails.tsx",
@@ -800,7 +800,7 @@
     {
       "path": "frontend/admin/src/billing/OnlineBilling.tsx",
       "encoding": "text-lf",
-      "sha256": "db1086e91b3bca12ee0854db605093398819f50f1308162926c34298d46e1ce1"
+      "sha256": "5494a59a458d8c84cc26c11bf097cb959db22405d028f9e4233d58d23e548a30"
     },
     {
       "path": "frontend/admin/src/billing/PlanCatalog.tsx",
@@ -815,7 +815,7 @@
     {
       "path": "frontend/admin/src/billing/TestBilling.tsx",
       "encoding": "text-lf",
-      "sha256": "a0ce61fa6b8cc4a5ee04e4534f4b2b99b835c0cbad8dea0060281369f5a64577"
+      "sha256": "9694a6600a4116a1581fdc231f20752e3a7180ab1c4b523fbc43331f4c5377e9"
     },
     {
       "path": "frontend/admin/src/billing/types.ts",
@@ -1230,7 +1230,7 @@
     {
       "path": "scripts/saas-browser-test.mjs",
       "encoding": "text-lf",
-      "sha256": "a100595bfda3d15fdfa184991b0a72d03ec5dd3bcb682b95ca91de396070d794"
+      "sha256": "fbb8deedd61464926bbab94209d8ded2d20ae09ae9b5d9bf7324ed7c59dd1f3a"
     },
     {
       "path": "scripts/security-workspaces-browser-check.mjs",

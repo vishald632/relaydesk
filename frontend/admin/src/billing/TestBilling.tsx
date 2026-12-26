@@ -21,10 +21,14 @@ export function TestBilling({controller,active}:{controller:DashboardController|
   useEffect(()=>{
     if(!controller||!active)return;
     const abort=new AbortController();
-    controller.request(endpoint,{signal:abort.signal}).then(value=>{
-      if(!abort.signal.aborted)setState(value as TestBillingState);
-    }).catch(problem=>{if(!abort.signal.aborted)setError(problem.message)});
-    return ()=>abort.abort();
+    // Cancel work before dispatch, or ignore a late read after leaving the view.
+    // Do not abort an already-issued GET during WebKit navigation.
+    const timer=setTimeout(()=>{
+      void controller.request(endpoint).then(value=>{
+        if(!abort.signal.aborted)setState(value as TestBillingState);
+      }).catch(problem=>{if(!abort.signal.aborted)setError(problem instanceof Error?problem.message:"Could not load test billing.")});
+    },0);
+    return ()=>{clearTimeout(timer);abort.abort();};
   },[controller,active,refresh]);
   if(!state?.available)return null;
   const subscription=state.testSubscription;
