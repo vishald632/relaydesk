@@ -10,6 +10,7 @@ internal interface IDesktopCaptureSource : IDisposable
     long CapturedFrames { get; }
     string? FailureDetail { get; }
     void Start(string monitorId, int targetFps, int maxWidth);
+    void Suspend();
     void UpdateProfile(int targetFps, int maxWidth);
     void CompleteFrameRequest(in FrameRequest request);
 }

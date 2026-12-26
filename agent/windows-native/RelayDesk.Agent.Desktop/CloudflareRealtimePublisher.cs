@@ -37,6 +37,7 @@ internal sealed partial class CloudflareRealtimePublisher : IAsyncDisposable
     private bool _iceInterrupted;
     private QualityTier? _profile;
     private bool _reportedConnected;
+    private long _preparedAt;
     private readonly NativeWarmStandbyState _standby = new();
     private readonly SemaphoreSlim _statusGate = new(1, 1);
     public bool Idle => _standby.Idle;
@@ -45,6 +46,10 @@ internal sealed partial class CloudflareRealtimePublisher : IAsyncDisposable
     public long Generation { get; private set; }
     public string MonitorId { get; private set; } = string.Empty;
     public long? IceExpiresAt { get; private set; }
+    public bool CanReusePreparedTransport(NativeRealtimeState state) =>
+        _peer is not null && !_lifetime.IsCancellationRequested && _terminalFailure is null &&
+        string.IsNullOrEmpty(_sessionId) && NativePublisherPolicy.CanReusePreparedTransport(
+            _preparedAt, IceExpiresAt, state.IceExpiresAt, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
     public bool Connected => _peer?.IsConnected == true && !Volatile.Read(ref _iceInterrupted);
     public bool Healthy => !_lifetime.IsCancellationRequested && _terminalFailure is null &&
         _capture.FailureDetail is null && _adaptationTask?.IsFaulted != true &&
@@ -60,70 +65,14 @@ internal sealed partial class CloudflareRealtimePublisher : IAsyncDisposable
         _capture = new DxgiDesktopCaptureSource(log);
     }
 
-    public async Task StartAsync(NativeRealtimeState state, CancellationToken cancellationToken)
+    // An initialized local peer is reusable before authorization. No desktop
+    // capture, RTP track, SDP offer, ICE gathering, or SFU publication occurs here.
+    public async Task PrepareTransportAsync(NativeRealtimeState state, CancellationToken cancellationToken)
     {
-        var startup = Stopwatch.StartNew();
-        void Timing(string stage) => _log($"Native startup generation={state.Generation} stage={stage} elapsedMs={startup.ElapsedMilliseconds}");
-        Timing("request_observed");
+        if (_peer is not null) throw new InvalidOperationException("A native peer already exists.");
         if (!state.Configured) throw new InvalidOperationException("Cloudflare Realtime is not configured.");
-        if (!state.DesiredActive) throw new InvalidOperationException("The native stream is not active.");
-        Generation = state.Generation;
-        MonitorId = state.MonitorId;
-        _monitorRevision = state.MonitorRevision;
         IceExpiresAt = state.IceExpiresAt;
-        QualityProfile = ProfileFor(state.TargetFps, state.MaxWidth).Name;
-        var initialProfile = ProfileFor(state.TargetFps, state.MaxWidth);
-        Detail = "Starting borderless DXGI capture with Windows Graphics Capture fallback…";
-        _profile = initialProfile;
-        _capture.Start(state.MonitorId, initialProfile.FramesPerSecond, initialProfile.MaxWidth);
-        Timing("capture_started");
-        _captureStartedAt = Environment.TickCount64;
-
-        _source = ExternalVideoTrackSource.CreateFromArgb32Callback(_capture.CompleteFrameRequest);
-        _track = LocalVideoTrack.CreateFromSource(_source, new LocalVideoTrackInitConfig { trackName = "screen" });
-        _peer = new PeerConnection { Name = $"RelayDesk-{state.Generation}" };
-
-        var offerReady = new TaskCompletionSource<SdpMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var iceComplete = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var usableCandidate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var connected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var candidates = new List<IceCandidate>();
-        var candidateGate = new object();
-
-        _peer.LocalSdpReadytoSend += message =>
-        {
-            if (message.Type == SdpMessageType.Offer) offerReady.TrySetResult(message);
-        };
-        _peer.IceCandidateReadytoSend += candidate =>
-        {
-            lock (candidateGate) candidates.Add(candidate);
-            if (candidate.Content.Contains(" typ srflx", StringComparison.Ordinal) || candidate.Content.Contains(" typ relay", StringComparison.Ordinal))
-                usableCandidate.TrySetResult();
-        };
-        _peer.IceGatheringStateChanged += gatheringState =>
-        {
-            if (gatheringState == IceGatheringState.Complete) iceComplete.TrySetResult();
-        };
-        _peer.Connected += () => connected.TrySetResult();
-        _peer.IceStateChanged += iceState =>
-        {
-            if (iceState == IceConnectionState.Failed)
-            {
-                Volatile.Write(ref _iceInterrupted, true);
-                _terminalFailure = "Native WebRTC ICE failed.";
-            }
-            else if (iceState == IceConnectionState.Disconnected)
-            {
-                Volatile.Write(ref _iceInterrupted, true);
-                Interlocked.CompareExchange(ref _disconnectedAt, Environment.TickCount64, 0);
-            }
-            else if (iceState is IceConnectionState.Connected or IceConnectionState.Completed)
-            {
-                Volatile.Write(ref _iceInterrupted, false);
-                Interlocked.Exchange(ref _disconnectedAt, 0);
-            }
-        };
-
+        _peer = new PeerConnection { Name = "RelayDesk-ready" };
         var configuration = new PeerConnectionConfiguration
         {
             BundlePolicy = BundlePolicy.MaxBundle,
@@ -144,18 +93,99 @@ internal sealed partial class CloudflareRealtimePublisher : IAsyncDisposable
             configuration.IceServers.Add(new IceServer { Urls = ["stun:stun.cloudflare.com:3478"] });
 
         await _peer.InitializeAsync(configuration, cancellationToken);
-        Timing("peer_initialized");
         _peer.PreferredVideoCodec = _preferredCodec;
+        _preparedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        Detail = "Local WebRTC engine prepared; no desktop capture or publication.";
+    }
+
+    public async Task StartAsync(NativeRealtimeState state, CancellationToken cancellationToken)
+    {
+        var startup = Stopwatch.StartNew();
+        void Timing(string stage) => _log($"Native startup generation={state.Generation} stage={stage} elapsedMs={startup.ElapsedMilliseconds}");
+        Timing("request_observed");
+        if (!state.Configured) throw new InvalidOperationException("Cloudflare Realtime is not configured.");
+        if (!state.DesiredActive || state.Idle) throw new InvalidOperationException("No active viewer requested native video.");
+        Generation = state.Generation;
+        MonitorId = state.MonitorId;
+        _monitorRevision = state.MonitorRevision;
+        var prewarmed = CanReusePreparedTransport(state);
+        if (!prewarmed && _peer is not null)
+            throw new InvalidOperationException("Prepared transport is stale; use a fresh publisher.");
+        // When cold, start local peer initialization and authorized capture in parallel.
+        var initialization = prewarmed ? Task.CompletedTask : PrepareTransportAsync(state, cancellationToken);
+        QualityProfile = ProfileFor(state.TargetFps, state.MaxWidth).Name;
+        var initialProfile = ProfileFor(state.TargetFps, state.MaxWidth);
+        Detail = "Starting borderless DXGI capture with Windows Graphics Capture fallback…";
+        _profile = initialProfile;
+        try
+        {
+            _capture.Start(state.MonitorId, initialProfile.FramesPerSecond, initialProfile.MaxWidth);
+            Timing("capture_started");
+            _captureStartedAt = Environment.TickCount64;
+        }
+        catch
+        {
+            // Do not dispose the native peer while its asynchronous initialization is in flight.
+            try { await initialization; } catch { }
+            throw;
+        }
+        await initialization;
+        Timing(prewarmed ? "peer_prepared_reused" : "peer_initialized");
+        var peer = _peer ?? throw new InvalidOperationException("Native peer initialization failed.");
+
+        _source = ExternalVideoTrackSource.CreateFromArgb32Callback(_capture.CompleteFrameRequest);
+        _track = LocalVideoTrack.CreateFromSource(_source, new LocalVideoTrackInitConfig { trackName = "screen" });
+        var offerReady = new TaskCompletionSource<SdpMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var iceComplete = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var usableCandidate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var connected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var candidates = new List<IceCandidate>();
+        var candidateGate = new object();
+
+        peer.LocalSdpReadytoSend += message =>
+        {
+            if (message.Type == SdpMessageType.Offer) offerReady.TrySetResult(message);
+        };
+        peer.IceCandidateReadytoSend += candidate =>
+        {
+            lock (candidateGate) candidates.Add(candidate);
+            if (candidate.Content.Contains(" typ srflx", StringComparison.Ordinal) || candidate.Content.Contains(" typ relay", StringComparison.Ordinal))
+                usableCandidate.TrySetResult();
+        };
+        peer.IceGatheringStateChanged += gatheringState =>
+        {
+            if (gatheringState == IceGatheringState.Complete) iceComplete.TrySetResult();
+        };
+        peer.Connected += () => connected.TrySetResult();
+        peer.IceStateChanged += iceState =>
+        {
+            if (iceState == IceConnectionState.Failed)
+            {
+                Volatile.Write(ref _iceInterrupted, true);
+                _terminalFailure = "Native WebRTC ICE failed.";
+            }
+            else if (iceState == IceConnectionState.Disconnected)
+            {
+                Volatile.Write(ref _iceInterrupted, true);
+                Interlocked.CompareExchange(ref _disconnectedAt, Environment.TickCount64, 0);
+            }
+            else if (iceState is IceConnectionState.Connected or IceConnectionState.Completed)
+            {
+                Volatile.Write(ref _iceInterrupted, false);
+                Interlocked.Exchange(ref _disconnectedAt, 0);
+            }
+        };
+
         _log($"Native WebRTC preferred codec: {_preferredCodec}.");
-        _peer.SetBitrate(100_000, (uint)(initialProfile.Bitrate / 2), (uint)initialProfile.Bitrate);
-        _transceiver = _peer.AddTransceiver(MediaKind.Video, new TransceiverInitSettings
+        peer.SetBitrate(100_000, (uint)(initialProfile.Bitrate / 2), (uint)initialProfile.Bitrate);
+        _transceiver = peer.AddTransceiver(MediaKind.Video, new TransceiverInitSettings
         {
             Name = "screen",
             StreamIDs = ["relaydesk-screen"],
             InitialDesiredDirection = Transceiver.Direction.SendOnly,
         });
         _transceiver.LocalVideoTrack = _track;
-        if (!_peer.CreateOffer()) throw new InvalidOperationException("The native WebRTC engine could not create a video offer.");
+        if (!peer.CreateOffer()) throw new InvalidOperationException("The native WebRTC engine could not create a video offer.");
 
         var offer = await offerReady.Task.WaitAsync(TimeSpan.FromSeconds(8), cancellationToken);
         try
@@ -178,7 +208,7 @@ internal sealed partial class CloudflareRealtimePublisher : IAsyncDisposable
             cancellationToken) ?? throw new InvalidOperationException("Cloudflare Realtime returned an empty publication response.");
         _sessionId = publication.SessionId;
         Timing("sfu_published");
-        await _peer.SetRemoteDescriptionAsync(new SdpMessage
+        await peer.SetRemoteDescriptionAsync(new SdpMessage
         {
             Type = SdpMessageType.Answer,
             Content = publication.SessionDescription.Sdp,
@@ -208,7 +238,8 @@ internal sealed partial class CloudflareRealtimePublisher : IAsyncDisposable
             if (!Connected) Interlocked.CompareExchange(ref _disconnectedAt, Environment.TickCount64, 0);
             else Interlocked.Exchange(ref _disconnectedAt, 0);
             if (!Healthy) throw new InvalidOperationException(_terminalFailure ?? _capture.FailureDetail ?? "Native WebRTC disconnected beyond its recovery grace period.");
-            if (_capture.Width == 0 && Environment.TickCount64 - _captureStartedAt > 20_000)
+            if (Idle) continue; // No capture or encoder work is required in muted standby.
+            if (_capture.Width == 0 && !Idle && Environment.TickCount64 - _captureStartedAt > 20_000)
                 throw new InvalidOperationException("The capture engine did not produce its first desktop frame.");
             try
             {
@@ -238,15 +269,22 @@ internal sealed partial class CloudflareRealtimePublisher : IAsyncDisposable
     {
         var peer = _peer;
         if (peer is null) return;
-        SetIdle(state.Idle, state.LeaseUntil);
         var profile = ProfileFor(state.TargetFps, state.MaxWidth);
-        if (!string.Equals(MonitorId, state.MonitorId, StringComparison.Ordinal))
+        if (state.Idle)
+        {
+            SetIdle(true, state.LeaseUntil, _capture.Suspend);
+            return; // Never start a new monitor capture in idle standby.
+        }
+        var resuming = Idle;
+        void StartCapture()
         {
             _capture.Start(state.MonitorId, profile.FramesPerSecond, profile.MaxWidth);
             _captureStartedAt = Environment.TickCount64;
             MonitorId = state.MonitorId;
-            _log($"Native capture switched to {MonitorId}; the WebRTC peer is unchanged.");
+            _log($"Native capture switched or resumed on {MonitorId}; the WebRTC peer is unchanged.");
         }
+        if (resuming) SetIdle(false, state.LeaseUntil, StartCapture);
+        else if (!string.Equals(MonitorId, state.MonitorId, StringComparison.Ordinal)) StartCapture();
         _monitorRevision = state.MonitorRevision;
         if (_profile == profile) return;
         _profile = profile;
@@ -267,12 +305,14 @@ internal sealed partial class CloudflareRealtimePublisher : IAsyncDisposable
         await TryReportStatusAsync(Connected, token, confirmMonitor: true);
     }
 
-    private void SetIdle(bool idle, long leaseUntil)
+    private void SetIdle(bool idle, long leaseUntil, Action captureTransition)
     {
         var changed = _standby.Update(idle, leaseUntil, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), enabled =>
         {
             // Enabled=false sends black frames; no desktop pixels leave this track in standby.
+            if (enabled) captureTransition(); // Start fresh capture before enabling the track.
             if (_track is not null) _track.Enabled = enabled;
+            if (!enabled) captureTransition(); // Mute first, then release capture resources.
         });
         if (!changed) return;
         _log(idle ? "Native warm standby: desktop track muted; transport retained until lease expiry." : $"Native warm resume generation={Generation}: existing SFU transport reused.");

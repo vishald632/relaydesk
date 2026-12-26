@@ -31,10 +31,25 @@ export const viewerLifecycleScript = String.raw`
     if(stage==="first_frame"){clearInterval(ctx.startupTimer);if($("streamStartup"))$("streamStartup").textContent=(ctx.startupTimes[stage]/1000).toFixed(2)+" s";toast("First screen received in "+(ctx.startupTimes[stage]/1000).toFixed(2)+" seconds.")}
     if(typeof window!=="undefined")window.relaydeskStartupTiming={deviceId:ctx.deviceId,generation:ctx.generation,times:Object.assign({},ctx.startupTimes),warmResume:!!ctx.warmResume};
   }
+  // A readiness notice avoids a status round trip, not an authorization check.
+  // Only the generation-matched, recent warm-start notice is eligible. The
+  // subscription endpoint independently validates lease, pause and publisher.
+  function notePublisherSignal(ctx, message){
+    if(message?.type!=="publisher.changed")return;
+    var generation=Number(message.generation);
+    if(!Number.isInteger(generation)||generation<=0)return;
+    if(message.ready===true)ctx.publisherReadyHint={generation:generation,receivedAt:Date.now()};
+    else if(ctx.publisherReadyHint?.generation===generation)ctx.publisherReadyHint=null;
+  }
+  function consumePublisherHint(ctx){
+    var hint=ctx.publisherReadyHint;
+    if(!ctx.warmResume||ctx.startupTimes?.first_frame!==undefined||!hint||hint.generation!==ctx.generation||Date.now()-hint.receivedAt>2000||Date.now()<hint.receivedAt)return false;
+    ctx.publisherReadyHint=null;return true;
+  }
   function openRealtimeSignal(ctx){
     if(typeof WebSocket!=="function"||ctx.signalSocket)return;
     var url=new URL(realtimeUrl(ctx,"signal"),location.href);url.protocol=url.protocol==="https:"?"wss:":"ws:";
-    try{var socket=new WebSocket(url);ctx.signalSocket=socket;socket.onmessage=function(event){if(!realtimeCurrent(ctx))return;try{var signal=JSON.parse(event.data);if(typeof monitorCaptureReady==="function")monitorCaptureReady(ctx,signal.message||signal)}catch(error){}ctx.signalPending=true;if(ctx.wakeWait)ctx.wakeWait()};socket.onerror=function(){};socket.onclose=function(){if(ctx.signalSocket===socket)ctx.signalSocket=null;if(realtimeCurrent(ctx))ctx.signalRetry=setTimeout(function(){if(realtimeCurrent(ctx))openRealtimeSignal(ctx)},1000)};}catch(error){}
+    try{var socket=new WebSocket(url);ctx.signalSocket=socket;socket.onmessage=function(event){if(!realtimeCurrent(ctx))return;try{var signal=JSON.parse(event.data),message=signal.message||signal;notePublisherSignal(ctx,message);if(typeof monitorCaptureReady==="function")monitorCaptureReady(ctx,message)}catch(error){}ctx.signalPending=true;if(ctx.wakeWait)ctx.wakeWait()};socket.onerror=function(){};socket.onclose=function(){if(ctx.signalSocket===socket)ctx.signalSocket=null;if(realtimeCurrent(ctx))ctx.signalRetry=setTimeout(function(){if(realtimeCurrent(ctx))openRealtimeSignal(ctx)},1000)};}catch(error){}
   }
   function waitRealtimeState(ctx,ms){
     if(ctx.signalPending){ctx.signalPending=false;return Promise.resolve()}
@@ -54,7 +69,7 @@ export const viewerLifecycleScript = String.raw`
     if(typeof window==="undefined"||!realtimeCurrent(ctx))return;
     var video=$("realtimeScreen"),pc=ctx.pc;
     // Deliberately omit SDP, ICE addresses, candidate URLs and credentials.
-    window.relaydeskVideoDiagnostics={dashboardVersion:"${DASHBOARD_VERSION}",capturedAt:new Date().toISOString(),
+    window.relaydeskVideoDiagnostics={dashboardVersion:"${DASHBOARD_VERSION}",connectionPipeline:"warm-signal-v1",reportedAgentVersion:String(state.selected?.agentVersion||"").slice(0,80)||null,capturedAt:new Date().toISOString(),
       browser:typeof navigator==="undefined"?null:{userAgent:String(navigator.userAgent||"").slice(0,350),platform:String(navigator.platform||"").slice(0,80)},
       viewport:{width:window.innerWidth,height:window.innerHeight},connectionState:pc&&pc.connectionState,iceConnectionState:pc&&pc.iceConnectionState,
       playback:{paused:video.paused,readyState:video.readyState,width:video.videoWidth,height:video.videoHeight,muted:video.muted,playsInline:video.playsInline,displayed:!!(pc&&pc.relaydeskFrameReported),blocked:!!ctx.playbackBlocked,error:ctx.playbackError||null},
@@ -314,27 +329,35 @@ export const viewerLifecycleScript = String.raw`
     }
     return prepared;
   }
+  async function waitForRealtimePublisher(ctx,allowHint){
+    var ready=null;
+    for(var attempt=0,deadline=Date.now()+30000;attempt<120&&Date.now()<deadline;attempt++){
+      checkRealtime(ctx);
+      if(allowHint&&consumePublisherHint(ctx)){
+        startupTiming(ctx,"publisher_ready_hint");
+        return true;
+      }
+      try{ready=await api(realtimeUrl(ctx,"state")+"?startup=1",{signal:AbortSignal.timeout(10000)})}
+      catch(error){if(!transientRealtimeError(error))throw error;await waitRealtime(1500);continue}
+      checkRealtime(ctx);updateControlState(ready.control);
+      if(ready.localPaused||!ready.desiredActive){var ended=new Error(ready.localPaused?"Remote access was paused on this computer.":"This screen stream has stopped.");ended.status=409;throw ended}
+      ctx.generation=ready.generation;
+      if(ready.publisherReady)return false;
+      await waitRealtimeState(ctx,ctx.signalSocket&&ctx.signalSocket.readyState===1?1000:500);
+    }
+    throw new Error(ready&&ready.lastError||"The desktop agent is still preparing video. Retrying automatically.");
+  }
   async function connectRealtime(ctx){
     ctx.reconnecting=true;
     try{
-      var ready=null;openRealtimeSignal(ctx);
+      openRealtimeSignal(ctx);
       var iceReady=ctx.iceReady||(ctx.iceReady=loadIceConfiguration());
       // Cold starts negotiate both endpoints concurrently. Warm resumes keep the
       // shorter existing media-only path instead of adding a transport round trip.
       var parallelTransport=!ctx.warmResume&&!ctx.transportDisabled;
-      var preparation=!parallelTransport?realtimePost(ctx,"subscribe",{prepareOnly:true}).then(function(value){value.receivedAt=Date.now();return value}).catch(function(){return null}):prepareRealtimeTransport(ctx,iceReady).catch(function(error){return {error:error}});
+      var preparation=!parallelTransport?realtimePost(ctx,"subscribe",{prepareOnly:true}).then(function(value){value.receivedAt=Date.now();if(realtimeCurrent(ctx)&&value.preparedSessionId)startupTiming(ctx,"subscriber_session_prepared");return value}).catch(function(){return null}):prepareRealtimeTransport(ctx,iceReady).catch(function(error){return {error:error}});
       startupProgress(ctx,"Preparing secure connections");
-      for(var attempt=0,deadline=Date.now()+30000;attempt<120&&Date.now()<deadline;attempt++){
-        checkRealtime(ctx);
-        try{ready=await api(realtimeUrl(ctx,"state")+"?startup=1",{signal:AbortSignal.timeout(10000)})}
-        catch(error){if(!transientRealtimeError(error))throw error;await waitRealtime(1500);continue}
-        checkRealtime(ctx);updateControlState(ready.control);
-        if(ready.localPaused||!ready.desiredActive){var ended=new Error(ready.localPaused?"Remote access was paused on this computer.":"This screen stream has stopped.");ended.status=409;throw ended}
-        ctx.generation=ready.generation;
-        if(ready.publisherReady)break;
-        await waitRealtimeState(ctx,ctx.signalSocket&&ctx.signalSocket.readyState===1?1000:500);
-      }
-      if(!ready||!ready.publisherReady)throw new Error(ready&&ready.lastError||"The desktop agent is still preparing video. Retrying automatically.");
+      var usedReadinessHint=await waitForRealtimePublisher(ctx,true);
       startupTiming(ctx,"publisher_ready");checkRealtime(ctx);await iceReady;checkRealtime(ctx);
       var prepared=parallelTransport?await finishTransportPreparation(ctx,preparation):await preparation;checkRealtime(ctx);
       if(prepared&&prepared.error){
@@ -343,7 +366,19 @@ export const viewerLifecycleScript = String.raw`
       }
       var pc=prepared&&prepared.connected?prepared.pc:createRealtimePeer(ctx);checkRealtimePeer(ctx,pc);
       startupProgress(ctx,"SFU subscription");
-      var subscription=await realtimePost(ctx,"subscribe",prepared&&(prepared.connected||Date.now()-prepared.receivedAt<10000)?{preparedSessionId:prepared.preparedSessionId}:{});
+      var subscribeBody=prepared&&(prepared.connected||Date.now()-prepared.receivedAt<10000)?{preparedSessionId:prepared.preparedSessionId}:{};
+      var subscription;
+      try{subscription=await realtimePost(ctx,"subscribe",subscribeBody)}
+      catch(error){
+        // Retry ONLY the explicit pre-allocation not-ready rejection. An
+        // expired/revoked lease, paused stream, or ambiguous SFU mutation must
+        // follow the normal recovery path; never treat a notice as permission.
+        if(!usedReadinessHint||error.status!==409||error.message!=="The realtime agent is still preparing the screen stream.")throw error;
+        checkRealtimePeer(ctx,pc);startupTiming(ctx,"publisher_hint_fallback");
+        await waitForRealtimePublisher(ctx,false);checkRealtimePeer(ctx,pc);
+        startupTiming(ctx,"publisher_ready");
+        subscription=await realtimePost(ctx,"subscribe",subscribeBody);
+      }
       if(!realtimeCurrent(ctx)||ctx.pc!==pc){
         fetch(realtimeUrl(ctx,"close"),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({subscriberSessionId:subscription.subscriberSessionId,viewerId:ctx.viewerId}),keepalive:true}).catch(function(){});
         throw new Error("Viewer closed");

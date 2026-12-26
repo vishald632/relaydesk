@@ -6,6 +6,7 @@ internal enum NativeMediaPipelineState
 {
     Unavailable,
     Ready,
+    Prepared,
     Capturing,
     Recovering,
     Stopped,
@@ -16,6 +17,10 @@ internal sealed class NativeMediaPipeline : IAsyncDisposable
     private readonly IAgentTransport _transport;
     private readonly Action<string> _log;
     private CloudflareRealtimePublisher? _publisher;
+    private CloudflareRealtimePublisher? _prepared;
+    private Task<CloudflareRealtimePublisher?>? _preparing;
+    private CancellationTokenSource? _preparationCancellation;
+    private DateTimeOffset _nextPreparationAt;
     private readonly SemaphoreSlim _transition = new(1, 1);
     public NativeMediaCapabilities Capabilities { get; } = NativeMediaCapabilityProbe.Detect();
     public NativeMediaPipelineState State { get; private set; }
@@ -41,7 +46,7 @@ internal sealed class NativeMediaPipeline : IAsyncDisposable
             throw new PlatformNotSupportedException(ReadinessDetail);
     }
 
-    public async Task SynchronizeAsync(NativeRealtimeState state, CancellationToken cancellationToken)
+    public async Task SynchronizeAsync(NativeRealtimeState state, CancellationToken cancellationToken, bool allowPreparation = true)
     {
         await _transition.WaitAsync(cancellationToken);
         try
@@ -51,6 +56,10 @@ internal sealed class NativeMediaPipeline : IAsyncDisposable
                 await StopPublisherAsync();
                 State = Capabilities.Ready ? NativeMediaPipelineState.Ready : NativeMediaPipelineState.Unavailable;
                 Detail = state.Configured ? ReadinessDetail : "Cloudflare Realtime is not configured";
+                if (allowPreparation && state.Configured && Capabilities.Ready)
+                    await PrepareIdleAsync(state, cancellationToken);
+                else
+                    await ClearPreparationAsync();
                 return;
             }
             RequireReady();
@@ -63,7 +72,7 @@ internal sealed class NativeMediaPipeline : IAsyncDisposable
                     _publisher.UpdateSettings(state);
                     if (enteringIdle) await _publisher.ReportCurrentStatusAsync(cancellationToken);
                     State = NativeMediaPipelineState.Ready;
-                    Detail = "Warm standby: desktop video muted; transport ready for reconnect.";
+                    Detail = "Warm standby: desktop capture suspended; existing media transport retained.";
                 }
                 else
                 {
@@ -82,7 +91,8 @@ internal sealed class NativeMediaPipeline : IAsyncDisposable
                 await StopPublisherAsync();
                 State = NativeMediaPipelineState.Recovering;
                 Detail = "Preparing native capture and WebRTC transport";
-                var publisher = new CloudflareRealtimePublisher(_transport, _log, Capabilities.HardwareH264Encoder);
+                var publisher = await TakePreparedAsync(state, cancellationToken)
+                    ?? new CloudflareRealtimePublisher(_transport, _log, Capabilities.HardwareH264Encoder);
                 try
                 {
                     await publisher.StartAsync(state, cancellationToken);
@@ -116,6 +126,87 @@ internal sealed class NativeMediaPipeline : IAsyncDisposable
         finally { _transition.Release(); }
     }
 
+    // At most one local peer per agent. Preparation is off the state polling path:
+    // the control channel remains responsive if a viewer clicks while it is pending.
+    private async Task PrepareIdleAsync(NativeRealtimeState state, CancellationToken token)
+    {
+        if (_preparing is { IsCompleted: true })
+            _prepared = await FinishPreparationAsync(cancel: false);
+        if (_prepared is not null && !_prepared.CanReusePreparedTransport(state))
+        {
+            await _prepared.DisposeAsync();
+            _prepared = null;
+        }
+        if (_prepared is not null)
+        {
+            State = NativeMediaPipelineState.Prepared;
+            Detail = "Local WebRTC engine ready; screen capture and publication are off.";
+            return;
+        }
+        if (_preparing is null && DateTimeOffset.UtcNow >= _nextPreparationAt)
+        {
+            _nextPreparationAt = DateTimeOffset.UtcNow.AddSeconds(30);
+            _preparationCancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+            _preparationCancellation.CancelAfter(TimeSpan.FromSeconds(5));
+            var preparationToken = _preparationCancellation.Token;
+            _preparing = Task.Run<CloudflareRealtimePublisher?>(async () =>
+            {
+                var peer = new CloudflareRealtimePublisher(_transport, _log, Capabilities.HardwareH264Encoder);
+                try
+                {
+                    await peer.PrepareTransportAsync(state, preparationToken);
+                    _log("Local WebRTC standby initialized; no screen or SFU session started.");
+                    return peer;
+                }
+                catch (Exception error)
+                {
+                    _log($"Local WebRTC standby unavailable: {error.GetType().Name}. Cold connection is still available.");
+                    await peer.DisposeAsync();
+                    return null;
+                }
+            }, CancellationToken.None);
+        }
+    }
+
+    private async Task<CloudflareRealtimePublisher?> FinishPreparationAsync(bool cancel)
+    {
+        var task = _preparing;
+        if (task is null) return null;
+        if (cancel) _preparationCancellation?.Cancel();
+        try { return await task; }
+        finally
+        {
+            _preparing = null;
+            _preparationCancellation?.Dispose();
+            _preparationCancellation = null;
+        }
+    }
+
+    private async Task<CloudflareRealtimePublisher?> TakePreparedAsync(NativeRealtimeState state, CancellationToken token)
+    {
+        if (_preparing is not null)
+        {
+            // Use the in-progress initialization if it finishes; the preparation
+            // has its own five-second cancellation deadline and never publishes.
+            _prepared = await FinishPreparationAsync(cancel: false);
+        }
+        token.ThrowIfCancellationRequested();
+        var peer = _prepared;
+        _prepared = null;
+        if (peer is null) return null;
+        if (peer.CanReusePreparedTransport(state)) return peer;
+        await peer.DisposeAsync();
+        return null;
+    }
+
+    private async Task ClearPreparationAsync()
+    {
+        var pending = await FinishPreparationAsync(cancel: true);
+        if (pending is not null) await pending.DisposeAsync();
+        if (_prepared is not null) await _prepared.DisposeAsync();
+        _prepared = null;
+    }
+
     public void MarkRecovering(string detail)
     {
         State = NativeMediaPipelineState.Recovering;
@@ -132,14 +223,14 @@ internal sealed class NativeMediaPipeline : IAsyncDisposable
     public async Task StopAsync()
     {
         await _transition.WaitAsync();
-        try { await StopPublisherAsync(); State = NativeMediaPipelineState.Ready; }
+        try { await StopPublisherAsync(); await ClearPreparationAsync(); State = NativeMediaPipelineState.Ready; Detail = ReadinessDetail; }
         finally { _transition.Release(); }
     }
 
     public async ValueTask DisposeAsync()
     {
         await _transition.WaitAsync();
-        try { await StopPublisherAsync(); }
+        try { await StopPublisherAsync(); await ClearPreparationAsync(); }
         finally
         {
             State = NativeMediaPipelineState.Stopped;

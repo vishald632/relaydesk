@@ -8,6 +8,10 @@ void Check(bool condition, string message)
 }
 
 const long now = 1_000_000;
+Check(NativePublisherPolicy.CanReusePreparedTransport(now - 1000, now + 3600000, now + 3600000, now), "A fresh local peer is eligible for reuse.");
+Check(!NativePublisherPolicy.CanReusePreparedTransport(now - 1000, now + 50000, now + 3600000, now), "A local peer with near-expiry TURN credentials cannot be reused.");
+Check(!NativePublisherPolicy.CanReusePreparedTransport(now - 1000, null, now + 3600000, now), "A local STUN peer must be rebuilt when TURN configuration becomes available.");
+Check(!NativePublisherPolicy.CanReusePreparedTransport(now - NativePublisherPolicy.PreparedTransportLifetimeMs, null, null, now), "Idle preparation is bounded.");
 Check(!NativePublisherPolicy.ShouldRefreshIce(now + 3_600_000, now + 3_601_000, now), "TURN expiry churn must not replace a healthy publisher.");
 Check(!NativePublisherPolicy.ShouldRefreshIce(now + 3_600_000, now + 3_500_000, now), "Older credentials must not replace newer installed credentials.");
 Check(!NativePublisherPolicy.ShouldRefreshIce(now + 30_000, now + 30_500, now), "A tiny credential difference is not a useful renewal.");

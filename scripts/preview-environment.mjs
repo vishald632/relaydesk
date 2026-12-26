@@ -20,6 +20,8 @@ const projectRoot=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const allowedFields=['schemaVersion','accountId','workerName','previewName','resourceName','databaseId','origin','bucketReady','keysCreated','deployed'];
 const previewBillingKeys=['RAZORPAY_MODE','RAZORPAY_CHECKOUT_ENABLED','RAZORPAY_KEY_ID','RAZORPAY_KEY_SECRET',
   'RAZORPAY_WEBHOOK_SECRET','RAZORPAY_ACCOUNT_ID','RAZORPAY_PLANS'];
+// Optional isolated media credentials; never copy any production Realtime key.
+const previewMediaKeys=['REALTIME_SFU_APP_ID','REALTIME_SFU_BEARER_TOKEN','REALTIME_TURN_KEY_ID','REALTIME_TURN_API_TOKEN'];
 
 export function validatePreviewResources(value,{pending=false}={}) {
   assert.ok(value&&typeof value==='object'&&!Array.isArray(value),'Preview resources must be an object');
@@ -50,7 +52,14 @@ export function validatePreviewSecrets(value) {
   const keys=Object.keys(value||{});
   const base=['BOOTSTRAP_TOKEN','RELAYDESK_SECURITY_KEY'];
   const billing=keys.some(key=>previewBillingKeys.includes(key));
-  assert.deepEqual(keys.sort(),[...base,...(billing?previewBillingKeys:[])].sort(),'Use preview credentials and, optionally, the complete Razorpay test configuration');
+  const media=keys.some(key=>previewMediaKeys.includes(key));
+  assert.deepEqual(keys.sort(),[...base,...(billing?previewBillingKeys:[]),...(media?previewMediaKeys:[])].sort(),'Use preview credentials and optional complete test billing/isolated media configurations');
+  if (media) {
+    for (const id of ['REALTIME_SFU_APP_ID','REALTIME_TURN_KEY_ID'])
+      assert.ok(typeof value[id]==='string'&&/^[A-Za-z0-9_-]{8,200}$/.test(value[id]),'Invalid or missing isolated Realtime identifier');
+    for (const token of ['REALTIME_SFU_BEARER_TOKEN','REALTIME_TURN_API_TOKEN'])
+      assert.ok(typeof value[token]==='string'&&value[token].length>=8&&value[token].length<=1024&&!/\s/.test(value[token]),'Invalid or missing isolated Realtime token');
+  }
   assert.match(value.BOOTSTRAP_TOKEN||'',/^[a-f0-9]{64}$/,'Invalid preview bootstrap token');
   assert.match(value.RELAYDESK_SECURITY_KEY||'',/^[A-Za-z0-9_-]{43}$/,'Invalid preview security key');
   assert.equal(Buffer.from(value.RELAYDESK_SECURITY_KEY,'base64url').length,32,'Invalid preview security key length');

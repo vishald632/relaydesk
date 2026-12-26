@@ -194,6 +194,14 @@ internal sealed partial class DxgiDesktopCaptureSource : IDesktopCaptureSource
         lock (_gate) return _latestFrame is null ? 0 : width ? _latestFrame.Width : _latestFrame.Height;
     }
 
+    public void Suspend()
+    {
+        Stop();
+        Volatile.Write(ref _usingFallback, false);
+        Volatile.Write(ref _failureDetail, null);
+        Interlocked.Exchange(ref _capturedFrames, 0);
+    }
+
     private void Stop()
     {
         _captureLifetime?.Cancel();

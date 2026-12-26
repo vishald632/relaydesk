@@ -14,6 +14,16 @@ public static class NativePublisherPolicy
         installedExpiry.Value <= nowMs + 60_000 &&
         offeredExpiry.Value > installedExpiry.Value + 60_000;
 
+    // An idle peer contains only local WebRTC state, not an offer or a desktop track.
+    // Refresh expired/near-expired TURN credentials before the first publication.
+    public const long PreparedTransportLifetimeMs = 10 * 60_000;
+    public static bool CanReusePreparedTransport(long preparedAt, long? installedExpiry, long? offeredExpiry, long nowMs)
+    {
+        if (preparedAt <= 0 || nowMs < preparedAt || nowMs - preparedAt >= PreparedTransportLifetimeMs) return false;
+        if (installedExpiry.HasValue != offeredExpiry.HasValue) return false;
+        return !installedExpiry.HasValue || installedExpiry.Value > nowMs + 60_000;
+    }
+
     public static bool ConnectionHealthy(bool connected, bool failed, long disconnectedAt, long nowMs) =>
         !failed && (connected || (disconnectedAt > 0 && nowMs - disconnectedAt < DisconnectGraceMs));
 

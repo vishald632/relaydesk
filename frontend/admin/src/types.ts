@@ -10,6 +10,7 @@ export type Device = {
   id: string;
   name: string;
   online: boolean;
+  connectionReadiness?: {state:"offline"|"paused"|"checking"|"warm"|"active"|"prepared"|"ready";lastMediaAt:number|null};
   hostname?: string;
   platform?: string;
   agentVersion?: string;

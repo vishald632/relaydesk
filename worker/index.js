@@ -263,6 +263,14 @@ async function dbWriteBatch(env,operations){
   try{return await database(env).batch(operations.map(op=>database(env).prepare(op.sql).bind(...op.values)))}finally{recordDatabaseTiming(env,"db_write",started,operations.length)}
 }
 
+// Start independent request-local reads together. Preserve the original denial
+// order and never act on a partial result. No grants survive the HTTP request.
+async function orderedReadResults(...reads) {
+  const results = await Promise.allSettled(reads);
+  for (const result of results) if (result.status === "rejected") throw result.reason;
+  return results.map(result => result.value);
+}
+
 async function dbReadBatch(env, operations) {
   const started = performance.now();
   try { return await database(env).batch(operations.map(op => database(env).prepare(op.sql).bind(...op.values))); }
@@ -284,6 +292,13 @@ async function notifySignalHub(env, deviceId, message) {
   }
 }
 
+function fleetSignalName(workspaceId) { return "fleet:" + workspaceId; }
+async function notifyFleetPresence(env, workspaceId, ctx) {
+  if (!workspaceId || !env.SIGNAL_HUB) return;
+  const work = notifySignalHub(env, fleetSignalName(workspaceId), {type:"fleet.changed"});
+  if (ctx?.waitUntil) ctx.waitUntil(work);
+  else await work;
+}
 async function openLiveSignal(request, env, deviceId, role) {
   if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") throw new HttpError(400, "A WebSocket upgrade is required.");
   const origin = request.headers.get("origin");
@@ -291,7 +306,7 @@ async function openLiveSignal(request, env, deviceId, role) {
   if (!env.SIGNAL_HUB?.idFromName) throw new HttpError(503, "Live signaling is unavailable; HTTP polling remains available.");
   const stub = env.SIGNAL_HUB.get(env.SIGNAL_HUB.idFromName(deviceId));
   // Authentication has already been verified by the public route. Do not forward secrets.
-  return stub.fetch(new Request("https://signal.internal/connect", { headers: { upgrade: "websocket", "x-relaydesk-role": role } }));
+  return stub.fetch(new Request("https://signal.internal/connect", { headers: { upgrade: "websocket", "x-relaydesk-role": role, ...(role==="fleet"?{"x-relaydesk-signal-expires":String(Date.now()+60_000)}:{}) } }));
 }
 
 async function openLiveInput(request,env,identity) {
@@ -1527,9 +1542,9 @@ async function createEnrollment(request, env, user) {
 }
 
 async function viewerBootstrap(env, user, deviceId) {
-  const device = await ownedDevice(env, user, deviceId);
+  const [device, license] = await orderedReadResults(ownedDevice(env, user, deviceId), saas(env).license(user.workspaceId));
   const realtime = await ensureRealtimeRow(env, deviceId);
-  const features=planFeatures((await saas(env).license(user.workspaceId)).features_json);
+  const features=planFeatures(license.features_json);
   let canControl=false;if(user.role!=="viewer"){try{await ownedDevice(env,user,deviceId,false,"control");canControl=true;}catch(error){if(error.status!==403)throw error;}}
   return json({ device: {...summarizeDevice(device, env),permissions:{canControl}}, current: { role: user.role, userId: user.id, name: user.name || "Technician", features: { ...features, ...(user.supportAccess ? {
     recording: Boolean(user.supportAccess.can_record) && features.recording,
@@ -1550,7 +1565,7 @@ async function adminOverview(env, user, searchParams) {
     disabledQuery,
     dbFirst(env, "SELECT COUNT(*) AS count FROM support_sessions WHERE admin_user_id = ? AND status != 'ended' AND expires_at > ?", user.id, Date.now()),
     dbFirst(env, "SELECT COUNT(*) AS count FROM audit_events WHERE actor_type = 'admin' AND actor_id = ? AND created_at >= ?", user.id, new Date().setHours(0, 0, 0, 0)),
-    dbAll(env, "SELECT r.device_id, r.agent_seen_at, r.publisher_connected_at, r.last_error FROM realtime_streams r JOIN devices d ON d.id=r.device_id WHERE d.workspace_id=?", user.workspaceId),
+    dbAll(env, "SELECT r.device_id, r.agent_seen_at, r.publisher_connected_at, r.last_error, r.local_paused, r.desired_active, r.lease_until, r.quality_profile, r.telemetry_at FROM realtime_streams r JOIN devices d ON d.id=r.device_id WHERE d.workspace_id=?", user.workspaceId),
     publishedNativeRelease(env).catch(() => null),
     updatePolicy(env).catch(() => ({ enabled: 0 })),
     dbAll(env, "SELECT a.device_id, a.ring FROM agent_update_assignments a JOIN devices d ON d.id=a.device_id WHERE d.workspace_id=?", user.workspaceId).catch(() => []),
@@ -1568,10 +1583,22 @@ async function adminOverview(env, user, searchParams) {
     for (const row of groupRows) { if (!groups.has(row.device_id)) groups.set(row.device_id, []); groups.get(row.device_id).push({ id: row.id, name: row.name }); }
   }
   const visibleRealtime = realtimeRows.filter((row) => visibleIds.has(row.device_id));
+  const realtimeById = new Map(visibleRealtime.map(row=>[row.device_id,row]));
+  const connectionReadiness = row => {
+    const media=realtimeById.get(row.id), diagnostic=safeParse(row.diagnostics_json,{});
+    const lastMediaAt=Number(media?.agent_seen_at)||null;
+    const online=!!row.last_seen_at&&now-Number(row.last_seen_at)<AGENT_ONLINE_MS;
+    const current=!!lastMediaAt&&now-lastMediaAt<AGENT_ONLINE_MS;
+    const retained=!!(current&&realtimeActive(media)&&media.publisher_connected_at&&!media.last_error);
+    const state=!online?"offline":media?.local_paused?"paused":!current?"checking":
+      retained&&media.quality_profile==="standby"?"warm":retained?"active":
+      diagnostic?.autoHd?.state==="prepared"?"prepared":media?.last_error?"checking":"ready";
+    return {state,lastMediaAt};
+  };
   const onlineControllers = deviceRows.filter((row) => row.last_seen_at && now - Number(row.last_seen_at) < AGENT_ONLINE_MS).length;
   const onlineMediaAgents = visibleRealtime.filter((row) => row.agent_seen_at && now - Number(row.agent_seen_at) < AGENT_ONLINE_MS).length;
   const readyPublishers = visibleRealtime.filter((row) => row.publisher_connected_at && !row.last_error).length;
-  const summarize = row => ({ ...summarizeDevice(row, env), permissions:{canControl:user.role==="administrator" || (user.role==="technician"&&controlIds.has(row.id))},
+  const summarize = row => ({ ...summarizeDevice(row, env), connectionReadiness:connectionReadiness(row), permissions:{canControl:user.role==="administrator" || (user.role==="technician"&&controlIds.has(row.id))},
     updateAvailable: versionIsOlder(row.agent_version, updateRelease?.version || CURRENT_NATIVE_AGENT_VERSION),
     automaticUpdateConfigured: Boolean(policy.enabled && updateRelease), updateRing: updateRings.get(row.id) || "general", groups: groups.get(row.id) || [] });
   let visibleRows = deviceRows;
@@ -2128,7 +2155,7 @@ async function pruneRealtimeViewers(env, deviceId, knownExpired) {
 
 function realtimeViewerLimit(accounts) { return Math.min(100, Math.max(4, Number(accounts) * 2)); }
 
-async function registerRealtimeViewer(env, user, deviceId, row, requestedId, attaching = false) {
+async function registerRealtimeViewer(env, user, deviceId, row, requestedId, attaching = false, renewStream = false) {
   const viewerId = cleanText(requestedId, 100) || randomToken("view", 16);
   const now = Date.now();
   // Capacity and ownership are enforced by this one atomic statement. A failed
@@ -2142,13 +2169,25 @@ async function registerRealtimeViewer(env, user, deviceId, row, requestedId, att
     values: [viewerId, deviceId, user.id, user.securitySessionId, row.generation, Math.min(now + REALTIME_LEASE_MS, user.supportAccess?.expires_at ?? Infinity), now, deviceId, now, user.workspaceId, viewerId, deviceId, row.generation, now, ...(user.supportAccess ? [user.workspaceId, user.technicianId, now] : [])],
   };
   let registered, warmResume = false;
-  if (attaching && row.publisher_connected_at) {
-    const [prior, inserted] = await dbWriteBatch(env, [
-      {sql: "SELECT 1 FROM realtime_viewer_leases WHERE device_id = ? AND generation = ? AND expires_at > ? LIMIT 1", values: [deviceId, row.generation, now]},
+  const inspectPrior = Boolean(attaching && row.publisher_connected_at);
+  if (renewStream || inspectPrior) {
+    const operations = [
+      ...(inspectPrior ? [{sql: "SELECT 1 FROM realtime_viewer_leases WHERE device_id = ? AND generation = ? AND expires_at > ? LIMIT 1", values: [deviceId, row.generation, now]}] : []),
       registration,
-    ]);
-    registered = inserted.results?.[0];
-    warmResume = !prior.results?.length;
+    ];
+    if (renewStream) {
+      // The attached viewer and the stream renewal commit together. A failed
+      // owner/capacity check, a pause, or a replaced generation must never
+      // extend the stream. Match the registration made in this transaction.
+      operations.push({
+        sql: "UPDATE realtime_streams SET lease_until = ? WHERE device_id = ? AND generation = ? AND desired_active = 1 AND local_paused = 0 AND lease_until > ? AND EXISTS (SELECT 1 FROM realtime_viewer_leases WHERE id = ? AND device_id = ? AND owner_user_id = ? AND security_session_id = ? AND generation = ? AND expires_at > ? AND updated_at = ?)" + supportGuard,
+        values: [now + REALTIME_LEASE_MS, deviceId, row.generation, now, viewerId, deviceId, user.id, user.securitySessionId, row.generation, now, now, ...(user.supportAccess ? [user.workspaceId, user.technicianId, now] : [])],
+      });
+    }
+    const results = await dbWriteBatch(env, operations);
+    registered = results[inspectPrior ? 1 : 0].results?.[0];
+    warmResume = inspectPrior && !results[0].results?.length;
+    if (registered && renewStream && !results.at(-1).meta?.changes) throw new HttpError(409, "The stream changed while connecting. Reopen the viewer.");
   } else {
     registered = await dbWriteFirst(env, registration.sql, ...registration.values);
   }
@@ -2168,9 +2207,10 @@ async function requireRealtimeViewer(env, user, deviceId, viewerId) {
 }
 
 async function startRealtime(request, env, user, deviceId, ctx) {
-  await saas(env).requireFeature(user.workspaceId,"remoteView");
-  await saas(env).requireAccess(user.workspaceId);
-  const device = await ownedDevice(env, user, deviceId);
+  const [, device] = await orderedReadResults(
+    saas(env).requireFeature(user.workspaceId,"remoteView").then(() => saas(env).requireAccess(user.workspaceId)),
+    ownedDevice(env, user, deviceId),
+  );
   if (!realtimeConfig(env).configured) throw new HttpError(503, "Cloudflare Realtime credentials must be configured before 60 FPS mode can start.");
   const body = await parseBody(request);
   const viewOnly = user.role === "viewer" || body.viewOnly === true;
@@ -2194,8 +2234,7 @@ async function startRealtime(request, env, user, deviceId, ctx) {
   // Pruning may expire the stream, so discard that snapshot after any cleanup.
   let previous = (!pruned && startupReads[2].results?.[0]) || await ensureRealtimeRow(env, deviceId);
   if (realtimeActive(previous) && body.restartPublisher !== true) {
-    const {viewerId, warmResume} = await registerRealtimeViewer(env, user, deviceId, previous, body.viewerId, warmIdleMs(env, device) > 0);
-    await dbRun(env, "UPDATE realtime_streams SET lease_until = ? WHERE device_id = ? AND generation = ? AND desired_active = 1", Date.now() + REALTIME_LEASE_MS, deviceId, previous.generation);
+    const {viewerId, warmResume} = await registerRealtimeViewer(env, user, deviceId, previous, body.viewerId, warmIdleMs(env, device) > 0, true);
     await notifySignalHub(env, deviceId, { type: "realtime.changed", generation: Number(previous.generation) });
     return json({ ok: true, viewerId, warmResume, generation: Number(previous.generation), targetFps: Number(previous.target_fps), maxWidth: Number(previous.max_width), monitorId: previous.monitor_id, status: control.isController ? "attached" : "view_only", control }, { status: 202 });
   }
@@ -2385,7 +2424,7 @@ async function viewerConnectionSnapshot(env,user,deviceId,viewerId,subscriberId=
     (SELECT COUNT(*) FROM realtime_tracks n WHERE n.device_id=v.device_id AND n.role='viewer' AND n.close_pending=0) AS viewer_count,
     (SELECT COUNT(*) FROM technicians WHERE workspace_id=? AND status='active') AS active_accounts
     FROM realtime_viewer_leases v LEFT JOIN realtime_streams r ON r.device_id=v.device_id
-    LEFT JOIN realtime_tracks t ON t.session_id=?
+    LEFT JOIN realtime_tracks t ON t.session_id=? AND t.device_id=v.device_id AND t.owner_user_id=v.owner_user_id
     WHERE v.id=? AND v.device_id=? AND v.owner_user_id=? AND v.security_session_id=? AND v.expires_at>?`,user.workspaceId,subscriberId,cleanText(viewerId,100),deviceId,user.id,user.securitySessionId,Date.now());
   if(!row)throw new HttpError(409,"This viewer expired or was disconnected. Reopen the remote screen.");
   const {stream_json,track_json,viewer_count,active_accounts,...viewer}=row;
@@ -2423,19 +2462,25 @@ async function prepareViewerTransport(env, user, deviceId, viewer, row, ctx, vie
 }
 
 async function subscribeRealtime(request, env, user, deviceId, ctx) {
-  await saas(env).requireFeature(user.workspaceId,"remoteView");
-  await saas(env).requireAccess(user.workspaceId);
-  await ownedDevice(env, user, deviceId);
-  const body = await parseBody(request);
-  const prepared=cleanText(body.preparedSessionId,200);
-  const snapshot=await viewerConnectionSnapshot(env,user,deviceId,body.viewerId,prepared);
+  const [, , negotiation] = await orderedReadResults(
+    saas(env).requireFeature(user.workspaceId,"remoteView").then(() => saas(env).requireAccess(user.workspaceId)),
+    ownedDevice(env, user, deviceId),
+    (async () => {
+      const body = await parseBody(request);
+      const prepared = cleanText(body.preparedSessionId,200);
+      const snapshot = await viewerConnectionSnapshot(env,user,deviceId,body.viewerId,prepared);
+      return {body, prepared, snapshot};
+    })(),
+  );
+  const {body, prepared, snapshot} = negotiation;
   const {viewer,stream:row}=snapshot;
   if (body.prepareOnly === true) {
     if (!realtimeActive(row)) throw new HttpError(409, "Start the viewer before preparing its connection.");
     if (body.transport === true) return prepareViewerTransport(env, user, deviceId, viewer, row, ctx, snapshot.viewerCount, snapshot.viewerLimit);
     const session = await sfuRequest(env, "/sessions/new");
     if (!session.sessionId) throw new HttpError(502, "Cloudflare did not create a receiving session.");
-    const assigned = await dbRun(env, "UPDATE realtime_viewer_leases SET subscriber_session_id = ?, updated_at = ? WHERE id = ? AND expires_at > ?", session.sessionId, Date.now(), viewer.id, Date.now());
+    const now = Date.now();
+    const assigned = await dbRun(env, "UPDATE realtime_viewer_leases SET subscriber_session_id = ?, updated_at = ? WHERE id = ? AND device_id = ? AND owner_user_id = ? AND security_session_id = ? AND generation = ? AND expires_at > ? AND subscriber_session_id IS ? AND EXISTS (SELECT 1 FROM realtime_streams WHERE device_id = ? AND generation = ? AND desired_active = 1 AND local_paused = 0 AND lease_until > ?)", session.sessionId, now, viewer.id, deviceId, user.id, user.securitySessionId, viewer.generation, now, viewer.subscriber_session_id, deviceId, viewer.generation, now);
     if (!assigned.meta?.changes) throw new HttpError(409, "This viewer closed while preparing its connection.");
     return json({ preparedSessionId: session.sessionId, preparedAt: Date.now() });
   }
@@ -2483,13 +2528,19 @@ async function subscribeRealtime(request, env, user, deviceId, ctx) {
 }
 
 async function answerRealtime(request, env, user, deviceId) {
-  await ownedDevice(env, user, deviceId);
-  const body = await parseBody(request);
-  const subscriberSessionId = cleanText(body.subscriberSessionId, 200);
-  const description = body.sessionDescription;
-  if (!subscriberSessionId || description?.type !== "answer" || typeof description?.sdp !== "string" || !description.sdp) throw new HttpError(400, "A valid realtime answer is required.");
-  if (description.sdp.length > 60_000) throw new HttpError(413, "The video negotiation answer exceeds the size limit. Save viewer diagnostics.");
-  const {viewer,stream,track}=await viewerConnectionSnapshot(env,user,deviceId,body.viewerId,subscriberSessionId);
+  const [, negotiation] = await orderedReadResults(
+    ownedDevice(env, user, deviceId),
+    (async () => {
+      const body = await parseBody(request);
+      const subscriberSessionId = cleanText(body.subscriberSessionId, 200);
+      const description = body.sessionDescription;
+      if (!subscriberSessionId || description?.type !== "answer" || typeof description?.sdp !== "string" || !description.sdp) throw new HttpError(400, "A valid realtime answer is required.");
+      if (description.sdp.length > 60_000) throw new HttpError(413, "The video negotiation answer exceeds the size limit. Save viewer diagnostics.");
+      const snapshot = await viewerConnectionSnapshot(env,user,deviceId,body.viewerId,subscriberSessionId);
+      return {body, subscriberSessionId, description, snapshot};
+    })(),
+  );
+  const {body, subscriberSessionId, description, snapshot:{viewer,stream,track}} = negotiation;
   if (!track || track.device_id!==deviceId || track.owner_user_id!==user.id || track.role!=="viewer" || track.close_pending || viewer.subscriber_session_id !== subscriberSessionId) throw new HttpError(403, "This subscriber session is not authorized for this viewer.");
   if (!realtimeActive(stream) || track.generation !== stream.generation) throw new HttpError(409, "This stream was replaced. Reconnect the viewer.");
   if (body.transportOnly === true) {
@@ -2651,7 +2702,7 @@ function connectionDetail(value) {
   if (typeof input.warmResume === "boolean") result.warmResume = input.warmResume;
   if (input.startupStages && typeof input.startupStages === "object") {
     const stages = {};
-    for (const stage of ["security_session", "viewer_bootstrap", "start_requested", "start_accepted", "publisher_ready", "transport_candidates_ready", "browser_transport_ready", "transport_fallback", "subscribed", "browser_candidates_ready", "answer_accepted", "first_frame"]) {
+    for (const stage of ["security_session", "viewer_bootstrap", "start_requested", "start_accepted", "subscriber_session_prepared", "publisher_ready_hint", "publisher_hint_fallback", "publisher_ready", "transport_candidates_ready", "browser_transport_ready", "transport_fallback", "subscribed", "browser_candidates_ready", "answer_accepted", "first_frame"]) {
       const ms = input.startupStages[stage];
       if (typeof ms === "number" && Number.isFinite(ms) && ms >= 0 && ms <= 300000) stages[stage] = Math.round(ms);
     }
@@ -3404,6 +3455,7 @@ async function agentRealtimeState(request, env, agentId, ctx) {
   const runtimeDetail = cleanText(body.runtime?.detail, 500);
   const runtimeError = ["error", "recovering"].includes(runtimeState) ? runtimeDetail || `Auto HD reported ${runtimeState}.` : null;
   await dbRun(env, "UPDATE realtime_streams SET agent_seen_at = ?, local_paused = ?, last_error = ? WHERE device_id = ?", Date.now(), paused ? 1 : 0, runtimeError, agentId);
+  if (Boolean(row.local_paused)!==paused) await notifyFleetPresence(env,device.workspace_id,ctx);
   if (row.desired_active && (paused || Number(row.lease_until) <= Date.now())) {
     const stopped = await deactivateRealtime(env, agentId, row.generation, ctx);
     if (stopped) {
@@ -3420,7 +3472,8 @@ async function agentRealtimeState(request, env, agentId, ctx) {
   }
   row = await ensureRealtimeRow(env, agentId);
   const viewers = await dbFirst(env, "SELECT COUNT(*) AS n FROM realtime_viewer_leases WHERE device_id = ? AND generation = ? AND expires_at > ?", agentId, row.generation, Date.now());
-  const idle = realtimeActive(row) && Number(viewers.n) === 0 && warmIdleMs(env, device) > 0;
+  const hasViewer = Number(viewers.n) > 0;
+  const idle = realtimeActive(row) && !hasViewer && Boolean(row.publisher_connected_at) && warmIdleMs(env, device) > 0;
   const ice = await turnIceConfiguration(env).catch((error) => {
     console.warn("TURN credentials unavailable for agent state", { agentId, error: error?.message });
     return { iceServers: [{ urls: ["stun:stun.cloudflare.com:3478"] }], configured: false, expiresAt: null };
@@ -3430,7 +3483,7 @@ async function agentRealtimeState(request, env, agentId, ctx) {
     turnConfigured: ice.configured,
     iceServers: ice.iceServers,
     iceExpiresAt: ice.expiresAt,
-    desiredActive: realtimeActive(row),
+    desiredActive: realtimeActive(row) && (hasViewer || idle),
     idle,
     leaseUntil: Number(row.lease_until),
     generation: Number(row.generation),
@@ -3447,6 +3500,8 @@ async function agentRealtimePublish(request, env, agentId, ctx) {
   const body = await parseBody(request);
   const row = await ensureRealtimeRow(env, agentId);
   if (!realtimeActive(row) || Number(body.generation) !== Number(row.generation)) throw new HttpError(409, "This realtime stream request is no longer active.");
+  const viewer=await dbFirst(env,"SELECT 1 AS present FROM realtime_viewer_leases WHERE device_id=? AND generation=? AND expires_at>? LIMIT 1",agentId,row.generation,Date.now());
+  if(!viewer)throw new HttpError(409,"No active viewer lease authorizes screen publication.");
   const description = body.sessionDescription;
   const mid = cleanText(body.mid, 32);
   if (description?.type !== "offer" || !description?.sdp || !mid) throw new HttpError(400, "A valid realtime publication offer is required.");
@@ -3463,8 +3518,8 @@ async function agentRealtimePublish(request, env, agentId, ctx) {
     });
     if (publication.sessionDescription?.type !== "answer") throw new HttpError(502, "Cloudflare returned an incomplete video answer.");
     const changed = await dbRun(env,
-      "UPDATE realtime_streams SET publisher_session_id = ?, publisher_mid = ?, publisher_connected_at = NULL, monitor_ready_revision = NULL, last_error = NULL, updated_at = ? WHERE device_id = ? AND generation = ? AND desired_active = 1 AND local_paused = 0 AND lease_until > ? AND publisher_session_id IS ? AND EXISTS (SELECT 1 FROM devices WHERE id = ? AND revoked_at IS NULL)",
-      session.sessionId, mid, Date.now(), agentId, row.generation, Date.now(), row.publisher_session_id, agentId);
+      "UPDATE realtime_streams SET publisher_session_id = ?, publisher_mid = ?, publisher_connected_at = NULL, monitor_ready_revision = NULL, last_error = NULL, updated_at = ? WHERE device_id = ? AND generation = ? AND desired_active = 1 AND local_paused = 0 AND lease_until > ? AND publisher_session_id IS ? AND EXISTS (SELECT 1 FROM devices WHERE id = ? AND revoked_at IS NULL) AND EXISTS (SELECT 1 FROM realtime_viewer_leases WHERE device_id=? AND generation=? AND expires_at>?)",
+      session.sessionId, mid, Date.now(), agentId, row.generation, Date.now(), row.publisher_session_id, agentId,agentId,row.generation,Date.now());
     if (!changed.meta?.changes) throw new HttpError(409, "This realtime stream request was replaced.");
     if (row.publisher_session_id) {
       await dbRun(env, "UPDATE realtime_tracks SET close_pending = 1 WHERE session_id = ?", row.publisher_session_id);
@@ -3479,8 +3534,8 @@ async function agentRealtimePublish(request, env, agentId, ctx) {
   }
 }
 
-async function agentRealtimeStatus(request, env, agentId) {
-  await authenticateAgent(request, env, agentId);
+async function agentRealtimeStatus(request, env, agentId, ctx) {
+  const device=await authenticateAgent(request, env, agentId);
   const body = await parseBody(request);
   const telemetry = body.telemetry && typeof body.telemetry === "object" ? body.telemetry : {};
   const now = Date.now();
@@ -3502,8 +3557,10 @@ async function agentRealtimeStatus(request, env, agentId) {
   }
   const wasReady = Boolean(previous?.publisher_connected_at && previous.quality_profile !== "standby");
   const isReady = Boolean(body.connected && telemetry.qualityProfile !== "standby");
-  if (wasReady !== isReady)
+  if (wasReady !== isReady) {
     await notifySignalHub(env, agentId, { type: "publisher.changed", generation: Number(body.generation), ready: isReady });
+    await notifyFleetPresence(env,device.workspace_id,ctx);
+  }
   if (previous && !!previous.publisher_connected_at !== !!body.connected) {
     try { await appendConnectionEvent(env, { deviceId: agentId, viewerId: cleanText(body.sessionId, 100) || "publisher", source: "agent", generation: Number(body.generation), code: body.connected ? "publisher_connected" : "publisher_disconnected", detail: { fps: telemetry.framesPerSecond, width: telemetry.width, height: telemetry.height, bitrateKbps: telemetry.bitrateKbps, path: telemetry.transportPath } }); }
     catch { /* Diagnostic storage must never interrupt the working publisher. */ }
@@ -3576,7 +3633,7 @@ function normalizeHealth(value) {
   } : null };
 }
 
-async function agentHeartbeat(request, env, agentId) {
+async function agentHeartbeat(request, env, agentId, ctx) {
   const device = await authenticateAgent(request, env, agentId);
   const body = await parseBody(request);
   const monitors = normalizeMonitors(body.monitors);
@@ -3612,6 +3669,9 @@ async function agentHeartbeat(request, env, agentId) {
     try { await appendConnectionEvent(env, {deviceId: agentId, viewerId: "agent-contact", source: "agent", code: "contact_resumed", detail: {lastContactAt: Number(device.last_seen_at)}}); }
     catch { console.warn("Agent availability history unavailable"); }
   }
+  const priorDiagnostics=safeParse(device.diagnostics_json,{}), priorHealth=safeParse(device.health_json,{});
+  if(!device.last_seen_at||now-Number(device.last_seen_at)>=AGENT_ONLINE_MS||device.agent_version!==cleanText(body.agentVersion,40)||priorDiagnostics?.autoHd?.state!==diagnostics.autoHd?.state||priorHealth?.overall!==health.overall)
+    await notifyFleetPresence(env,device.workspace_id,ctx);
   const activeAttempt = await dbFirst(env, "SELECT id, target_version FROM agent_update_attempts WHERE device_id = ? AND status IN ('offered','downloading','installing') ORDER BY offered_at DESC LIMIT 1", agentId);
   // Service health may report rollback after the new version's first heartbeat.
   const failedAttempt = diagnostics.update?.attemptId && ["failed", "rolled_back"].includes(diagnostics.update.state)
@@ -4358,6 +4418,11 @@ async function router(request, env, ctx) {
 
   if (pathname === "/theme.js" && request.method === "GET") return new Response(themeScript,{headers:securityHeaders({"content-type":"text/javascript; charset=utf-8"})});
   if (pathname === "/api/admin/release-readiness" && request.method === "GET") {const user=await requireAdmin(request,env);requirePlatform(user);const release=await activeInstaller(env),bootstrap=await activeInstaller(env,"bootstrap");return json({expectedAgentVersion:CURRENT_NATIVE_AGENT_VERSION,publishedVersion:release?.version||null,...releaseQualification(release),installerPublicationMode:installerPublicationMode(env),bootstrapReady:!!(release&&bootstrap?.fullSha256===release.sha256),realtimeConfigured:realtimeConfig(env).configured,durableSignaling:!!env.SIGNAL_HUB,onlinePayments:false,billingMode:'manual',retentionSchedule:'hourly'});}
+  if (pathname === "/api/admin/fleet-signal" && request.method === "GET") {
+    const user=await requireAdmin(request,env);
+    if(user.role!=="administrator"||user.nativeLaunchId||user.supportAccess)throw new HttpError(403,"Fleet presence requires your own company administrator session.");
+    return openLiveSignal(request,env,fleetSignalName(user.workspaceId),"fleet");
+  }
   if (pathname === "/api/admin/fleet-analytics" && request.method === "GET") return fleetAnalytics(env, await requireAdmin(request, env), url);
   if (pathname === "/api/admin/overview" && request.method === "GET") return adminOverview(env, await requireAdmin(request, env), url.searchParams);
   if (pathname === "/api/admin/connection-events" && request.method === "GET") return connectionEvents(env, await requireAdmin(request, env), url);
@@ -4482,7 +4547,7 @@ async function router(request, env, ctx) {
   const agentId = cleanText(url.searchParams.get("agentId"), 80);
   if (pathname === "/api/agent/service/authorize" && request.method === "POST") return authorizeServiceCommand(request, env, agentId);
   if (pathname === "/api/agent/service/status" && request.method === "POST") return serviceStatus(request, env, agentId);
-  if (pathname === "/api/agent/heartbeat" && request.method === "POST") return agentHeartbeat(request, env, agentId);
+  if (pathname === "/api/agent/heartbeat" && request.method === "POST") return agentHeartbeat(request, env, agentId, ctx);
   if (pathname === "/api/agent/update-manifest" && request.method === "GET") return agentUpdateManifest(request, env, agentId, url);
   if (pathname === "/api/agent/update" && request.method === "GET") return agentUpdateDownload(request, env, agentId, url);
   if (pathname === "/api/agent/native-update/download" && request.method === "GET") return nativeUpdateDownload(request, env, url);
@@ -4503,7 +4568,7 @@ async function router(request, env, ctx) {
     return openLiveSignal(request, env, agentId, "agent");
   }
   if (pathname === "/api/agent/realtime/publish" && request.method === "POST") return agentRealtimePublish(request, env, agentId, ctx);
-  if (pathname === "/api/agent/realtime/status" && request.method === "POST") return agentRealtimeStatus(request, env, agentId);
+  if (pathname === "/api/agent/realtime/status" && request.method === "POST") return agentRealtimeStatus(request, env, agentId, ctx);
 
   if (pathname.startsWith("/api/") || pathname === "/ws") throw new HttpError(404, "Endpoint not found.");
   return html(notFoundPage(), 404);

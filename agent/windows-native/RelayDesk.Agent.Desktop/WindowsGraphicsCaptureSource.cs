@@ -134,6 +134,13 @@ internal sealed partial class WindowsGraphicsCaptureSource : IDesktopCaptureSour
         }
     }
 
+    public void Suspend()
+    {
+        StopCaptureSession();
+        Interlocked.Exchange(ref _submittedFrames, 0);
+        Volatile.Write(ref _failureDetail, null);
+    }
+
     private void StopCaptureSession()
     {
         Interlocked.Increment(ref _captureEpoch);
