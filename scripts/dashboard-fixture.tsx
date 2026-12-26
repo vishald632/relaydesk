@@ -21,3 +21,8 @@ export function renderRepairDrawer(device: Device, features: Record<string,boole
   const controller={repair:async()=>{},resetVideo:async()=>{}} as DashboardController;
   return renderToStaticMarkup(<DeviceDrawer device={device} controller={controller} role={role} features={features} permissionsReady subscriptionActive/>);
 }
+
+import { DeviceAnalytics, DeviceResourceSummary, FleetAnalyticsSummary, type FleetReport } from "../frontend/admin/src/FleetAnalytics";
+export function renderDeviceAnalytics(report:FleetReport,deviceId:string){return renderToStaticMarkup(<DeviceAnalytics report={report} error="" deviceId={deviceId}/>);}
+export function renderResourceSummary(report:FleetReport,deviceId:string){return renderToStaticMarkup(<DeviceResourceSummary report={report} device={report.devices.find(d=>d.id===deviceId)}/>);}
+export function renderFleetAnalyticsSummary(report:FleetReport){return renderToStaticMarkup(<FleetAnalyticsSummary report={report} error="" onRefresh={()=>{}}/>);}

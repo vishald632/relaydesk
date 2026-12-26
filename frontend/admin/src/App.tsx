@@ -9,7 +9,6 @@ import { featureTree } from "./generated/feature-tree";
 import type { DashboardController, DashboardSnapshot, View } from "./types";
 import { Button, ConsoleBoundary, FeatureSurface, Icon } from "./ui";
 import { FleetWorkspace } from "./FleetWorkspace";
-import { DeviceDrawer } from "./DeviceDrawer";
 
 
 
@@ -88,7 +87,7 @@ export function App({ popup = false, initialSnapshot = initial }: { popup?: bool
       </aside>
       <main className="main" id="main-content" tabIndex={-1}><header className="topbar"><div className="page-heading"><div className="eyebrow">{ownerMode?"RelayDesk Platform":snapshot.workspace?.name||"RelayDesk workspace"}</div><h1 id="pageTitle">{title}</h1><p id="pageDescription">{descriptions[snapshot.currentView]}</p></div><div className="top-actions"><ThemePicker/><Button className="mobile-menu" aria-label="Toggle navigation" aria-expanded={menuOpen} onClick={event => {menuTrigger.current=event.currentTarget;setMenuOpen(!menuOpen);}}><Icon name="menu"/></Button><button className="button small" id="refreshButton" type="button" aria-label="Refresh dashboard"><Icon name="refresh"/><span>{snapshot.loading ? "Refreshing…" : "Refresh"}</span></button><button className="button primary small" id="enrollButton" hidden={ownerMode} type="button" title={enrollReason} disabled={!snapshot.ready || !!enrollReason}><Icon name="plus"/>Enroll device</button></div></header>
         <div className="view">{snapshot.error && !popup && <div className="inline-error" role="alert"><span>{snapshot.error}</span><Button className="small" onClick={() => void controller?.refresh()}>Retry</Button></div>}
-          <section id="devicesView" hidden={snapshot.currentView !== "devices"}>{!popup && <FleetWorkspace snapshot={snapshot} controller={controller} access={access}/>}<FeatureSurface node={featureTree.viewer}/></section>
+          <section id="devicesView" hidden={snapshot.currentView !== "devices"}>{!popup && <FleetWorkspace key={(snapshot.workspace?.id||"workspace")+":"+snapshot.role} snapshot={snapshot} controller={controller} access={access}/>}<FeatureSurface node={featureTree.viewer}/></section>
           <TeamAccessWorkspace devices={[...snapshot.devices,...snapshot.disabledDevices]} controller={controller} active={snapshot.currentView==='security'&&snapshot.ready&&snapshot.role==='administrator'} workspaceId={snapshot.workspace?.id} node={featureTree.sections.find(node=>node.attrs.id==='securityView')!}/>
           <section id="auditView" hidden={snapshot.currentView!=='audit'}>{snapshot.role==='administrator'&&<HistoryWorkspace controller={controller} active={snapshot.ready&&snapshot.currentView==='audit'} workspaceId={snapshot.workspace?.id} mode="audit"/>}</section>
           {featureTree.sections.filter(node=>node.attrs.id!=='securityView').map((node) => <FeatureSurface node={node} key={String(node.attrs.id)}/>)}
@@ -108,7 +107,6 @@ export function App({ popup = false, initialSnapshot = initial }: { popup?: bool
       </main>
     </div>
     {menuOpen && <button className="menu-scrim" type="button" aria-label="Close navigation" onClick={() => setMenuOpen(false)}/>}
-    {!popup && snapshot.currentView === "devices" && selected && <DeviceDrawer device={selected} controller={controller} role={snapshot.role} features={entitlements?.features || snapshot.features} permissionsReady={!!entitlements} subscriptionActive={entitlements?.active ?? false}/>}
     {popup && selected && controller && document.getElementById("popupDetailsPanel") && createPortal(<><StartupDiagnostics/><ConnectionTimeline controller={controller} deviceId={selected.id} compact/></>, document.getElementById("popupDetailsPanel")!)}
     {featureTree.dialogs.map((node, index) => <FeatureSurface node={node} key={index}/>)}
     <div className="compat-only" aria-hidden="true"><div id="deviceList"/><div id="deviceEmpty"/><div id="disabledDevicesCard"><span id="disabledDeviceCount"/><button type="button" id="toggleDisabledDevices"/><div id="disabledDeviceList" hidden/></div></div>

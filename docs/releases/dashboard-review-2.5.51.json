@@ -500,7 +500,7 @@
     {
       "path": "docs/fleet-analytics.md",
       "encoding": "text-lf",
-      "sha256": "aad973119d1739e016e83e5bd59086d11c176d94217bb12201b215e5424bb14e"
+      "sha256": "e198de506b1f7ce6e4ea904fc1e86d3fbf44b4f5c096e1787d659eb235c639df"
     },
     {
       "path": "docs/releases/consolidated-baseline-2026-12-25.md",
@@ -720,7 +720,7 @@
     {
       "path": "frontend/admin/src/App.tsx",
       "encoding": "text-lf",
-      "sha256": "4c93a286bb49bfef0955752e390b4ccebbe95f252c157117f73b13c7aecf0e0b"
+      "sha256": "8f062c84c2c114ab7729e414b53163f7f6602f87678f5ac47fd9bf423c4085fb"
     },
     {
       "path": "frontend/admin/src/BillingWorkspace.tsx",
@@ -740,7 +740,7 @@
     {
       "path": "frontend/admin/src/DeviceDrawer.tsx",
       "encoding": "text-lf",
-      "sha256": "617662ffa6c1a1236ca99fd84d1e29942567fcc2d2410cc48133d80f30f47c2f"
+      "sha256": "f30dd0b9d11b4b1d965ce083a78cac4f237f7a3f4caa312ea0c14916294e3ec9"
     },
     {
       "path": "frontend/admin/src/DevicePreview.tsx",
@@ -755,17 +755,17 @@
     {
       "path": "frontend/admin/src/DiagnosticsWorkspace.tsx",
       "encoding": "text-lf",
-      "sha256": "38b1930b45f75e24bfcf82687f631fcb7b051da84db6be74d1c0fb92abff3b51"
+      "sha256": "7b419622dc6b604f9d49fad9f7b21f3e6bef47a35e1d4c4e0bc90c8d2b9e701e"
     },
     {
       "path": "frontend/admin/src/FleetAnalytics.tsx",
       "encoding": "text-lf",
-      "sha256": "db6c8b6aacb7b2f791d56917a2ab5a55f5d0c51a2c15708ac477854cbd909754"
+      "sha256": "158365be13ed33831fe3b40f1d608953edcc3bc3b9c532e33fa4442f02b68e84"
     },
     {
       "path": "frontend/admin/src/FleetWorkspace.tsx",
       "encoding": "text-lf",
-      "sha256": "18502243baf8763187dfd2c1c19e109bc4bc009a45ab9613524219843002d995"
+      "sha256": "6b82c778bfd5c5c022008f17e0efcc1c17f9eaf14311ca6600b5e2d4f9ce5577"
     },
     {
       "path": "frontend/admin/src/RecordingsWorkspace.tsx",
@@ -865,7 +865,7 @@
     {
       "path": "frontend/admin/src/fleet-analytics.css",
       "encoding": "text-lf",
-      "sha256": "9c313753f0314ab4cc93eb065a2aca560ddd6772f5705d2f7a97e634cca94ecd"
+      "sha256": "12526abb3df369ecf984a92f6c859227c4821ef8b2ac1c137479184e8f8eb08c"
     },
     {
       "path": "frontend/admin/src/history/HistoryWorkspace.tsx",
@@ -1090,7 +1090,7 @@
     {
       "path": "scripts/dashboard-fixture.tsx",
       "encoding": "text-lf",
-      "sha256": "a0fc7852208c6799389acadf58e06e4b73e8f7d27e4825aec053620ee0fbffaa"
+      "sha256": "02c3ac6f5ac343d0a0834ab41c34337256ac89d4af09583d90216831dab3c7e5"
     },
     {
       "path": "scripts/dashboard-review.mjs",
@@ -1245,7 +1245,7 @@
     {
       "path": "scripts/saas-browser-test.mjs",
       "encoding": "text-lf",
-      "sha256": "fbb8deedd61464926bbab94209d8ded2d20ae09ae9b5d9bf7324ed7c59dd1f3a"
+      "sha256": "3bc81030d69e3ed5f896712ce862407c273293251708abc4dcdfa9f51387192b"
     },
     {
       "path": "scripts/security-workspaces-browser-check.mjs",
@@ -1325,7 +1325,7 @@
     {
       "path": "scripts/test-dashboard.mjs",
       "encoding": "text-lf",
-      "sha256": "0f63798e7221bce74e3f96be489cd79517a9758aabba943e964451725aee8acd"
+      "sha256": "51243c2e35ca8beea3d187e43d06ef609f54e58b20517a99501ec40e446bc801"
     },
     {
       "path": "scripts/test-device-access.mjs",
@@ -1595,7 +1595,7 @@
     {
       "path": "scripts/test-viewer-lifecycle.mjs",
       "encoding": "text-lf",
-      "sha256": "167d502ca44993aee1d0f9376e1cfd629e761576caae9f549c976985085b9ccb"
+      "sha256": "8b78b0c519ead94560ed02fa19662259cd17a5c35cb6304b5152c12dca8feb41"
     },
     {
       "path": "scripts/test-viewer-sharing.mjs",
@@ -1975,7 +1975,7 @@
     {
       "path": "worker/pages.js",
       "encoding": "text-lf",
-      "sha256": "478ec6c15d376e46f94ae5e6dda65b7e656c8c01cf0a66993a7236dcbebe0354"
+      "sha256": "d00c923f5cad558b500b43f82845bc827d5e4ca67ec27a3a3e3a853bce48ac82"
     },
     {
       "path": "worker/password-hash.js",

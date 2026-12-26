@@ -170,11 +170,19 @@ function dashboardFunction(name) {
   return line;
 }
 {
-  const h = harness(); h.context.setHealth = () => {};
+  const h = harness(); const healthStates = {}; h.context.setHealth = (prefix, name) => { healthStates[prefix] = name; };
   h.context.updateControlState = control => { h.state.controlMode = control?.mode || "available"; };
+  const mediaHealthSource = pageSource.match(/  function relayMediaHealth\([\s\S]*?\n  }/)[0];
+  vm.runInContext(mediaHealthSource, h.context);
   vm.runInContext(dashboardFunction("renderHealth"), h.context);
   h.context.renderHealth({ controllerOnline: true, agentOnline: true, configured: true, updateAvailable: false });
   check(h.state.controlMode === "controller", "Partial overview health cannot reset authoritative control ownership");
+  h.ctx.pc.relaydeskFrameReported = false;
+  h.context.renderHealth({ controllerOnline: true, agentOnline: true, configured: true, publisherReady: true, updateAvailable: false });
+  check(healthStates.relay === "Waiting for video", "Publisher readiness alone is not streaming");
+  h.ctx.pc.relaydeskFrameReported = true;
+  h.context.renderHealth({ controllerOnline: true, agentOnline: true, configured: true, publisherReady: true, updateAvailable: false });
+  check(healthStates.relay === "Streaming", "Verified displayed frame supports streaming status");
   vm.runInContext(dashboardFunction("selectDevice"), h.context);
   const streamAction = h.state.streamAction; h.context.selectDevice(h.ctx.deviceId);
   check(h.state.streamAction === streamAction && h.ctx.pc.closed === 0, "Selecting the same device does not reset its active viewer");

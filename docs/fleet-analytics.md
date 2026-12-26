@@ -1,6 +1,6 @@
 # Fleet analytics (release candidate)
 
-Open **Devices → Fleet analytics** or **Diagnostics**. The workspace is read-only, company-scoped and respects technician device/group grants. It refreshes while visible every 30 seconds. No update, restart, scan, or connection is triggered by the analytics page.
+Open **Devices**. Fleet totals are above the list; click a device name to expand its inventory, usage, health, history and existing authorized device actions without leaving the list. The analytics are read-only, company-scoped and respect technician device/group grants. Analytics refresh while the Devices page is visible every 30 seconds. Expanding a row does not trigger an update, restart, scan, or remote connection. The existing View only and Connect actions retain the stable viewer negotiation path; relay status distinguishes publisher readiness from verified received frames.
 
 - **Resource usage:** latest reported CPU utilization (new native agent), used physical RAM, occupied disk capacity per fixed disk, and report timestamp. Missing values are shown as unavailable; 90% or higher on a fresh report is flagged. Disk space is not I/O utilization.
 - **Connection quality:** the WebRTC viewer reports at most once per minute during playable video, using actual decoded FPS, selected media transport round-trip time and interval packet-loss counters. Missing counter data is not zero loss. RTT is not end-to-end input latency. HTTPS fallback and native technician viewer have no comparable browser RTP data.

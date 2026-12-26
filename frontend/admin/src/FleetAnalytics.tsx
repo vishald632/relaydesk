@@ -3,24 +3,21 @@ import type {DashboardController} from "./types";
 import {Button,Status,formatTime} from "./ui";
 import "./fleet-analytics.css";
 
-type DeviceReport = {id:string;name:string;hostname?:string;online:boolean;lastSeenAt:number|null;agentVersion:string;updateStatus:string;collectedAt:number|null;healthAt:number|null;cpuPercent:number|null;memoryPercent:number|null;disks:{name:string;usedPercent:number|null}[];uptimeSeconds:number|null;health:string;windowsUpdate:{rebootRequired:boolean|null;lastSuccessfulInstall:number|null;collectedAt:number}|null};
-type Report = {generatedAt:number;targetVersion:string|null;historyDeviceId:string|null;devices:DeviceReport[];versions:{version:string;count:number}[];updates:Record<string,number>;history:{deviceId:string;name:string;lastContactAt:number;resumedAt:number}[];quality:{deviceId:string;name:string;at:number;fps?:number;latencyMs?:number;lossPercent?:number;path?:string}[];historyDays:number};
-const time=(v?:number|null)=>v==null?"—":formatTime(v);
+export type DeviceReport = {id:string;name:string;hostname?:string;online:boolean;lastSeenAt:number|null;agentVersion:string;updateStatus:string;collectedAt:number|null;healthAt:number|null;cpuPercent:number|null;memoryPercent:number|null;disks:{name:string;usedPercent:number|null}[];uptimeSeconds:number|null;health:string;windowsUpdate:{rebootRequired:boolean|null;lastSuccessfulInstall:number|null;collectedAt:number}|null};
+export type FleetReport = {generatedAt:number;targetVersion:string|null;historyDeviceId:string|null;devices:DeviceReport[];versions:{version:string;count:number}[];updates:Record<string,number>;history:{deviceId:string;name:string;lastContactAt:number;resumedAt:number}[];quality:{deviceId:string;name:string;at:number;fps?:number;latencyMs?:number;lossPercent?:number;path?:string}[];historyDays:number};
+const time=(v?:number|null)=>v==null?"Not reported":formatTime(v);
 const percent=(v?:number|null)=>v==null?"—":v.toFixed(v%1===0?0:1)+"%";
-const duration=(s:number|null)=>s==null?"—":s<60?"< 1 min":s<3600?Math.floor(s/60)+" min":s<86400?Math.floor(s/3600)+"h "+Math.floor(s%3600/60)+"m":Math.floor(s/86400)+"d "+Math.floor(s%86400/3600)+"h";
+const duration=(s:number|null)=>s==null?"Not reported":s<60?"< 1 min":s<3600?Math.floor(s/60)+" min":s<86400?Math.floor(s/3600)+"h "+Math.floor(s%3600/60)+"m":Math.floor(s/86400)+"d "+Math.floor(s%86400/3600)+"h";
 const labels:Record<string,string>={current:"At or above target",completed:"Completed",offered:"Offered",downloading:"Downloading",installing:"Installing",failed:"Failed",rolled_back:"Rolled back",not_offered:"Not offered",unknown:"Unknown"};
 const updateTone=(s:string)=>["completed","current"].includes(s)?"good":["failed","rolled_back","not_offered"].includes(s)?"warning":"neutral";
+const fresh=(at:number|null,d:DeviceReport,report:FleetReport,maxAge=120000)=>d.online&&at!==null&&report.generatedAt-at>=0&&report.generatedAt-at<=maxAge;
+const diskMax=(d:DeviceReport)=>{const values=d.disks.flatMap(v=>v.usedPercent===null?[]:[v.usedPercent]);return values.length?Math.max(...values):null;};
 
-function Usage({value,label}:{value:number|null;label:string}){
-  return <div className="analytics-usage"><span>{percent(value)}</span>{value!==null&&<progress max={100} value={value} aria-label={label} className={value>=90?"high":value>=75?"elevated":""}/>}</div>;
-}
-
-export function FleetAnalytics({controller,active,workspaceId}:{controller:DashboardController|null;active:boolean;workspaceId?:string}){
-  const [report,setReport]=useState<Report|null>(null);
-  const [error,setError]=useState("");
-  const [device,setDevice]=useState("");
-  const [search,setSearch]=useState("");
-  const [page,setPage]=useState(1);
+type ReportState={scope:string;report:FleetReport|null;error:string};
+// A single bounded refresh supplies the fleet summary, list readings, and history
+// for the open computer. The API enforces workspace and device visibility.
+export function useFleetAnalytics(controller:DashboardController|null,active:boolean,scope:string,deviceId:string){
+  const [state,setState]=useState<ReportState>({scope:"",report:null,error:""});
   const [refresh,setRefresh]=useState(0);
   useEffect(()=>{
     if(!active||!controller)return;
@@ -30,56 +27,94 @@ export function FleetAnalytics({controller,active,workspaceId}:{controller:Dashb
       if(pending)return;
       pending=true;
       try{
-        const data=await controller.request("/api/admin/fleet-analytics"+(device?"?deviceId="+encodeURIComponent(device):""),{signal:abort.signal}) as Report;
-        if(!abort.signal.aborted){setReport(data);setError("");}
-      }catch(e){if(!abort.signal.aborted){setReport(null);setError(e instanceof Error?e.message:"Analytics unavailable.");}}
+        const data=await controller.request("/api/admin/fleet-analytics"+(deviceId?"?deviceId="+encodeURIComponent(deviceId):""),{signal:abort.signal}) as FleetReport;
+        if(!abort.signal.aborted)setState({scope,report:data,error:""});
+      }catch(e){if(!abort.signal.aborted)setState({scope,report:null,error:e instanceof Error?e.message:"Analytics unavailable."});}
       finally{pending=false;}
     };
     void load();
     const timer=setInterval(()=>{if(!document.hidden)void load()},30000);
     return()=>{abort.abort();clearInterval(timer)};
-  },[controller,active,workspaceId,device,refresh]);
+  },[controller,active,scope,deviceId,refresh]);
+  return {report:active&&state.scope===scope?state.report:null,error:active&&state.scope===scope?state.error:"",refresh:()=>setRefresh(n=>n+1)};
+}
+
+function Usage({value,label}:{value:number|null;label:string}){
+  return <div className="analytics-usage"><span>{percent(value)}</span>{value!==null&&<progress max={100} value={value} aria-label={label} className={value>=90?"high":value>=75?"elevated":""}/>}</div>;
+}
+
+export function FleetAnalyticsSummary({report,error,onRefresh}:{report:FleetReport|null;error:string;onRefresh:()=>void}){
   const rows=report?.devices||[];
-  const matching=rows.filter(d=>(!device||d.id===device)&&[d.name,d.hostname,d.agentVersion].join(" ").toLowerCase().includes(search.toLowerCase()));
-  const pages=Math.max(1,Math.ceil(matching.length/25)), currentPage=Math.min(page,pages);
-  const online=rows.filter(d=>d.online).length;
-  const waitingHistory=report!==null&&report.historyDeviceId!==(device||null);
-  const fresh=(at:number|null,d:DeviceReport)=>d.online&&at!==null&&report!==null&&report.generatedAt-at>=0&&report.generatedAt-at<=120000;
-  const warnings=rows.filter(d=>fresh(d.healthAt,d)&&["warning","critical"].includes(d.health)).length;
-  const high=rows.filter(d=>fresh(d.collectedAt,d)&&[d.cpuPercent,d.memoryPercent,...d.disks.map(v=>v.usedPercent)].some(v=>v!==null&&v>=90)).length;
-  return <section className="fleet-analytics" aria-label="Fleet analytics">
-    <header className="analytics-heading"><div><h2>Fleet analytics</h2><p className="muted">Resource utilization, availability, updates and connection quality.</p></div><Button className="small" onClick={()=>setRefresh(n=>n+1)} disabled={!controller}>Refresh analytics</Button></header>
-    {error&&<p role="alert" className="inline-error">{error} <Button className="small" onClick={()=>{setDevice("");setRefresh(n=>n+1)}}>Retry all devices</Button></p>}
-    {!report&&!error&&<p role="status">Loading fleet analytics…</p>}
+  const high=report?rows.filter(d=>fresh(d.collectedAt,d,report)&&[d.cpuPercent,d.memoryPercent,...d.disks.map(v=>v.usedPercent)].some(v=>v!==null&&v>=90)).length:0;
+  const warnings=report?rows.filter(d=>fresh(d.healthAt,d,report)&&["warning","critical"].includes(d.health)).length:0;
+  const reboot=report?rows.filter(d=>d.windowsUpdate?.rebootRequired===true&&fresh(d.windowsUpdate.collectedAt,d,report,20*60000)).length:0;
+  return <section className="card fleet-insights" aria-label="Fleet analytics">
+    <header className="analytics-heading"><div><h3>Fleet analytics</h3><p className="muted">Health and version distribution across your accessible devices.</p></div><Button className="small" onClick={onRefresh}>Refresh analytics</Button></header>
+    {error&&<p role="alert" className="inline-error">{error}</p>}
+    {!report&&!error&&<p role="status" className="muted">Waiting for fleet analytics…</p>}
     {report&&<>
-      <div className="analytics-kpis">
-        <article className="card"><span>Online now</span><strong>{online}<small> / {rows.length}</small></strong><span className="muted">Accessible enrolled devices</span></article>
-        <article className="card"><span>High resource usage</span><strong>{high}</strong><span className="muted">Fresh reports · 90% or higher</span></article>
-        <article className="card"><span>Health warnings</span><strong>{warnings}</strong><span className="muted">Fresh agent health reports</span></article>
-        <article className="card"><span>Reboot indicated</span><strong>{rows.filter(d=>d.windowsUpdate?.rebootRequired===true&&d.online&&report.generatedAt-d.windowsUpdate.collectedAt<=20*60000).length}</strong><span className="muted">Windows Update reports</span></article>
+      <div className="fleet-insight-stats">
+        <div><span>High resource usage</span><strong>{high}</strong><small>Fresh samples ≥90%</small></div>
+        <div><span>Health warnings</span><strong>{warnings}</strong><small>Fresh health reports</small></div>
+        <div><span>Windows reboot indicated</span><strong>{reboot}</strong><small>Local update reports</small></div>
+        <div><span>Agent versions</span><strong>{report.versions.length}</strong><small>{rows.length} accessible devices</small></div>
       </div>
-      <div className="analytics-grid">
-        <article className="card analytics-panel"><h3>Agent version distribution</h3>{!rows.length&&<p className="muted">No enrolled devices.</p>}{report.versions.map(v=><div className="analytics-bar" key={v.version}><span>{v.version}</span><progress aria-label={"Devices on agent "+v.version} max={rows.length||1} value={v.count}/><strong>{v.count}</strong></div>)}</article>
-        <article className="card analytics-panel"><h3>Agent update progress</h3><p className="muted">{report.targetVersion?"Published target: "+report.targetVersion:"No published target release reported"}</p>{Object.entries(report.updates).sort(([a],[b])=>a.localeCompare(b)).map(([status,count])=><div key={status} className="analytics-bar"><Status tone={updateTone(status)}>{labels[status]||status}</Status><progress aria-label={(labels[status]||status)+" devices"} max={rows.length||1} value={count}/><strong>{count}</strong></div>)}<p className="muted">Reported outcomes only. Rollout controls remain in Automation.</p></article>
-      </div>
-      <article className="card analytics-panel">
-        <header className="analytics-heading"><div><h3>Device performance and health</h3><p className="muted">Latest agent report · stale when offline or older than two minutes.</p></div><span className="muted">Updated {time(report.generatedAt)}</span></header>
-        <div className="analytics-filters"><label>Search devices<input value={search} placeholder="Name, host or version" onChange={e=>{setSearch(e.target.value);setPage(1)}}/></label><label>Device history<select value={device} onChange={e=>{setDevice(e.target.value);setPage(1)}}><option value="">All devices</option>{rows.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label></div>
-        <div className="table-wrap"><table className="analytics-table"><thead><tr><th>Device / report</th><th>CPU</th><th>RAM</th><th>Disk used</th><th>System uptime</th><th>Health / Windows Update</th></tr></thead><tbody>{matching.slice((currentPage-1)*25,currentPage*25).map(d=><tr key={d.id}>
-          <th scope="row"><strong>{d.name}</strong><small>{d.hostname}</small><Status tone={d.online?"good":"neutral"}>{d.online?"Online":"Offline"}</Status><small>{fresh(d.collectedAt,d)?"Current report":d.collectedAt?"Last report (stale)":"No inventory report"}</small><small>{time(d.collectedAt)}</small><small>Last contact: {time(d.lastSeenAt)}</small></th>
-          <td><Usage value={d.cpuPercent} label={d.name+" CPU utilization"}/></td><td><Usage value={d.memoryPercent} label={d.name+" memory utilization"}/></td>
-          <td>{d.disks.length?d.disks.map((disk,i)=><div key={i}><small>{disk.name}</small><Usage value={disk.usedPercent} label={d.name+" "+disk.name+" disk space used"}/></div>):"—"}</td>
-          <td>{duration(d.uptimeSeconds)}<small>At last report</small></td>
-          <td><Status tone={fresh(d.healthAt,d)&&d.health==="healthy"?"good":fresh(d.healthAt,d)&&d.health!=="unknown"?"warning":"neutral"}>{d.health==="unknown"?"Health not reported":d.health+(fresh(d.healthAt,d)?"":" (stale)")}</Status><small>Health report: {time(d.healthAt)}</small><small>{d.windowsUpdate?.rebootRequired==null?"Update reboot status not reported":d.windowsUpdate.rebootRequired?"Windows Update reboot indicated":"No Update reboot flag reported"}</small><small>Last successful install: {time(d.windowsUpdate?.lastSuccessfulInstall)}</small>{d.windowsUpdate&&<small>Update report: {time(d.windowsUpdate.collectedAt)}</small>}</td>
-        </tr>)}</tbody></table></div>
-        {!matching.length&&<p className="muted">No matching devices.</p>}
-        <div className="analytics-heading"><span className="muted">{matching.length} devices · page {currentPage} of {pages}</span><div className="row-actions"><Button className="small" onClick={()=>setPage(currentPage-1)} disabled={currentPage===1}>Previous</Button><Button className="small" onClick={()=>setPage(currentPage+1)} disabled={currentPage===pages}>Next</Button></div></div>
-        <p className="muted">CPU and Windows Update indicators require a supporting agent. Disk usage is occupied storage space, not disk activity. Windows Update reporting reads local indicators only; it does not scan for missing patches.</p>
-      </article>
-      <div className="analytics-grid">
-        <article className="card analytics-panel"><h3>Recent connection quality</h3><p className="muted">Latest browser samples · up to 100 in {report.historyDays} days. RTT measures the browser media transport, not total mouse-to-screen delay.</p><div className="table-wrap"><table className="analytics-table"><thead><tr><th>Device / time</th><th>RTT</th><th>FPS</th><th>Packet loss</th></tr></thead><tbody>{(waitingHistory?[]:report.quality).map((q,i)=><tr key={i}><th scope="row">{q.name}<small>{time(q.at)}</small><small>{q.path}</small></th><td>{q.latencyMs==null?"—":q.latencyMs+" ms"}</td><td>{q.fps??"—"}</td><td>{percent(q.lossPercent)}</td></tr>)}</tbody></table></div>{waitingHistory?<p role="status">Loading selected history…</p>:!report.quality.length&&<p className="muted">No measured browser samples yet. Open a remote screen to collect supported statistics.</p>}</article>
-        <article className="card analytics-panel"><h3>Offline history</h3><p className="muted">Up to 100 observed reporting gaps in {report.historyDays} days. Gaps are recorded on reconnection; they do not prove the PC was powered off.</p><div className="table-wrap"><table className="analytics-table"><thead><tr><th>Device</th><th>Last contact</th><th>Resumed</th><th>Gap</th></tr></thead><tbody>{(waitingHistory?[]:report.history).map((h,i)=><tr key={i}><th scope="row">{h.name}</th><td>{time(h.lastContactAt)}</td><td>{time(h.resumedAt)}</td><td>{duration((h.resumedAt-h.lastContactAt)/1000)}</td></tr>)}</tbody></table></div>{waitingHistory?<p role="status">Loading selected history…</p>:!report.history.length&&<p className="muted">No recorded reconnections yet.</p>}</article>
-      </div>
+      <details className="fleet-insight-breakdown"><summary>Agent versions and update progress</summary>
+        <div className="analytics-grid">
+          <div className="analytics-panel"><h4>Version distribution</h4>{!rows.length&&<p className="muted">No enrolled devices.</p>}{report.versions.map(v=><div className="analytics-bar" key={v.version}><span>{v.version}</span><progress aria-label={"Devices on agent "+v.version} max={rows.length||1} value={v.count}/><strong>{v.count}</strong></div>)}</div>
+          <div className="analytics-panel"><h4>Update outcomes</h4><p className="muted">{report.targetVersion?"Published target: "+report.targetVersion:"No published target reported"}</p>{Object.entries(report.updates).sort(([a],[b])=>a.localeCompare(b)).map(([status,count])=><div key={status} className="analytics-bar"><Status tone={updateTone(status)}>{labels[status]||status}</Status><progress aria-label={(labels[status]||status)+" devices"} max={rows.length||1} value={count}/><strong>{count}</strong></div>)}<p className="muted">Reported outcomes only. Release controls remain in Automation.</p></div>
+        </div>
+      </details>
+      <small className="muted">Report refreshed {time(report.generatedAt)}. Select a device to see its individual measurements and history.</small>
     </>}
+  </section>;
+}
+
+export function DeviceResourceSummary({device,report}:{device:DeviceReport|undefined;report:FleetReport|null}){
+  if(!device||!report)return <span className="device-resource-summary muted">Performance not reported</span>;
+  const hasReport=device.collectedAt!==null;
+  const isFresh=fresh(device.collectedAt,device,report);
+  return <span className="device-resource-summary" aria-label={"Resource snapshot for "+device.name}>
+    <span>CPU <b>{percent(device.cpuPercent)}</b></span>
+    <span>RAM <b>{percent(device.memoryPercent)}</b></span>
+    <span>Disk <b>{percent(diskMax(device))}</b></span>
+    <span className="resource-freshness">{!hasReport?"Not reported":isFresh?"Recent":"Stale"}</span>
+  </span>;
+}
+
+export function DeviceAnalytics({report,error,deviceId}:{report:FleetReport|null;error:string;deviceId:string}){
+  const d=report?.devices.find(d=>d.id===deviceId);
+  if(error)return <p className="inline-error" role="alert">Performance data unavailable: {error}</p>;
+  if(!report||!d)return <p className="muted" role="status">Waiting for this device’s performance report.</p>;
+  const scoped=report.historyDeviceId===deviceId;
+  const quality=scoped?report.quality.filter(q=>q.deviceId===deviceId):[];
+  const history=scoped?report.history.filter(h=>h.deviceId===deviceId):[];
+  const latest=quality[0];
+  const healthFresh=fresh(d.healthAt,d,report);
+  const winFresh=d.windowsUpdate&&fresh(d.windowsUpdate.collectedAt,d,report,20*60000);
+  return <section className="device-analytics" aria-label={"Performance and history for "+d.name}>
+    <header className="analytics-heading"><div><h3>Performance &amp; health</h3><p className="muted">{fresh(d.collectedAt,d,report)?"Recent agent report":d.collectedAt?"Last report (stale)":"No inventory report"} · {time(d.collectedAt)}</p></div><Status tone={fresh(d.collectedAt,d,report)?"good":"neutral"}>{fresh(d.collectedAt,d,report)?"Recent":"Not live"}</Status></header>
+    <div className="device-analytics-grid">
+      <article className="device-stat-card"><h4>CPU utilization</h4><Usage value={d.cpuPercent} label={d.name+" CPU utilization"}/></article>
+      <article className="device-stat-card"><h4>Memory usage</h4><Usage value={d.memoryPercent} label={d.name+" memory utilization"}/></article>
+      <article className="device-stat-card"><h4>Storage used</h4>{d.disks.length?d.disks.map((disk,i)=><div key={i}><small>{disk.name}</small><Usage value={disk.usedPercent} label={d.name+" "+disk.name+" disk space used"}/></div>):<p className="muted">Not reported</p>}</article>
+      <article className="device-stat-card"><h4>System uptime</h4><strong className="device-stat-value">{duration(d.uptimeSeconds)}</strong><small>At last report</small></article>
+      <article className="device-stat-card"><h4>System health</h4><Status tone={healthFresh&&d.health==="healthy"?"good":healthFresh&&["warning","critical"].includes(d.health)?"warning":"neutral"}>{d.health==="unknown"?"Not reported":d.health+(healthFresh?"":" (stale)")}</Status><small>Reported {time(d.healthAt)}</small></article>
+      <article className="device-stat-card"><h4>Windows Update</h4><strong>{d.windowsUpdate?.rebootRequired==null?"Not reported":d.windowsUpdate.rebootRequired?"Reboot indicated":"No reboot flag reported"}</strong><small>{d.windowsUpdate?(winFresh?"Recent":"Stale")+" · "+time(d.windowsUpdate.collectedAt):""}</small><small>Last successful install: {time(d.windowsUpdate?.lastSuccessfulInstall)}</small></article>
+      <article className="device-stat-card"><h4>Agent update status</h4><Status tone={updateTone(d.updateStatus)}>{labels[d.updateStatus]||d.updateStatus}</Status><small>Installed: {d.agentVersion}</small><small>Published target: {report.targetVersion||"Not reported"}</small></article>
+      <article className="device-stat-card"><h4>Last contact</h4><strong>{time(d.lastSeenAt)}</strong><small>Agent reporting, not proof of video delivery</small></article>
+    </div>
+    <p className="muted analytics-note">Missing values are not zero. CPU and Windows Update readings require a compatible agent. Storage means disk space occupied; Windows Update indicators do not scan for missing patches.</p>
+    <div className="device-connection-summary">
+      <header className="analytics-heading"><div><h3>Connection quality</h3><p className="muted">{latest?"Latest measured browser sample · "+time(latest.at):"No measured sample yet"}</p></div></header>
+      <div className="device-analytics-grid connection-metrics">
+        {[["Latency",latest?.latencyMs==null?"—":latest.latencyMs+" ms"],["FPS",latest?.fps??"—"],["Packet loss",percent(latest?.lossPercent)]].map(([name,value])=><article className="device-stat-card" key={name}><h4>{name}</h4><strong className="device-stat-value">{value}</strong></article>)}
+      </div>
+      <p className="muted analytics-note">Historic media samples, not live connection status. RTT is media transport latency, not total input delay.</p>
+      {!scoped?<p role="status" className="muted">Loading this device’s history…</p>:<>
+        <details className="device-history"><summary>Connection history ({quality.length})</summary><div className="table-wrap"><table className="analytics-table"><thead><tr><th>Sample time</th><th>RTT</th><th>FPS</th><th>Loss</th></tr></thead><tbody>{quality.map((q,i)=><tr key={i}><th scope="row">{time(q.at)}<small>{q.path}</small></th><td>{q.latencyMs==null?"—":q.latencyMs+" ms"}</td><td>{q.fps??"—"}</td><td>{percent(q.lossPercent)}</td></tr>)}</tbody></table></div>{!quality.length&&<p className="muted">No measured browser samples yet.</p>}</details>
+        <details className="device-history"><summary>Offline history ({history.length})</summary><p className="muted">Up to 100 reporting gaps over {report.historyDays} days. Gaps do not prove that Windows was powered off.</p><div className="table-wrap"><table className="analytics-table"><thead><tr><th>Last contact</th><th>Resumed</th><th>Gap</th></tr></thead><tbody>{history.map((h,i)=><tr key={i}><td>{time(h.lastContactAt)}</td><td>{time(h.resumedAt)}</td><td>{duration((h.resumedAt-h.lastContactAt)/1000)}</td></tr>)}</tbody></table></div>{!history.length&&<p className="muted">No recorded reporting gaps.</p>}</details>
+      </>}
+    </div>
   </section>;
 }

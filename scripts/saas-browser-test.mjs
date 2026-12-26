@@ -160,7 +160,15 @@ await page.waitForFunction(()=>!document.querySelector('.main').inert);
 const detailButton=page.getByRole('button',{name:'Details for Bravo device',exact:true});await detailButton.waitFor();
 const {checkFleetControls}=await import('./viewer-ui-browser-check.mjs');await checkFleetControls(page,browserName);
 await detailButton.focus();assert.equal(await detailButton.evaluate(el=>el===document.activeElement),true);await page.keyboard.press('Enter');
-const drawer=page.getByRole('dialog',{name:'Device details for Bravo device',exact:true});await drawer.waitFor();
+const drawer=page.getByRole('complementary',{name:'Device details for Bravo device',exact:true});await drawer.waitFor();
+assert.equal(await detailButton.getAttribute('aria-expanded'),'true');
+assert.equal(await drawer.locator('xpath=ancestor::tr[contains(@class,"fleet-inline-detail")]').count(),1,'Details must expand directly below their device row');
+await page.getByRole('region',{name:'Fleet analytics',exact:true}).waitFor();
+const deviceAnalytics=drawer.getByRole('region',{name:'Performance and history for Bravo device',exact:true});
+await deviceAnalytics.waitFor();
+for(const label of ['CPU utilization','Memory usage','Storage used','System uptime','System health','Windows Update','Agent update status','Connection quality'])assert.match(await deviceAnalytics.innerText(),new RegExp(label));
+assert.equal(await page.evaluate(()=>document.querySelector('.main').inert),false,'Inline details must leave the rest of Devices accessible');
+assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Expanded device details overflow viewport');
 // Diagnosis must never invoke the mutating video-reset endpoint.
 const unexpectedResets=[];const watchReset=request=>{if(request.method()==='POST'&&/\/devices\/[^/]+\/repair$/.test(new URL(request.url()).pathname))unexpectedResets.push(request.url())};
 page.on('request',watchReset);
@@ -176,8 +184,8 @@ for(let update=0;update<20;update++){
  assert.equal(await drawer.locator('.device-policy').count(),1,'Device policy duplicated on refresh');
  assert.equal(await drawer.locator('.device-preview').count(),1,'Preview duplicated on refresh');
 }
-await page.screenshot({path:'test-results/relaydesk-device-drawer-single-sections.png',fullPage:true});
-await page.keyboard.press('Shift+Tab');assert.ok(await drawer.evaluate(el=>el.contains(document.activeElement)),'Device drawer focus escaped');
+await page.screenshot({path:'test-results/relaydesk-inline-device-single-sections.png',fullPage:true});
+await drawer.getByRole('button',{name:'Close device details',exact:true}).focus();
 await page.keyboard.press('Escape');await drawer.waitFor({state:'hidden'});
 const {checkViewerUi}=await import('./viewer-ui-browser-check.mjs');
 const viewerDeviceId=await page.evaluate(()=>window.__drawerSnapshot.devices.find(device=>device.name==='Bravo device').id);
