@@ -1,5 +1,7 @@
 import { permissionReason, type Access } from "./permissions";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import { DeviceDrawer } from "./DeviceDrawer";
+import { DeviceAnalytics, DeviceResourceSummary, FleetAnalyticsSummary, useFleetAnalytics } from "./FleetAnalytics";
 import type { DashboardController, DashboardSnapshot, Device } from "./types";
 import { DevicePreview } from "./DevicePreview";
 import { Button, Empty, Icon, Status, formatTime } from "./ui";
@@ -18,6 +20,13 @@ export function FleetWorkspace({ snapshot, controller, access }: { snapshot: Das
   const [page, setPage] = useState(1);
   const [pendingRestore, setPendingRestore] = useState("");
   const fleet = snapshot.overview?.fleet;
+  const selected = snapshot.devices.find(d=>d.id===snapshot.selectedId);
+  const active = snapshot.ready && snapshot.currentView==="devices";
+  const analytics = useFleetAnalytics(controller,active,(snapshot.workspace?.id||"workspace")+":"+snapshot.role,selected?.id||"");
+  const metricsByDevice = useMemo(()=>new Map(analytics.report?.devices.map(d=>[d.id,d])||[]),[analytics.report]);
+  const toggleDevice = (device:Device) => snapshot.selectedId===device.id?controller?.clearSelection():controller?.select(device.id);
+  const detail = (device:Device) => <DeviceDrawer key={device.id} inline device={device} onClose={()=>{document.getElementById("fleet-device-"+device.id)?.focus();controller?.clearSelection();}} controller={controller} role={snapshot.role} features={permissions.features||snapshot.features} permissionsReady={permissions.ready!==false} subscriptionActive={permissions.active} analytics={<DeviceAnalytics report={analytics.report} error={analytics.error} deviceId={device.id}/>}/>;
+
   useEffect(() => {
     if (!controller?.setFleetQuery || snapshot.currentView !== "devices") return;
     const timer = setTimeout(() => controller.setFleetQuery?.({search:search.slice(0,160),group,status,page}), 180);
@@ -59,6 +68,7 @@ export function FleetWorkspace({ snapshot, controller, access }: { snapshot: Das
         <Button aria-pressed={status==="attention"&&!search&&group==="all"} onClick={()=>selectStatus("attention")}>Needs attention <strong>{fleet?.attention??snapshot.devices.filter(needsAttention).length}</strong></Button>
       </div>
     </section>}
+    {snapshot.ready&&<FleetAnalyticsSummary report={analytics.report} error={analytics.error} onRefresh={analytics.refresh}/>}
     {snapshot.overview?.architecture && <div className="network-strip" aria-label="Service status">{([
       ["Controller", snapshot.overview.architecture.nativeAgents],
       ["Media relay", snapshot.overview.architecture.mediaRelay],
@@ -66,22 +76,23 @@ export function FleetWorkspace({ snapshot, controller, access }: { snapshot: Das
       ["Signaling", snapshot.overview.architecture.sessionCoordinator],
     ] as const).map(([label, health]) => health && <div key={label} title={health.detail}><span>{label}</span><Status tone={health.state === "healthy" ? "good" : health.state === "setup" || health.state === "warning" ? "warning" : "neutral"}>{health.state === "healthy" ? "Available" : health.state === "fallback" ? "Polling" : health.state === "setup" ? "Setup needed" : health.state === "idle" ? "Idle" : "Attention"}</Status></div>)}</div>}
     <section className="fleet-table-card card">
-      <div className="workspace-heading"><div><h2>Managed devices</h2><span className="muted">Your fleet, one connection away.</span></div><div className="fleet-display-actions">{snapshot.role !== "viewer" && <a className="button small" href="/app/quick-support">Quick support</a>}<Button aria-pressed={thumbnails} onClick={() => setThumbnails(!thumbnails)}>{thumbnails ? "List view" : "Thumbnails"}</Button><Status>{rows.length} shown</Status></div></div>
+      <div className="workspace-heading"><div><h2>Managed devices</h2><span className="muted">Select a computer to expand its details and tools.</span></div><div className="fleet-display-actions">{snapshot.role !== "viewer" && <a className="button small" href="/app/quick-support">Quick support</a>}<Button aria-pressed={thumbnails} onClick={() => setThumbnails(!thumbnails)}>{thumbnails ? "List view" : "Thumbnails"}</Button><Status>{rows.length} shown</Status></div></div>
       <div className="fleet-filters">
         <label className="search-field"><span className="sr-only">Search devices</span><Icon name="search"/><input aria-label="Search devices" value={search} maxLength={160} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Search name, computer, group…" autoComplete="off"/></label>
         <label><span className="sr-only">Device status</span><select aria-label="Device status" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}><option value="all">All statuses</option><option value="online">Online</option><option value="offline">Offline</option><option value="attention">Needs attention</option></select></label>
         <label><span className="sr-only">Device group</span><select aria-label="Device group" value={group} onChange={(event) => { setGroup(event.target.value); setPage(1); }}><option value="all">All groups</option>{groups.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
         {(search||status!=="all"||group!=="all")&&<Button className="fleet-clear-filters" onClick={clearFilters}>Clear filters</Button>}
       </div>
-      {thumbnails ? <div className="preview-grid">{rows.map(device => <article className="preview-card" key={device.id}><button className="device-name" onClick={() => controller?.select(device.id)}><strong>{device.name}</strong><Status tone={device.online ? "good" : "neutral"}>{device.online ? "Online" : device.readiness?.serviceOnline ? "Service online · no desktop" : "Offline"}</Status></button><DevicePreview device={device} controller={controller} permission={reason(device)}/><div className="preview-controls"><Button title={reason(device,true)} disabled={!!reason(device,true) || !controller} onClick={() => controller?.openViewer(device.id)}>Connect</Button><Button title={reason(device)} disabled={!!reason(device) || !controller} onClick={() => controller?.openViewer(device.id,true)}>View only</Button></div>{reason(device,true) && <p className="permission-feedback">{reason(device,true)}</p>}</article>)}</div> : <div className="table-wrap"><table className="fleet-table"><thead><tr><th>Device</th><th>Status</th><th>Groups</th><th>Agent</th><th>Last seen</th><th><span className="sr-only">Connect</span></th></tr></thead><tbody>
-        {rows.map((device) => <tr key={device.id} className={snapshot.selectedId === device.id ? "selected" : ""}>
-          <td><button className="device-name" onClick={() => controller?.select(device.id)} aria-label={`Details for ${device.name}`}><span className={`computer-avatar ${device.online ? "online" : ""}`}><Icon name="monitor"/></span><span><strong>{device.name}</strong><small>{device.hostname || device.platform || "Waiting for first connection"}</small></span></button>{(reason(device,true)||reason(device)) && <small className="permission-feedback">{reason(device,true)||reason(device)}</small>}</td>
+      {active&&selected&&!rows.some(d=>d.id===selected.id)&&<div className="fleet-selection-outside"><p className="muted">Selected device outside the current filters</p>{detail(selected)}</div>}
+      {thumbnails ? <div className="preview-grid">{rows.map(device => <Fragment key={device.id}><article className="preview-card"><button className="device-name" id={"fleet-device-"+device.id} onClick={() => toggleDevice(device)} aria-label={`Details for ${device.name}`} aria-expanded={snapshot.selectedId===device.id}><strong>{device.name}</strong><Status tone={device.online ? "good" : "neutral"}>{device.online ? "Online" : device.readiness?.serviceOnline ? "Service online · no desktop" : "Offline"}</Status></button><DeviceResourceSummary device={metricsByDevice.get(device.id)} report={analytics.report}/><DevicePreview device={device} controller={controller} permission={reason(device)}/><div className="preview-controls"><Button title={reason(device,true)} disabled={!!reason(device,true) || !controller} onClick={() => controller?.openViewer(device.id)}>Connect</Button><Button title={reason(device)} disabled={!!reason(device) || !controller} onClick={() => controller?.openViewer(device.id,true)}>View only</Button></div>{reason(device,true) && <p className="permission-feedback">{reason(device,true)}</p>}</article>{active&&snapshot.selectedId===device.id&&<div className="fleet-preview-detail">{detail(device)}</div>}</Fragment>)}</div> : <div className="table-wrap"><table className="fleet-table"><thead><tr><th>Device</th><th>Status</th><th>Groups</th><th>Agent</th><th>Last seen</th><th><span className="sr-only">Connect</span></th></tr></thead><tbody>
+        {rows.map((device) => <Fragment key={device.id}><tr className={snapshot.selectedId === device.id ? "selected" : ""}>
+          <td><button className="device-name" id={"fleet-device-"+device.id} onClick={() => toggleDevice(device)} aria-label={`Details for ${device.name}`} aria-expanded={snapshot.selectedId===device.id}><span className={`computer-avatar ${device.online ? "online" : ""}`}><Icon name="monitor"/></span><span><strong>{device.name}</strong><small>{device.hostname || device.platform || "Waiting for first connection"}</small></span></button><DeviceResourceSummary device={metricsByDevice.get(device.id)} report={analytics.report}/>{(reason(device,true)||reason(device)) && <small className="permission-feedback">{reason(device,true)||reason(device)}</small>}</td>
           <td><Status tone={device.online ? "good" : "neutral"}>{device.online ? "Online" : device.readiness?.serviceOnline ? "Service online · no desktop" : "Offline"}</Status></td>
           <td><span className="group-tags">{device.groups?.length ? device.groups.map((item) => <span key={item.id}>{item.name}</span>) : <span className="muted">Ungrouped</span>}</span></td>
           <td><span className="agent-version">{device.agentVersion || "Not reported"}</span>{device.updateAvailable && <span className="update-label">Update available</span>}</td>
           <td className="last-seen">{formatTime(device.lastSeenAt)}</td>
           <td onDoubleClick={event => event.stopPropagation()}><div className="fleet-row-actions"><Button className="small" title={reason(device)} disabled={!!reason(device) || !controller} onClick={event => { event.stopPropagation(); controller?.openViewer(device.id, true); }}>View only</Button><Button className="small connect-button" title={reason(device,true)} disabled={!!reason(device,true) || !controller} onClick={(event) => { event.stopPropagation(); controller?.openViewer(device.id); }}><Icon name="sessions"/><span>Connect</span></Button></div></td>
-        </tr>)}
+        </tr>{active&&snapshot.selectedId===device.id&&<tr className="fleet-inline-detail"><td colSpan={6}>{detail(device)}</td></tr>}</Fragment>)}
       </tbody></table></div>}
       {!rows.length && <Empty title={snapshot.loading ? "Loading your devices…" : search || status !== "all" || group !== "all" ? "No devices match" : "No enrolled devices"}>{!snapshot.loading && (search || status !== "all" || group !== "all" ? "Try a different search or filter." : "Enroll a computer to begin remote support.")}</Empty>}
       {!rows.length&&!snapshot.loading&&!search&&status==="all"&&group==="all"&&snapshot.role==="administrator"&&<div className="fleet-empty-action"><Button className="primary" title={permissionReason(permissions,"enrollment",{administrator:true})} disabled={!controller||!!permissionReason(permissions,"enrollment",{administrator:true})} onClick={()=>controller?.enroll()}><Icon name="plus"/>Enroll your first computer</Button></div>}

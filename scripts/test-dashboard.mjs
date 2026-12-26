@@ -101,3 +101,32 @@ assert.equal(resetDisabled(renderRepairDrawer({...repairDevice,online:false},{op
 assert.ok(operationsOnly.includes('Diagnose</button>'));
 console.log('Repair controls: operation-specific plan permission, view-only/device denial, offline denial and separate diagnosis passed.');
 
+
+const expanded = renderDashboard({...sample, selectedId:"test-device"});
+assert.match(expanded,/class="fleet-inline-detail"/);
+assert.match(expanded,/class="device-inline-panel"/);
+assert.match(expanded,/aria-expanded="true"/);
+assert.doesNotMatch(expanded,/class="device-drawer"/);
+assert.doesNotMatch(fleet,/class="fleet-inline-detail"/);
+assert.match(fleet,/aria-label="Fleet analytics"/);
+const {renderDeviceAnalytics,renderResourceSummary,renderFleetAnalyticsSummary}=await import("../dist/dashboard-tests/fixture.js");
+const reportTime=Date.now();
+const report={generatedAt:reportTime,targetVersion:"2.6.21",historyDeviceId:"test",historyDays:7,devices:[{id:"test",name:"Test device",online:true,lastSeenAt:reportTime,agentVersion:"2.6.21",updateStatus:"completed",collectedAt:reportTime,healthAt:reportTime,cpuPercent:0,memoryPercent:78,disks:[{name:"C:",usedPercent:92}],uptimeSeconds:1000,health:"healthy",windowsUpdate:{rebootRequired:false,collectedAt:reportTime,lastSuccessfulInstall:null}}],versions:[{version:"2.6.21",count:1}],updates:{completed:1},history:[{deviceId:"test",name:"Test device",lastContactAt:reportTime-600000,resumedAt:reportTime}],quality:[{deviceId:"test",name:"Test device",at:reportTime,fps:30,latencyMs:42,lossPercent:0},{deviceId:"another",name:"Another device",at:reportTime,fps:118,latencyMs:987}]};
+const analytics=renderDeviceAnalytics(report,"test");
+for(const label of ["CPU utilization","Memory usage","Storage used","System uptime","Windows Update","Connection quality","42 ms","0%","Offline history (1)","Connection history (1)","No reboot flag reported"])assert.ok(analytics.includes(label),label);
+assert.ok(!analytics.includes("987 ms"),"Another device's connection history leaked");
+assert.ok(!renderDeviceAnalytics({...report,historyDeviceId:"another"},"test").includes("42 ms"),"Previous device history leaked during selection");
+assert.match(renderResourceSummary(report,"test"),/CPU <b>0%<\/b>/);
+assert.match(renderResourceSummary({...report,devices:[{...report.devices[0],online:false}]},"test"),/Stale/);
+assert.match(renderResourceSummary({...report,devices:[]},"test"),/Performance not reported/);
+assert.match(renderFleetAnalyticsSummary(report),/Version distribution/);
+console.log("Integrated device view: in-row details, scoped history, genuine zero measurements, stale and unknown states, fleet summary.");
+
+const mediaHealthSource=adminUiDefinition.controller.match(/function relayMediaHealth\(health,frameVerified,nativeSummary\)\{[\s\S]*?\n  \}/)?.[0];
+assert.ok(mediaHealthSource,"Missing explicit relay media health classification");
+const mediaHealth=new Function(mediaHealthSource+";return relayMediaHealth;")();
+assert.equal(mediaHealth({configured:true,publisherReady:true},false,"Capture 0×0").label,"Waiting for video");
+assert.equal(mediaHealth({configured:true,publisherReady:true},true,"Capture 1920×1080").label,"Streaming");
+assert.equal(mediaHealth({configured:true,publisherReady:true,localPaused:true},true,"Old frame").label,"Paused");
+assert.equal(mediaHealth({configured:true,warmStandby:true,publisherReady:true},false,"No active video").label,"Warm standby");
+console.log("Relay health labels distinguish connection readiness from an actual displayed frame.");

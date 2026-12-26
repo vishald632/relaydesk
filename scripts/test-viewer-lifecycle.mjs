@@ -106,6 +106,23 @@ for (const status of [500, 502, 503, undefined]) {
   check(h.element("adaptiveState").textContent === "Stable", "Static content has a stable status, not a false freeze error");
 }
 {
+  const h = harness(), reports=[];
+  h.context.reportViewerConnection=(ctx,code,detail)=>{if(code==="quality_sample")reports.push(detail)};
+  const video={id:"inbound-video",type:"inbound-rtp",kind:"video",timestamp:1000,framesDecoded:10,framesPerSecond:30,bytesReceived:1000,packetsLost:2,packetsReceived:50,frameWidth:1920,frameHeight:1080};
+  h.samples=new Map([["video",video],["pair",{type:"candidate-pair",state:"succeeded",nominated:true,currentRoundTripTime:.045}]]);
+  await h.context.updateRealtimeStats(h.ctx);
+  check(h.element("streamPacketLoss").textContent==="—"&&reports.length===0,"First RTP sample cannot establish interval packet loss");
+  h.advance(2000);video.timestamp+=2000;video.packetsReceived+=98;video.packetsLost+=2;video.framesDecoded+=60;video.bytesReceived+=5000;
+  await h.context.updateRealtimeStats(h.ctx);
+  check(reports.length===1&&reports[0].fps===30&&reports[0].latencyMs===45&&reports[0].lossPercent===2,"Reports measured FPS, transport RTT, interval packet loss");
+  h.advance(2000);video.timestamp+=2000;video.packetsReceived+=100;video.framesDecoded+=60;video.bytesReceived+=5000;
+  await h.context.updateRealtimeStats(h.ctx);
+  check(reports.length===1&&h.element("streamPacketLoss").textContent==="0.00%","Actual zero loss remains measured and reporting is throttled");
+  h.advance(60000);video.timestamp+=60000;delete video.packetsLost;video.framesDecoded+=60;
+  await h.context.updateRealtimeStats(h.ctx);
+  check(reports.length===2&&!Object.hasOwn(reports[1],"lossPercent")&&h.element("streamPacketLoss").textContent==="—","Missing browser packet counters remain unavailable");
+}
+{
   const h = harness(); h.ctx.pc.relaydeskFrameReported=false; h.element("realtimeScreen").videoWidth = 0; h.element("realtimeScreen").readyState = 0;
   await h.context.updateRealtimeStats(h.ctx); h.advance(16_000); await h.context.updateRealtimeStats(h.ctx);
   check(h.ctx.reconnecting && h.ctx.subscriberRecoveryCount === 1, "No first video frame triggers bounded subscriber recovery");
@@ -153,11 +170,19 @@ function dashboardFunction(name) {
   return line;
 }
 {
-  const h = harness(); h.context.setHealth = () => {};
+  const h = harness(); const healthStates = {}; h.context.setHealth = (prefix, name) => { healthStates[prefix] = name; };
   h.context.updateControlState = control => { h.state.controlMode = control?.mode || "available"; };
+  const mediaHealthSource = pageSource.match(/  function relayMediaHealth\([\s\S]*?\n  }/)[0];
+  vm.runInContext(mediaHealthSource, h.context);
   vm.runInContext(dashboardFunction("renderHealth"), h.context);
   h.context.renderHealth({ controllerOnline: true, agentOnline: true, configured: true, updateAvailable: false });
   check(h.state.controlMode === "controller", "Partial overview health cannot reset authoritative control ownership");
+  h.ctx.pc.relaydeskFrameReported = false;
+  h.context.renderHealth({ controllerOnline: true, agentOnline: true, configured: true, publisherReady: true, updateAvailable: false });
+  check(healthStates.relay === "Waiting for video", "Publisher readiness alone is not streaming");
+  h.ctx.pc.relaydeskFrameReported = true;
+  h.context.renderHealth({ controllerOnline: true, agentOnline: true, configured: true, publisherReady: true, updateAvailable: false });
+  check(healthStates.relay === "Streaming", "Verified displayed frame supports streaming status");
   vm.runInContext(dashboardFunction("selectDevice"), h.context);
   const streamAction = h.state.streamAction; h.context.selectDevice(h.ctx.deviceId);
   check(h.state.streamAction === streamAction && h.ctx.pc.closed === 0, "Selecting the same device does not reset its active viewer");

@@ -8,7 +8,7 @@ type Stage = {samples:number;medianMs:number|null;p95Ms:number|null};
 type Summary = {sampleSize:number;sampleCapped:boolean;days:number;firstFrame:Stage;inputReady:Stage;monitorFrame:Stage;reconnect:Stage;reconnectStarted:number;monitorTimeouts:number;monitorRejected:number};
 const duration = (ms:number|null) => ms === null ? "—" : (ms/1000).toFixed(2) + " s";
 
-export function DiagnosticsWorkspace({ devices, controller, active }: { devices: Device[]; controller: DashboardController | null; active: boolean }) {
+export function DiagnosticsWorkspace({ devices, controller, active }: { devices: Device[]; controller: DashboardController | null; active: boolean; workspaceId?:string }) {
   const [filter, setFilter] = useState("");
   const selected = devices.find((device) => device.id === filter);
   const [summary,setSummary]=useState<Summary|null>(null);
