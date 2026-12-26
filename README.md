@@ -2,7 +2,7 @@
 
 Source for RelayDesk remote support.
 
-The reviewed consolidation candidate preserves dashboard 2.5.51 and the controlled-test Windows agent 2.6.21. See [the release baseline and rollback procedure](docs/releases/consolidated-baseline-2026-12-25.md). The Windows test build is not production-signing qualification.
+The reviewed consolidation candidate preserves dashboard 2.5.51 and the controlled-test Windows agent 2.6.21. See [the release baseline and rollback procedure](docs/releases/consolidated-baseline-2026-12-25.md). The Windows test build is not production-signing qualification. The next controlled-test candidate is agent 2.6.22 with dashboard 2.5.51; follow the [instant-connect pilot checklist](docs/releases/instant-connect-pilot-2.6.22.md) before public rollout.
 
 ## Development
 

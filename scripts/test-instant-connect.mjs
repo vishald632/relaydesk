@@ -34,7 +34,7 @@ assert.ok(Number(signals.at(-1).headers['x-relaydesk-signal-expires'])<=Date.now
 assert.equal((await request('/api/admin/fleet-signal',{cookie:b.cookie,headers:signalHeaders})).status,200);
 assert.equal(signals.at(-1).name,'fleet:'+b.workspaceId);
 sqlite.prepare("UPDATE devices SET last_seen_at=? WHERE id=?").run(now-100000,alpha);
-const heartbeat=await request('/api/agent/heartbeat?agentId='+alpha,{method:'POST',headers:agentHeaders,body:{hostname:'ALPHA',agentVersion:'2.6.21',platform:'windows',diagnostics:{autoHd:{state:'prepared',detail:'Local engine ready'}}}});
+const heartbeat=await request('/api/agent/heartbeat?agentId='+alpha,{method:'POST',headers:agentHeaders,body:{hostname:'ALPHA',agentVersion:'2.6.22',platform:'windows',diagnostics:{autoHd:{state:'prepared',detail:'Local engine ready'}}}});
 assert.equal(heartbeat.status,200,await heartbeat.clone().text());
 const notice=signals.find(s=>s.url.endsWith('/notify')&&s.name==='fleet:'+a.workspaceId);
 assert.deepEqual(JSON.parse(notice.body),{type:'fleet.changed'});

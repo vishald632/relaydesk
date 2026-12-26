@@ -9,6 +9,12 @@ const root=resolve(import.meta.dirname,'..');
 const state={schemaVersion:1,accountId:previewAccount,workerName:'relaydesk-preview-a1b2c3d4',previewName:'review',resourceName:'relaydesk-preview-a1b2c3d4',databaseId:'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',origin:'https://review-relaydesk-preview-a1b2c3d4.fixture.workers.dev',bucketReady:true,keysCreated:true,deployed:true};
 const secrets={RELAYDESK_SECURITY_KEY:Buffer.alloc(32,47).toString('base64url'),BOOTSTRAP_TOKEN:'b'.repeat(64)};
 validatePreviewResources(state);validatePreviewSecrets(secrets);
+const mediaFixture={REALTIME_SFU_APP_ID:'preview-sfu-fixture',REALTIME_SFU_BEARER_TOKEN:'fixture-sfu-token',REALTIME_TURN_KEY_ID:'preview-turn-fixture',REALTIME_TURN_API_TOKEN:'fixture-turn-token'};
+validatePreviewSecrets({...secrets,...mediaFixture});
+assert.throws(()=>validatePreviewSecrets({...secrets,REALTIME_SFU_APP_ID:mediaFixture.REALTIME_SFU_APP_ID}));
+assert.throws(()=>validatePreviewSecrets({...secrets,...mediaFixture,REALTIME_TURN_API_TOKEN:' '}));
+assert.throws(()=>validatePreviewSecrets({...secrets,...mediaFixture,UNREVIEWED_SECRET:'fixture'}));
+
 validatePreviewBuildBranch({WORKERS_CI:'1',WORKERS_CI_BRANCH:'release/isolated-previews'});
 validatePreviewBuildBranch({WORKERS_CI:'1',WORKERS_CI_BRANCH:'release/dashboard-review'});
 validatePreviewBuildBranch({WORKERS_CI:'1',WORKERS_CI_BRANCH:'release/startup-relay-recovery'});

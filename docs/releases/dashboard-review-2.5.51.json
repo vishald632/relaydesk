@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "dashboard": "2.5.51",
-  "agent": "2.6.21",
+  "agent": "2.6.22",
   "baseCommit": "141db10c779e9ac913051af5b0a78488960d9225",
   "reviewBranch": "release/customer-launch-ux-20261225",
   "previewWorker": "relaydesk-preview-3c7bd3fb",
@@ -30,7 +30,7 @@
     {
       "path": "README.md",
       "encoding": "text-lf",
-      "sha256": "55b6fd375e0466ba03a41bd4b5998d0074e3c450b72e9d8e84d233dd085d5fab"
+      "sha256": "202eac73c5db76096e3b6631928255af940febf3fce8fcca88e19d625189cd59"
     },
     {
       "path": "Review-Local.cmd",
@@ -60,12 +60,12 @@
     {
       "path": "agent/windows-native/Build-RelayDeskTestMsi.ps1",
       "encoding": "text-lf",
-      "sha256": "cbcbefa7eb168b4e9c32a5d7244a6c393c651b1d0f7026a18fbea71f0edd05eb"
+      "sha256": "7de2e6856453e3ebf8e48057c5d0671d278269260879ca52eb506e873513a38c"
     },
     {
       "path": "agent/windows-native/Directory.Build.props",
       "encoding": "text-lf",
-      "sha256": "df5e576b12f4b2b5d0f74c1b236f282785628c97dee2f91f88558c9dc723e091"
+      "sha256": "f6aad4e02807fd173d7696b51742dc13e1e9d920a09f3a03399f5d21b0f11d16"
     },
     {
       "path": "agent/windows-native/Install-HostViewer.ps1",
@@ -145,7 +145,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Core/RelayDeskApiClient.cs",
       "encoding": "text-lf",
-      "sha256": "c5843bdc41969434a5d3b4b28fc35936399eab2c6225dcfe3ee49b68c73e5b31"
+      "sha256": "27115a82be494eccf212ba58cbad8c6c74428788d97a802ec82abc8ea8598ca1"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Core/SecureConfigStore.cs",
@@ -170,7 +170,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/AgentRuntime.cs",
       "encoding": "text-lf",
-      "sha256": "cece708383474a2aec6876350800584e4fe856b638b5b5dc19c437cd2165f6f3"
+      "sha256": "e071b26c512019f361bcd5eae893e9e0690b358b80bcbe81bf1851868a48a088"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/CloudflareRealtimePublisher.cs",
@@ -395,7 +395,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Bootstrap/Bootstrap.cs",
       "encoding": "text-lf",
-      "sha256": "5278adcd6d75614dd458818d3f1ed6cb02a3a883f25ff850ba43d527a97ee49c"
+      "sha256": "df5a26fd73679b4c79b1e5d214d51ee875463615083c7d3ca84e80a5e8ccc962"
     },
     {
       "path": "agent/windows-native/RelayDesk.Host.Viewer/Program.cs",
@@ -415,7 +415,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Setup/Program.cs",
       "encoding": "text-lf",
-      "sha256": "20f1f392d5d5bba50e48ddd4c43a5b78a81e8cb1a9b465f692e4afd4b98da4ee"
+      "sha256": "577115b4d7a5d4961288fd3511605d0241ad5a067b2cbed224d156a83c4d1caf"
     },
     {
       "path": "agent/windows-native/RelayDesk.Setup/RelayDesk.Setup.csproj",
@@ -445,7 +445,7 @@
     {
       "path": "agent/windows-native/build-msi.ps1",
       "encoding": "text-lf",
-      "sha256": "216dcf0fa101c390d31279c29b7acc1bfec52c2b877e6dbe337cba57274237b9"
+      "sha256": "b3ff394732d41e02897600c4746b8a1f3b04f998da28126d1ee7da7cf0727da6"
     },
     {
       "path": "agent/windows-native/build-release.ps1",
@@ -455,12 +455,12 @@
     {
       "path": "agent/windows-native/install-native-agent.ps1",
       "encoding": "text-lf",
-      "sha256": "e475db67774fa8f6111423538dff0f0bf6a2aa2ffeee2a96f43cfbafd8621782"
+      "sha256": "21c2a48968bca512016c60052b441b9eaae10128ba0d43a0d226014d94e98299"
     },
     {
       "path": "agent/windows-native/installer/RelayDesk.wxs",
       "encoding": "text-lf",
-      "sha256": "8c3139979fde5e472ced41fc505174c0597a9d088d2b721350f5b3bbf0220182"
+      "sha256": "22c62b5c0def30ec4f3c1f82f64dec437be8bc966b6ede76bbb64b039f3aef13"
     },
     {
       "path": "agent/windows-native/release-gates.json",
@@ -470,7 +470,7 @@
     {
       "path": "agent/windows-native/test-windows-vm.ps1",
       "encoding": "text-lf",
-      "sha256": "cef3f4d6eb3981b78e47c374fd373fb020c4ee62d5f40a41cf7b9121346bb207"
+      "sha256": "80a646e9bfa05b8ec3c02b7e1415766d09cd9658930d607ce111260162caea86"
     },
     {
       "path": "agent/windows-node/README.md",
@@ -516,6 +516,11 @@
       "path": "docs/releases/hotfix-2.5.50.md",
       "encoding": "text-lf",
       "sha256": "2751e4f49e12826476bc6af2578be38a19b1edb0db817054e9ed5ac569a0b693"
+    },
+    {
+      "path": "docs/releases/instant-connect-pilot-2.6.22.md",
+      "encoding": "text-lf",
+      "sha256": "608dee815b65d4c30cf276b2178b5b865d30f3db9bc25b0156e2d07a09fca334"
     },
     {
       "path": "docs/releases/razorpay-launch.md",
@@ -1095,7 +1100,7 @@
     {
       "path": "scripts/dashboard-review.mjs",
       "encoding": "text-lf",
-      "sha256": "8c58ab45dd9a161aa1d88d3cf10ca836f14c1a38087c3e19bcd78ff214fde605"
+      "sha256": "665e09728571ddb1fdd185defc0cc2aa5cb9ec4fdab728e42d6f23d1e2f8ff51"
     },
     {
       "path": "scripts/deploy-account-email.ps1",
@@ -1215,12 +1220,12 @@
     {
       "path": "scripts/prepare-release-metadata.mjs",
       "encoding": "text-lf",
-      "sha256": "2b8e63955b1d0e78a91f1d9ec2bd460e132b43a3268bf7348d62b29847ff60ce"
+      "sha256": "33d67ee1f371597f1e88e237b14ea21a8ffb53f988923fe554641e0ab3d07241"
     },
     {
       "path": "scripts/preview-environment.mjs",
       "encoding": "text-lf",
-      "sha256": "0e0d281460c6d502f1937df157435884a8c959f578282f5f18dfe1a546b6730c"
+      "sha256": "f075f256aeff7ad1b46d5d4c771400ca20b408bac6a671e611d26af5c683cf40"
     },
     {
       "path": "scripts/quick-support-browser-check.mjs",
@@ -1370,7 +1375,7 @@
     {
       "path": "scripts/test-instant-connect.mjs",
       "encoding": "text-lf",
-      "sha256": "81a7a825b4ad4fe6c09d3f4bb764eeac6dc852ae0e61cdc613bc84743def9fd8"
+      "sha256": "cd10bde2d0fbb2b885f81778dc6d4661989414e881362df039136d504af10127"
     },
     {
       "path": "scripts/test-live-input.mjs",
@@ -1425,7 +1430,7 @@
     {
       "path": "scripts/test-preview-config.mjs",
       "encoding": "text-lf",
-      "sha256": "3d0a079206e64ce356441da2936054a46470b9f957ea483dbe7e798be7d34301"
+      "sha256": "d32d033f4cda4214ea4ec593e42187446298e08dbbbd043cce6b7e7bb8661fe1"
     },
     {
       "path": "scripts/test-private-pilot.mjs",
@@ -1610,7 +1615,7 @@
     {
       "path": "scripts/test-viewer-window.mjs",
       "encoding": "text-lf",
-      "sha256": "aed6e55f5bcbaa383081833ad2fb7a2e09d22cedeff93d307b8d5793326ecfd8"
+      "sha256": "bf0751c70f713d8b33c3ded63e71a495f923dfca5bfa4a99d7a5a19abd0e8b8d"
     },
     {
       "path": "scripts/test-viewer-workspace.mjs",
@@ -2025,7 +2030,7 @@
     {
       "path": "worker/release-metadata.js",
       "encoding": "text-lf",
-      "sha256": "2688f5fa64e971daba72b27bce19717fc78c0498b58866d158357436b6a4ab32"
+      "sha256": "9d1464ea10368e88236f63f618413b138811be92cb9cee8177f79ef16c37db6a"
     },
     {
       "path": "worker/release-qualification.js",
