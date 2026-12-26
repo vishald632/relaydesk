@@ -272,6 +272,50 @@ for (const warmResume of [false,true]) {
   check(h.requests.some(r=>r.body?.preparedSessionId==='prepared-one'),'The subscription consumes the prepared receiving session');
   check((h.ctx.startupTimes.browser_transport_ready!==undefined)!==warmResume,'Only cold starts use the parallel transport; warm reconnect keeps its shorter media path');
 }
+// Warm readiness is a performance hint only. The real subscribe request is
+// always made, and only a confirmed pre-allocation 409 can trigger a retry.
+{
+  const h=harness();h.ctx.warmResume=true;
+  h.context.notePublisherSignal(h.ctx,{type:"publisher.changed",generation:1,ready:true});
+  await h.context.connectRealtime(h.ctx);
+  check(!h.requests.some(r=>r.path.includes("/state")),"Fresh generation-matched warm notice skips the extra readiness poll");
+  check(h.requests.some(r=>r.path.endsWith("/subscribe")&&!r.body.prepareOnly)&&h.requests.some(r=>r.path.endsWith("/answer")),"A readiness notice never replaces authorized media subscription or negotiation");
+  check(Number.isFinite(h.ctx.startupTimes.publisher_ready_hint)&&Number.isFinite(h.ctx.startupTimes.subscriber_session_prepared),"Warm startup measures notification and receiver preparation separately");
+}
+for(const reason of ["wrong-generation","stale","not-ready","cold","already-viewed"]){
+  const h=harness();h.ctx.warmResume=reason!=="cold";
+  h.context.notePublisherSignal(h.ctx,{type:"publisher.changed",generation:reason==="wrong-generation"?2:1,ready:true});
+  if(reason==="stale")h.advance(2001);
+  if(reason==="not-ready")h.context.notePublisherSignal(h.ctx,{type:"publisher.changed",generation:1,ready:false});
+  if(reason==="already-viewed")h.ctx.startupTimes={first_frame:10};
+  await h.context.connectRealtime(h.ctx);
+  check(h.requests.some(r=>r.path.includes("/state")),"Readiness poll retained for "+reason);
+  check(h.ctx.startupTimes.publisher_ready_hint===undefined,"No fast-path timing reported for "+reason);
+}
+for(const fallback of ["ready","paused","denied","other-conflict"]){
+  const h=harness();h.ctx.warmResume=true;
+  h.context.notePublisherSignal(h.ctx,{type:"publisher.changed",generation:1,ready:true});
+  let attempts=0;const standard=h.api;
+  h.api=async(path,options)=>{
+    if(path.includes("/state")&&fallback==="paused")return {generation:1,localPaused:true,desiredActive:false};
+    if(path.endsWith("/subscribe")&&!JSON.parse(options.body).prepareOnly&&++attempts===1){
+      if(fallback==="denied")throw problem(403,"Forbidden");
+      if(fallback==="other-conflict")throw problem(409,"The viewer expired");
+      throw problem(409,"The realtime agent is still preparing the screen stream.");
+    }
+    return standard(path,options);
+  };
+  if(fallback==="ready"){
+    await h.context.connectRealtime(h.ctx);
+    check(attempts===2&&h.requests.some(r=>r.path.includes("/state")),"A false positive uses fresh readiness polling, then retries once");
+    const subs=h.requests.filter(r=>r.path.endsWith("/subscribe")&&!r.body.prepareOnly);
+    check(subs.every(r=>r.body.preparedSessionId==="subscriber-2"),"Safe retry reuses the same prepared session rather than creating an extra one");
+  }else{
+    await assert.rejects(h.context.connectRealtime(h.ctx));
+    check(attempts===1,"No media retry after "+fallback);
+    check(!h.requests.some(r=>r.path.endsWith("/answer")),"No negotiation after "+fallback);
+  }
+}
 // Deterministic network timing fixture: compare identical 6s publisher and 3s
 // browser candidate waits. This verifies overlap, not production speed.
 const flush=async()=>{for(let i=0;i<100;i++)await Promise.resolve()};
@@ -341,6 +385,7 @@ for(const mode of ['connect','view','denied','viewer','closed']){
   h.context.videoPlaybackDiagnostics(h.ctx,{bytesReceived:50,framesDecoded:2,secret:'not exported',candidateUrl:'not exported'});
   const report=h.context.window.relaydeskVideoDiagnostics;
   check(report.dashboardVersion===DASHBOARD_VERSION&&report.viewport.width===390&&report.inbound.framesDecoded===2,'Download diagnostics include current dashboard version, viewport and decoder evidence');
+  check(report.connectionPipeline==='warm-signal-v1'&&report.reportedAgentVersion===null,'Download identifies the pipeline; unknown agent version is not guessed');
   check(!JSON.stringify(report).includes('not exported'),'Playback diagnostics use an allowlist of safe counters');
 }
 {

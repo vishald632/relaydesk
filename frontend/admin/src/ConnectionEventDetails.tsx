@@ -1,7 +1,7 @@
 import type { ConnectionEvent } from "./types";
 
 const startupLabels: Record<string, string> = {
-  security_session: "Security session", viewer_bootstrap: "Device loaded", start_requested: "Start requested", start_accepted: "Start accepted", publisher_ready: "Publisher ready", subscribed: "SFU subscribed",
+  security_session: "Security session", viewer_bootstrap: "Device loaded", start_requested: "Start requested", start_accepted: "Start accepted", subscriber_session_prepared: "Receiving session prepared", publisher_ready_hint: "Agent readiness signal received", publisher_hint_fallback: "Readiness signal fallback", publisher_ready: "Publisher ready", subscribed: "SFU subscribed",
   browser_candidates_ready: "Network candidates ready", answer_accepted: "Answer accepted", first_frame: "First screen",
 };
 

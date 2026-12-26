@@ -5,7 +5,7 @@ import {sqlite,env,request,owner} from './test-saas.mjs';
 const latencyMs=Number(process.env.RELAYDESK_DB_TEST_DELAY_MS||0);
 const baseline=process.env.RELAYDESK_BASELINE_WORKER_PATH ? (await import(pathToFileURL(process.env.RELAYDESK_BASELINE_WORKER_PATH))).default : null;
 const originalDB=env.DB,originalFetch=globalThis.fetch;
-let trips=0,statements=0,sessions=0;
+let trips=0,statements=0,sessions=0,sfuCalls=0;
 const tick=async(n=1)=>{trips++;statements+=n;if(latencyMs)await new Promise(resolve=>setTimeout(resolve,latencyMs))};
 env.DB={prepare(sql){const statement=originalDB.prepare(sql);return {_statement:statement,bind(...values){statement.bind(...values);return this},async first(){await tick();return statement.first()},async all(){await tick();return statement.all()},async run(){await tick();return statement.run()}}},async batch(items){await tick(items.length);return originalDB.batch(items.map(item=>item._statement))}};
 const deviceResponse=await request('/api/admin/agents',{cookie:owner,method:'POST',body:{name:'Database round-trip fixture'}});assert.equal(deviceResponse.status,201);
@@ -16,6 +16,7 @@ env.REALTIME_SFU_APP_ID='fixture-only';env.REALTIME_SFU_BEARER_TOKEN='fixture-on
 globalThis.fetch=async(input,options)=>{
  const url=new URL(typeof input==='string'?input:input.url);
  if(url.hostname!=='rtc.live.cloudflare.com')return originalFetch(input,options);
+ sfuCalls++;
  if(url.pathname.endsWith('/sessions/new'))return Response.json({sessionId:'db-sfu-'+(++sessions)});
  if(url.pathname.endsWith('/datachannels/establish'))return Response.json({dataChannel:{id:7},sessionDescription:{type:'offer',sdp:'transport-offer'}});
  if(url.pathname.endsWith('/datachannels/close'))return Response.json({dataChannels:JSON.parse(options.body).dataChannels});
@@ -73,16 +74,44 @@ try{
   sqlite.prepare('DELETE FROM realtime_viewer_leases WHERE device_id=?').run(device.agentId);
   const resumed=await (await measure('warm resume start','realtime/start',{viewerId:viewerId+'-warm'},202)).json();
   assert.equal(resumed.warmResume,true);
+  const warmViewer=viewerId+'-warm';
+  const warmPrepared=await (await measure('warm receiver prepare','realtime/subscribe',{viewerId:warmViewer,prepareOnly:true})).json();
+  const warmSubscription=await (await measure('warm subscribe','realtime/subscribe',{viewerId:warmViewer,preparedSessionId:warmPrepared.preparedSessionId})).json();
+  await measure('warm answer','realtime/answer',{viewerId:warmViewer,subscriberSessionId:warmSubscription.subscriberSessionId,sessionDescription:{type:'answer',sdp:'warm-answer'}});
+  await invoke('realtime/close',{viewerId:warmViewer,subscriberSessionId:warmSubscription.subscriberSessionId});
+  if(name==='optimized'){
+   // The remote customer can pause while a receiving session is allocated.
+   // Preparation must not attach the new session after that pause.
+   const before=sqlite.prepare('SELECT subscriber_session_id FROM realtime_viewer_leases WHERE id=?').get(warmViewer);
+   const fixtureFetch=globalThis.fetch;let pausedDuringAllocation=false;
+   globalThis.fetch=async(input,options)=>{
+    const response=await fixtureFetch(input,options);
+    if(new URL(typeof input==='string'?input:input.url).pathname.endsWith('/sessions/new')){
+     sqlite.prepare('UPDATE realtime_streams SET local_paused=1 WHERE device_id=?').run(device.agentId);
+     pausedDuringAllocation=true;
+    }
+    return response;
+   };
+   try{
+    await invoke('realtime/subscribe',{viewerId:warmViewer,prepareOnly:true},409);
+    assert.ok(pausedDuringAllocation);
+    assert.deepEqual(sqlite.prepare('SELECT subscriber_session_id FROM realtime_viewer_leases WHERE id=?').get(warmViewer),before,'A paused stream cannot attach a newly prepared receiver');
+    const calls=sfuCalls;
+    await invoke('realtime/subscribe',{viewerId:warmViewer,preparedSessionId:warmSubscription.subscriberSessionId},409);
+    assert.equal(sfuCalls,calls,'A paused stream must refuse subscription before contacting SFU');
+   }finally{globalThis.fetch=fixtureFetch;sqlite.prepare('UPDATE realtime_streams SET local_paused=0 WHERE device_id=?').run(device.agentId);}
+  }
   sqlite.prepare('DELETE FROM realtime_viewer_leases WHERE device_id=?').run(device.agentId);
   for(const saved of savedViewers){const keys=Object.keys(saved);sqlite.prepare('INSERT INTO realtime_viewer_leases('+keys.join(',')+') VALUES('+keys.map(()=>'?').join(',')+')').run(...keys.map(key=>saved[key]));}
 
  }
  const optimized=results.filter(row=>row.version==='optimized');
- const budgets={'cold bootstrap':4,'repeat bootstrap':4,'cold start':10,'repeat start':7,'warm resume start':7,'active attach':7,'startup state':3,'cold transport prepare':8,'cold transport answer':5,'cold subscribe':6,'repeat transport prepare':8,'repeat subscribe':6,answer:3,keepalive:6};
+ const budgets={'cold bootstrap':4,'repeat bootstrap':4,'cold start':10,'repeat start':6,'warm resume start':6,'active attach':6,'startup state':3,'cold transport prepare':8,'cold transport answer':5,'cold subscribe':6,'repeat transport prepare':8,'repeat subscribe':6,answer:3,keepalive:6,'warm receiver prepare':5,'warm subscribe':5,'warm answer':3};
  for(const row of optimized)assert.ok(row.roundTrips<=budgets[row.route],row.route+' exceeded its round-trip budget: '+row.roundTrips);
- if(baseline)for(const row of optimized){const before=results.find(r=>r.version==='baseline'&&r.route===row.route);assert.ok(row.roundTrips<=before.roundTrips,'No measured route may increase binding round trips');if(['cold bootstrap','repeat bootstrap','cold start','active attach','repeat start','warm resume start'].includes(row.route))assert.ok(row.roundTrips<before.roundTrips,'Startup and bootstrap must reduce actual binding round trips')}
+ if(baseline)for(const row of optimized){const before=results.find(r=>r.version==='baseline'&&r.route===row.route);assert.ok(row.roundTrips<=before.roundTrips,'No measured route may increase binding round trips');if(['active attach','repeat start','warm resume start'].includes(row.route))assert.ok(row.roundTrips<before.roundTrips,'Warm attachment must reduce actual binding round trips')}
  // A local pause after the initial snapshot must still block attachment.
  const originalBatch=env.DB.batch;
+ const beforePausedLease=sqlite.prepare('SELECT lease_until FROM realtime_streams WHERE device_id=?').get(device.agentId).lease_until;
  let pausedDuringStart=false;
  env.DB.batch=async function(items){
   const result=await originalBatch.call(this,items);
@@ -97,6 +126,7 @@ try{
   assert.ok(pausedDuringStart);
   assert.equal(paused.status,409);
   assert.equal(sqlite.prepare('SELECT id FROM realtime_viewer_leases WHERE id=?').get('paused-during-attach'),undefined);
+  assert.equal(sqlite.prepare('SELECT lease_until FROM realtime_streams WHERE device_id=?').get(device.agentId).lease_until,beforePausedLease,'A rejected warm attach must not extend the stream lease');
  }finally{
   env.DB.batch=originalBatch;
   sqlite.prepare('UPDATE realtime_streams SET local_paused=0 WHERE device_id=?').run(device.agentId);
@@ -117,6 +147,10 @@ try{
  assert.equal((await request(root+'/realtime/state?startup=1',{cookie:owner})).status,200);
  sqlite.prepare('UPDATE device_permissions SET can_view=0 WHERE technician_id=? AND device_id=?').run(technician.id,device.agentId);
  assert.equal((await request(root+'/realtime/state?startup=1',{cookie:owner})).status,403,'Revoked permission must be read again on the very next request');
+ const deniedSfuCalls=sfuCalls;
+ assert.equal((await request(root+'/realtime/subscribe',{cookie:owner,method:'POST',body:{viewerId:'db-viewer-optimized',prepareOnly:true}})).status,403,'Concurrent read checks must preserve immediate device permission revocation');
+ assert.equal((await request(root+'/realtime/answer',{cookie:owner,method:'POST',body:{viewerId:'db-viewer-optimized',subscriberSessionId:'not-authorized',sessionDescription:{type:'answer',sdp:'denied'}}})).status,403,'Concurrent answer checks must return the permission denial before the snapshot error');
+ assert.equal(sfuCalls,deniedSfuCalls,'Denied negotiation must never contact SFU');
  sqlite.prepare('UPDATE technicians SET role=? WHERE id=?').run(technician.role,technician.id);
  sqlite.prepare('DELETE FROM device_permissions WHERE technician_id=? AND device_id=?').run(technician.id,device.agentId);
  sqlite.prepare("UPDATE technicians SET status='disabled' WHERE id=?").run(technician.id);

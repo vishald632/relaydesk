@@ -263,6 +263,14 @@ async function dbWriteBatch(env,operations){
   try{return await database(env).batch(operations.map(op=>database(env).prepare(op.sql).bind(...op.values)))}finally{recordDatabaseTiming(env,"db_write",started,operations.length)}
 }
 
+// Start independent request-local reads together. Preserve the original denial
+// order and never act on a partial result. No grants survive the HTTP request.
+async function orderedReadResults(...reads) {
+  const results = await Promise.allSettled(reads);
+  for (const result of results) if (result.status === "rejected") throw result.reason;
+  return results.map(result => result.value);
+}
+
 async function dbReadBatch(env, operations) {
   const started = performance.now();
   try { return await database(env).batch(operations.map(op => database(env).prepare(op.sql).bind(...op.values))); }
@@ -1534,9 +1542,9 @@ async function createEnrollment(request, env, user) {
 }
 
 async function viewerBootstrap(env, user, deviceId) {
-  const device = await ownedDevice(env, user, deviceId);
+  const [device, license] = await orderedReadResults(ownedDevice(env, user, deviceId), saas(env).license(user.workspaceId));
   const realtime = await ensureRealtimeRow(env, deviceId);
-  const features=planFeatures((await saas(env).license(user.workspaceId)).features_json);
+  const features=planFeatures(license.features_json);
   let canControl=false;if(user.role!=="viewer"){try{await ownedDevice(env,user,deviceId,false,"control");canControl=true;}catch(error){if(error.status!==403)throw error;}}
   return json({ device: {...summarizeDevice(device, env),permissions:{canControl}}, current: { role: user.role, userId: user.id, name: user.name || "Technician", features: { ...features, ...(user.supportAccess ? {
     recording: Boolean(user.supportAccess.can_record) && features.recording,
@@ -2147,7 +2155,7 @@ async function pruneRealtimeViewers(env, deviceId, knownExpired) {
 
 function realtimeViewerLimit(accounts) { return Math.min(100, Math.max(4, Number(accounts) * 2)); }
 
-async function registerRealtimeViewer(env, user, deviceId, row, requestedId, attaching = false) {
+async function registerRealtimeViewer(env, user, deviceId, row, requestedId, attaching = false, renewStream = false) {
   const viewerId = cleanText(requestedId, 100) || randomToken("view", 16);
   const now = Date.now();
   // Capacity and ownership are enforced by this one atomic statement. A failed
@@ -2161,13 +2169,25 @@ async function registerRealtimeViewer(env, user, deviceId, row, requestedId, att
     values: [viewerId, deviceId, user.id, user.securitySessionId, row.generation, Math.min(now + REALTIME_LEASE_MS, user.supportAccess?.expires_at ?? Infinity), now, deviceId, now, user.workspaceId, viewerId, deviceId, row.generation, now, ...(user.supportAccess ? [user.workspaceId, user.technicianId, now] : [])],
   };
   let registered, warmResume = false;
-  if (attaching && row.publisher_connected_at) {
-    const [prior, inserted] = await dbWriteBatch(env, [
-      {sql: "SELECT 1 FROM realtime_viewer_leases WHERE device_id = ? AND generation = ? AND expires_at > ? LIMIT 1", values: [deviceId, row.generation, now]},
+  const inspectPrior = Boolean(attaching && row.publisher_connected_at);
+  if (renewStream || inspectPrior) {
+    const operations = [
+      ...(inspectPrior ? [{sql: "SELECT 1 FROM realtime_viewer_leases WHERE device_id = ? AND generation = ? AND expires_at > ? LIMIT 1", values: [deviceId, row.generation, now]}] : []),
       registration,
-    ]);
-    registered = inserted.results?.[0];
-    warmResume = !prior.results?.length;
+    ];
+    if (renewStream) {
+      // The attached viewer and the stream renewal commit together. A failed
+      // owner/capacity check, a pause, or a replaced generation must never
+      // extend the stream. Match the registration made in this transaction.
+      operations.push({
+        sql: "UPDATE realtime_streams SET lease_until = ? WHERE device_id = ? AND generation = ? AND desired_active = 1 AND local_paused = 0 AND lease_until > ? AND EXISTS (SELECT 1 FROM realtime_viewer_leases WHERE id = ? AND device_id = ? AND owner_user_id = ? AND security_session_id = ? AND generation = ? AND expires_at > ? AND updated_at = ?)" + supportGuard,
+        values: [now + REALTIME_LEASE_MS, deviceId, row.generation, now, viewerId, deviceId, user.id, user.securitySessionId, row.generation, now, now, ...(user.supportAccess ? [user.workspaceId, user.technicianId, now] : [])],
+      });
+    }
+    const results = await dbWriteBatch(env, operations);
+    registered = results[inspectPrior ? 1 : 0].results?.[0];
+    warmResume = inspectPrior && !results[0].results?.length;
+    if (registered && renewStream && !results.at(-1).meta?.changes) throw new HttpError(409, "The stream changed while connecting. Reopen the viewer.");
   } else {
     registered = await dbWriteFirst(env, registration.sql, ...registration.values);
   }
@@ -2187,9 +2207,10 @@ async function requireRealtimeViewer(env, user, deviceId, viewerId) {
 }
 
 async function startRealtime(request, env, user, deviceId, ctx) {
-  await saas(env).requireFeature(user.workspaceId,"remoteView");
-  await saas(env).requireAccess(user.workspaceId);
-  const device = await ownedDevice(env, user, deviceId);
+  const [, device] = await orderedReadResults(
+    saas(env).requireFeature(user.workspaceId,"remoteView").then(() => saas(env).requireAccess(user.workspaceId)),
+    ownedDevice(env, user, deviceId),
+  );
   if (!realtimeConfig(env).configured) throw new HttpError(503, "Cloudflare Realtime credentials must be configured before 60 FPS mode can start.");
   const body = await parseBody(request);
   const viewOnly = user.role === "viewer" || body.viewOnly === true;
@@ -2213,8 +2234,7 @@ async function startRealtime(request, env, user, deviceId, ctx) {
   // Pruning may expire the stream, so discard that snapshot after any cleanup.
   let previous = (!pruned && startupReads[2].results?.[0]) || await ensureRealtimeRow(env, deviceId);
   if (realtimeActive(previous) && body.restartPublisher !== true) {
-    const {viewerId, warmResume} = await registerRealtimeViewer(env, user, deviceId, previous, body.viewerId, warmIdleMs(env, device) > 0);
-    await dbRun(env, "UPDATE realtime_streams SET lease_until = ? WHERE device_id = ? AND generation = ? AND desired_active = 1", Date.now() + REALTIME_LEASE_MS, deviceId, previous.generation);
+    const {viewerId, warmResume} = await registerRealtimeViewer(env, user, deviceId, previous, body.viewerId, warmIdleMs(env, device) > 0, true);
     await notifySignalHub(env, deviceId, { type: "realtime.changed", generation: Number(previous.generation) });
     return json({ ok: true, viewerId, warmResume, generation: Number(previous.generation), targetFps: Number(previous.target_fps), maxWidth: Number(previous.max_width), monitorId: previous.monitor_id, status: control.isController ? "attached" : "view_only", control }, { status: 202 });
   }
@@ -2404,7 +2424,7 @@ async function viewerConnectionSnapshot(env,user,deviceId,viewerId,subscriberId=
     (SELECT COUNT(*) FROM realtime_tracks n WHERE n.device_id=v.device_id AND n.role='viewer' AND n.close_pending=0) AS viewer_count,
     (SELECT COUNT(*) FROM technicians WHERE workspace_id=? AND status='active') AS active_accounts
     FROM realtime_viewer_leases v LEFT JOIN realtime_streams r ON r.device_id=v.device_id
-    LEFT JOIN realtime_tracks t ON t.session_id=?
+    LEFT JOIN realtime_tracks t ON t.session_id=? AND t.device_id=v.device_id AND t.owner_user_id=v.owner_user_id
     WHERE v.id=? AND v.device_id=? AND v.owner_user_id=? AND v.security_session_id=? AND v.expires_at>?`,user.workspaceId,subscriberId,cleanText(viewerId,100),deviceId,user.id,user.securitySessionId,Date.now());
   if(!row)throw new HttpError(409,"This viewer expired or was disconnected. Reopen the remote screen.");
   const {stream_json,track_json,viewer_count,active_accounts,...viewer}=row;
@@ -2442,19 +2462,25 @@ async function prepareViewerTransport(env, user, deviceId, viewer, row, ctx, vie
 }
 
 async function subscribeRealtime(request, env, user, deviceId, ctx) {
-  await saas(env).requireFeature(user.workspaceId,"remoteView");
-  await saas(env).requireAccess(user.workspaceId);
-  await ownedDevice(env, user, deviceId);
-  const body = await parseBody(request);
-  const prepared=cleanText(body.preparedSessionId,200);
-  const snapshot=await viewerConnectionSnapshot(env,user,deviceId,body.viewerId,prepared);
+  const [, , negotiation] = await orderedReadResults(
+    saas(env).requireFeature(user.workspaceId,"remoteView").then(() => saas(env).requireAccess(user.workspaceId)),
+    ownedDevice(env, user, deviceId),
+    (async () => {
+      const body = await parseBody(request);
+      const prepared = cleanText(body.preparedSessionId,200);
+      const snapshot = await viewerConnectionSnapshot(env,user,deviceId,body.viewerId,prepared);
+      return {body, prepared, snapshot};
+    })(),
+  );
+  const {body, prepared, snapshot} = negotiation;
   const {viewer,stream:row}=snapshot;
   if (body.prepareOnly === true) {
     if (!realtimeActive(row)) throw new HttpError(409, "Start the viewer before preparing its connection.");
     if (body.transport === true) return prepareViewerTransport(env, user, deviceId, viewer, row, ctx, snapshot.viewerCount, snapshot.viewerLimit);
     const session = await sfuRequest(env, "/sessions/new");
     if (!session.sessionId) throw new HttpError(502, "Cloudflare did not create a receiving session.");
-    const assigned = await dbRun(env, "UPDATE realtime_viewer_leases SET subscriber_session_id = ?, updated_at = ? WHERE id = ? AND expires_at > ?", session.sessionId, Date.now(), viewer.id, Date.now());
+    const now = Date.now();
+    const assigned = await dbRun(env, "UPDATE realtime_viewer_leases SET subscriber_session_id = ?, updated_at = ? WHERE id = ? AND device_id = ? AND owner_user_id = ? AND security_session_id = ? AND generation = ? AND expires_at > ? AND subscriber_session_id IS ? AND EXISTS (SELECT 1 FROM realtime_streams WHERE device_id = ? AND generation = ? AND desired_active = 1 AND local_paused = 0 AND lease_until > ?)", session.sessionId, now, viewer.id, deviceId, user.id, user.securitySessionId, viewer.generation, now, viewer.subscriber_session_id, deviceId, viewer.generation, now);
     if (!assigned.meta?.changes) throw new HttpError(409, "This viewer closed while preparing its connection.");
     return json({ preparedSessionId: session.sessionId, preparedAt: Date.now() });
   }
@@ -2502,13 +2528,19 @@ async function subscribeRealtime(request, env, user, deviceId, ctx) {
 }
 
 async function answerRealtime(request, env, user, deviceId) {
-  await ownedDevice(env, user, deviceId);
-  const body = await parseBody(request);
-  const subscriberSessionId = cleanText(body.subscriberSessionId, 200);
-  const description = body.sessionDescription;
-  if (!subscriberSessionId || description?.type !== "answer" || typeof description?.sdp !== "string" || !description.sdp) throw new HttpError(400, "A valid realtime answer is required.");
-  if (description.sdp.length > 60_000) throw new HttpError(413, "The video negotiation answer exceeds the size limit. Save viewer diagnostics.");
-  const {viewer,stream,track}=await viewerConnectionSnapshot(env,user,deviceId,body.viewerId,subscriberSessionId);
+  const [, negotiation] = await orderedReadResults(
+    ownedDevice(env, user, deviceId),
+    (async () => {
+      const body = await parseBody(request);
+      const subscriberSessionId = cleanText(body.subscriberSessionId, 200);
+      const description = body.sessionDescription;
+      if (!subscriberSessionId || description?.type !== "answer" || typeof description?.sdp !== "string" || !description.sdp) throw new HttpError(400, "A valid realtime answer is required.");
+      if (description.sdp.length > 60_000) throw new HttpError(413, "The video negotiation answer exceeds the size limit. Save viewer diagnostics.");
+      const snapshot = await viewerConnectionSnapshot(env,user,deviceId,body.viewerId,subscriberSessionId);
+      return {body, subscriberSessionId, description, snapshot};
+    })(),
+  );
+  const {body, subscriberSessionId, description, snapshot:{viewer,stream,track}} = negotiation;
   if (!track || track.device_id!==deviceId || track.owner_user_id!==user.id || track.role!=="viewer" || track.close_pending || viewer.subscriber_session_id !== subscriberSessionId) throw new HttpError(403, "This subscriber session is not authorized for this viewer.");
   if (!realtimeActive(stream) || track.generation !== stream.generation) throw new HttpError(409, "This stream was replaced. Reconnect the viewer.");
   if (body.transportOnly === true) {
@@ -2670,7 +2702,7 @@ function connectionDetail(value) {
   if (typeof input.warmResume === "boolean") result.warmResume = input.warmResume;
   if (input.startupStages && typeof input.startupStages === "object") {
     const stages = {};
-    for (const stage of ["security_session", "viewer_bootstrap", "start_requested", "start_accepted", "publisher_ready", "transport_candidates_ready", "browser_transport_ready", "transport_fallback", "subscribed", "browser_candidates_ready", "answer_accepted", "first_frame"]) {
+    for (const stage of ["security_session", "viewer_bootstrap", "start_requested", "start_accepted", "subscriber_session_prepared", "publisher_ready_hint", "publisher_hint_fallback", "publisher_ready", "transport_candidates_ready", "browser_transport_ready", "transport_fallback", "subscribed", "browser_candidates_ready", "answer_accepted", "first_frame"]) {
       const ms = input.startupStages[stage];
       if (typeof ms === "number" && Number.isFinite(ms) && ms >= 0 && ms <= 300000) stages[stage] = Math.round(ms);
     }
