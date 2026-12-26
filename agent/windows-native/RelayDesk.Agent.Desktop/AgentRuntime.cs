@@ -22,7 +22,7 @@ internal interface ILocalAgentUi
 
 internal sealed class AgentRuntime : IDisposable
 {
-    public const string Version = "2.6.21";
+    public const string Version = "2.6.23";
     private AgentConfig _config;
     private DeviceAccessPolicy _accessPolicy = new();
     private readonly ILocalAgentUi _ui;

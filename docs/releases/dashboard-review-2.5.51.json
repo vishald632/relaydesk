@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "dashboard": "2.5.51",
-  "agent": "2.6.21",
+  "agent": "2.6.23",
   "baseCommit": "141db10c779e9ac913051af5b0a78488960d9225",
   "reviewBranch": "release/customer-launch-ux-20261225",
   "previewWorker": "relaydesk-preview-3c7bd3fb",
@@ -65,7 +65,7 @@
     {
       "path": "agent/windows-native/Directory.Build.props",
       "encoding": "text-lf",
-      "sha256": "df5e576b12f4b2b5d0f74c1b236f282785628c97dee2f91f88558c9dc723e091"
+      "sha256": "5a8be8da40da464f0085f077cef91694ddc353a98a6c873e00b10a2a5d95b1d0"
     },
     {
       "path": "agent/windows-native/Install-HostViewer.ps1",
@@ -130,7 +130,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Core/NativePublisherPolicy.cs",
       "encoding": "text-lf",
-      "sha256": "d318025ac85515db63bd10eb4851d7fe7075b16a45d597f002e198f5fbb789d3"
+      "sha256": "cda1df6e36565cd943af4c2a9e9c253d29f4ad6f132f65a9c6e254dbb7c1c804"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Core/NativeWarmStandbyState.cs",
@@ -145,7 +145,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Core/RelayDeskApiClient.cs",
       "encoding": "text-lf",
-      "sha256": "c5843bdc41969434a5d3b4b28fc35936399eab2c6225dcfe3ee49b68c73e5b31"
+      "sha256": "feaa25d1925ccfc276187a8b86221883e8747f27e571741c5549868fb93ac8e9"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Core/SecureConfigStore.cs",
@@ -170,12 +170,12 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/AgentRuntime.cs",
       "encoding": "text-lf",
-      "sha256": "eaeffda8b9485702de1e97287265bb173d81a14b67e89e9b0e8642a579523cb5"
+      "sha256": "3505d36680ed773fb24c5fa4d1bf9d82b667d47a7189a0ed4e71945c148ff2c0"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/CloudflareRealtimePublisher.cs",
       "encoding": "text-lf",
-      "sha256": "8c871dcc4b653d71cb6ff6e64e8b831b040a4f7e861d7c96953e75c9c599a4aa"
+      "sha256": "6e77fe25b23a92b627ed3cb1c5c19bf637e3d77381a9fe9041cf15ffdedeae61"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/ConsentUi.cs",
@@ -195,7 +195,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/DxgiDesktopCaptureSource.cs",
       "encoding": "text-lf",
-      "sha256": "cdf532a93558ebf15cbc56d523c2bf369a974cd95ddf57dde315d2d8791a203b"
+      "sha256": "16a4ce4d8f4cc2fd21397d5eb4b40c6a5161268722c23ae36cb3a58327248cdd"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/EnrollmentForm.cs",
@@ -320,7 +320,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.PolicyTests/Program.cs",
       "encoding": "text-lf",
-      "sha256": "ab0975ee95db6b14f6f664ebd79047b10d45112db99bc3c3b51ca0970b351d32"
+      "sha256": "abe1d4ab8c219a5f6c9fad3873d11b7b19956bd3865584771b58b4751a19eb67"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.PolicyTests/RelayDesk.Agent.PolicyTests.csproj",
@@ -501,6 +501,11 @@
       "path": "docs/fleet-analytics.md",
       "encoding": "text-lf",
       "sha256": "e198de506b1f7ce6e4ea904fc1e86d3fbf44b4f5c096e1787d659eb235c639df"
+    },
+    {
+      "path": "docs/releases/agent-2.6.23-controlled-test.md",
+      "encoding": "text-lf",
+      "sha256": "a4582faa3a05c33af53fa8d505beabef7118cfef2d400066fb78b4d37ab46132"
     },
     {
       "path": "docs/releases/consolidated-baseline-2026-12-25.md",
@@ -1095,7 +1100,7 @@
     {
       "path": "scripts/dashboard-review.mjs",
       "encoding": "text-lf",
-      "sha256": "8c58ab45dd9a161aa1d88d3cf10ca836f14c1a38087c3e19bcd78ff214fde605"
+      "sha256": "5a4de89c560526318c83dfdeefa4712a2e6b8892398ab59ac48c514b57c67598"
     },
     {
       "path": "scripts/deploy-account-email.ps1",
@@ -2020,7 +2025,7 @@
     {
       "path": "worker/release-metadata.js",
       "encoding": "text-lf",
-      "sha256": "2688f5fa64e971daba72b27bce19717fc78c0498b58866d158357436b6a4ab32"
+      "sha256": "1e55a34be42e5bb3f412e645df930f562b0eb327bd51efd51b6b38b898d8e4fc"
     },
     {
       "path": "worker/release-qualification.js",

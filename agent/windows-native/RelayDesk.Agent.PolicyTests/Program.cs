@@ -15,6 +15,16 @@ Check(NativePublisherPolicy.ShouldRefreshIce(now + 30_000, now + 3_600_000, now)
 Check(!NativePublisherPolicy.ShouldRefreshIce(null, now + 3_600_000, now), "A STUN-only connection must not restart on later TURN configuration.");
 Check(!NativePublisherPolicy.ShouldRefreshIce(now + 30_000, null, now), "A temporary TURN API failure must not destroy the installed credentials.");
 Check(NativePublisherPolicy.ConnectionHealthy(true, false, 0, now), "A connected peer is healthy.");
+Check(!NativePublisherPolicy.MediaReady(true, 0, 0, 0), "ICE connected with no captured pixels is not ready.");
+Check(!NativePublisherPolicy.MediaReady(true, 1920, 1080, 0), "Cached pixels without a completed WebRTC frame request are not ready.");
+Check(!NativePublisherPolicy.MediaReady(false, 1920, 1080, 1), "Submitted pixels without a connected transport are not ready.");
+Check(NativePublisherPolicy.MediaReady(true, 1920, 1080, 1), "A connected sender with actual submitted desktop pixels can advertise readiness.");
+Check(!NativePublisherPolicy.ShouldFallbackForFirstFrame(0, 0, NativePublisherPolicy.DxgiFirstFrameTimeoutMs - 1), "DXGI gets a bounded startup grace period.");
+Check(NativePublisherPolicy.ShouldFallbackForFirstFrame(0, 0, NativePublisherPolicy.DxgiFirstFrameTimeoutMs), "A capture selection without pixels falls back instead of waiting indefinitely.");
+Check(NativePublisherPolicy.ShouldFallbackForFirstFrame(1920, 0, NativePublisherPolicy.DxgiFirstFrameTimeoutMs), "A missing dimension is not a usable frame.");
+Check(!NativePublisherPolicy.ShouldFallbackForFirstFrame(1920, 1080, 120_000), "A valid static frame is retained indefinitely, not mistaken for startup starvation.");
+Check(NativePublisherPolicy.CaptureStartupTimeoutMs > NativePublisherPolicy.DxgiFirstFrameTimeoutMs, "WGC gets its own bounded chance to produce a first frame.");
+
 Check(NativePublisherPolicy.ConnectionHealthy(false, false, now - 10_000, now), "A brief network interruption has a recovery grace period.");
 Check(!NativePublisherPolicy.ConnectionHealthy(false, false, now - 16_000, now), "A confirmed long disconnection must recover.");
 Check(!NativePublisherPolicy.ConnectionHealthy(true, true, 0, now), "Fatal ICE failure cannot be marked healthy.");
