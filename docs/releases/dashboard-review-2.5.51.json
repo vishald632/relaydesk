@@ -130,7 +130,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Core/NativePublisherPolicy.cs",
       "encoding": "text-lf",
-      "sha256": "d318025ac85515db63bd10eb4851d7fe7075b16a45d597f002e198f5fbb789d3"
+      "sha256": "127b43d79b2fe5bf1a6e6a37799f5e64157b17444cbef32f67a775f7f2c62afe"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Core/NativeWarmStandbyState.cs",
@@ -170,12 +170,12 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/AgentRuntime.cs",
       "encoding": "text-lf",
-      "sha256": "eaeffda8b9485702de1e97287265bb173d81a14b67e89e9b0e8642a579523cb5"
+      "sha256": "cece708383474a2aec6876350800584e4fe856b638b5b5dc19c437cd2165f6f3"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/CloudflareRealtimePublisher.cs",
       "encoding": "text-lf",
-      "sha256": "8c871dcc4b653d71cb6ff6e64e8b831b040a4f7e861d7c96953e75c9c599a4aa"
+      "sha256": "8c2fec8df890479f042c7e87bf1e22ce5923e14c14e97925eff7508aeb49952d"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/ConsentUi.cs",
@@ -195,7 +195,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/DxgiDesktopCaptureSource.cs",
       "encoding": "text-lf",
-      "sha256": "cdf532a93558ebf15cbc56d523c2bf369a974cd95ddf57dde315d2d8791a203b"
+      "sha256": "ec5bf405ee5e00a2941d4b31544dcb9454a6cbcede71e5d0f76bcb14a7c9ab6a"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/EnrollmentForm.cs",
@@ -205,7 +205,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/IDesktopCaptureSource.cs",
       "encoding": "text-lf",
-      "sha256": "8cba9884b3daa214e2fb3927b040957c2d3add30c264e725bbc8ec4e0b465e15"
+      "sha256": "b54240028cae2665c884453a01cd0e587f07b8a7c6c6720eb21e06c2f00fcae5"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/LiveInputClient.cs",
@@ -250,7 +250,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/NativeMediaPipeline.cs",
       "encoding": "text-lf",
-      "sha256": "aac07ead597dd144fd7306c5f8f0548afa84b6401fb536ff46a66f9a7990c547"
+      "sha256": "d489079479f723193c128192d0e21ec3ba3139594a3031f5379771454070994b"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/NativeOperations.cs",
@@ -295,7 +295,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/WindowsGraphicsCaptureSource.cs",
       "encoding": "text-lf",
-      "sha256": "ecc98fb2c6afd2d626398a4934fb9f666d16e68ddb3d379746d3b9812dd83806"
+      "sha256": "21723e0534f01879878a4d1e7e3fc04826540df5562543bb92c6e0c023c5bbd9"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/WindowsInput.cs",
@@ -320,7 +320,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.PolicyTests/Program.cs",
       "encoding": "text-lf",
-      "sha256": "ab0975ee95db6b14f6f664ebd79047b10d45112db99bc3c3b51ca0970b351d32"
+      "sha256": "5a2a471769d17f64a9473b823323603bb6d562c363a2b03f5d5a16cd5932a45d"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.PolicyTests/RelayDesk.Agent.PolicyTests.csproj",
@@ -750,7 +750,7 @@
     {
       "path": "frontend/admin/src/DeviceReadiness.tsx",
       "encoding": "text-lf",
-      "sha256": "ed33cd999c02ebe3fb8f06b8f29aa3d8e0c9e971f83c75a6db2881dd749e1e3d"
+      "sha256": "a0ff619c222aa6211b4328edb92cc4917801a23ff7c87dad5dfe6f065ec2878e"
     },
     {
       "path": "frontend/admin/src/DiagnosticsWorkspace.tsx",
@@ -760,12 +760,12 @@
     {
       "path": "frontend/admin/src/FleetAnalytics.tsx",
       "encoding": "text-lf",
-      "sha256": "db6c8b6aacb7b2f791d56917a2ab5a55f5d0c51a2c15708ac477854cbd909754"
+      "sha256": "c6c676f2a087bc0d0addf184d4b956129bd481005695959e7d76700e845f3cd9"
     },
     {
       "path": "frontend/admin/src/FleetWorkspace.tsx",
       "encoding": "text-lf",
-      "sha256": "18502243baf8763187dfd2c1c19e109bc4bc009a45ab9613524219843002d995"
+      "sha256": "8a30d31dcda8d81e0c249f33b359bb8daf4ea854340d72cecb64f682a3a6efd0"
     },
     {
       "path": "frontend/admin/src/RecordingsWorkspace.tsx",
@@ -995,7 +995,7 @@
     {
       "path": "frontend/admin/src/types.ts",
       "encoding": "text-lf",
-      "sha256": "e1c6dac1fb800faae93f671636cc6b42d76b7bf3ceaa094640c8ba2f8496d252"
+      "sha256": "adf485843cd9507ae9c8acfba2a403e1139f3b0bec79657c0465c13676a083c3"
     },
     {
       "path": "frontend/admin/src/ui.tsx",
@@ -1050,7 +1050,7 @@
     {
       "path": "package.json",
       "encoding": "text-lf",
-      "sha256": "0dce06f77b6c41225df0442db52f7434b16f9696f14dc713b73e4bdb3521dddd"
+      "sha256": "3949da538b854ed075ae677d2e994682d59e9c041d9ecf79bb9bba8818bb32a3"
     },
     {
       "path": "scripts/account-email-browser-check.mjs",
@@ -1366,6 +1366,11 @@
       "path": "scripts/test-installer-package.mjs",
       "encoding": "text-lf",
       "sha256": "de6b95cc9d78569c9802650fb242076050e0b69ed62a01028b19dc43d2a8b7ca"
+    },
+    {
+      "path": "scripts/test-instant-connect.mjs",
+      "encoding": "text-lf",
+      "sha256": "81a7a825b4ad4fe6c09d3f4bb764eeac6dc852ae0e61cdc613bc84743def9fd8"
     },
     {
       "path": "scripts/test-live-input.mjs",
@@ -1915,7 +1920,7 @@
     {
       "path": "worker/index.js",
       "encoding": "text-lf",
-      "sha256": "7394a3e75fadeef67a4d73e8f13670bb083dd69b9fa002c8a80403f8f958dd28"
+      "sha256": "4426bcaf15ac412a219b80bdb75dc973720ff76f49af330625289c60994f18d8"
     },
     {
       "path": "worker/input-hub.js",
@@ -1975,7 +1980,7 @@
     {
       "path": "worker/pages.js",
       "encoding": "text-lf",
-      "sha256": "478ec6c15d376e46f94ae5e6dda65b7e656c8c01cf0a66993a7236dcbebe0354"
+      "sha256": "2737062a75b7d3214bc1e4a0a0c237dd271e9739474974e15eff60d395c9fa0d"
     },
     {
       "path": "worker/password-hash.js",
@@ -2060,7 +2065,7 @@
     {
       "path": "worker/signal-hub.js",
       "encoding": "text-lf",
-      "sha256": "f4dbdff7aa7cf36cacbe8efd32551d561a64307c11f9768c4108cb035f1954e8"
+      "sha256": "6dbd004a9a909786a30bcc00ff26046dace5be3adb69790dc9ff632265c1106f"
     },
     {
       "path": "worker/subscription-reminder-state.js",

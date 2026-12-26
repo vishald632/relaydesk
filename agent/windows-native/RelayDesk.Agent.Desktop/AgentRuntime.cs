@@ -68,6 +68,7 @@ internal sealed class AgentRuntime : IDisposable
         NativeDesktop.ReleaseInjectedInput();
         NativeDesktop.RestoreLocalInput();
         _ui.ReportStatus($"Access paused until {_pausedUntil.LocalDateTime:t}", false);
+        WakeForSignal("realtime.changed");
         Log($"The local user paused remote access for {duration.TotalMinutes:0} minutes.");
     }
 
@@ -75,6 +76,7 @@ internal sealed class AgentRuntime : IDisposable
     {
         _pausedUntil = DateTimeOffset.MinValue;
         _ui.ReportStatus("Reconnecting", false);
+        WakeForSignal("realtime.changed");
         Log("The local user resumed remote access.");
     }
 
@@ -167,7 +169,7 @@ internal sealed class AgentRuntime : IDisposable
     {
         if (type is "connected" or "disconnected")
             Volatile.Write(ref _signalingConnected, type == "connected" ? 1 : 0);
-        if (type is "realtime.changed" or "connected")
+        if (type is "realtime.changed" or "connected" or "disconnected")
         {
             Interlocked.Exchange(ref _mediaWakeRequested, 1);
             try { _mediaWake.Release(); } catch (SemaphoreFullException) { }
@@ -197,6 +199,7 @@ internal sealed class AgentRuntime : IDisposable
         _nextNativeRealtimeAt = DateTimeOffset.UtcNow.AddSeconds(1);
         try
         {
+            if (Paused) await _nativeMedia.StopAsync();
             var state = await _transport.GetNativeRealtimeStateAsync(
                 new NativeRealtimeStateRequest(
                     Paused,
@@ -205,6 +208,7 @@ internal sealed class AgentRuntime : IDisposable
             if (state is null) return;
             Interlocked.Exchange(ref _lastRemoteStateAt, Environment.TickCount64);
             if (!state.DesiredActive && !_stream.Active) NativeDesktop.ReleaseInjectedInput();
+            if (Paused) { await _nativeMedia.StopAsync(); return; }
             await _nativeMedia.SynchronizeAsync(state, cancellationToken);
             if (state.DesiredActive) _stream.MonitorId = state.MonitorId;
             if (_nativeMedia.State == NativeMediaPipelineState.Capturing)

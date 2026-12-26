@@ -37,7 +37,9 @@ export function FleetAnalytics({controller,active,workspaceId}:{controller:Dashb
     };
     void load();
     const timer=setInterval(()=>{if(!document.hidden)void load()},30000);
-    return()=>{abort.abort();clearInterval(timer)};
+    const changed=()=>{if(!document.hidden)void load()};
+    window.addEventListener("relaydesk:fleet-changed",changed);
+    return()=>{abort.abort();clearInterval(timer);window.removeEventListener("relaydesk:fleet-changed",changed)};
   },[controller,active,workspaceId,device,refresh]);
   const rows=report?.devices||[];
   const matching=rows.filter(d=>(!device||d.id===device)&&[d.name,d.hostname,d.agentVersion].join(" ").toLowerCase().includes(search.toLowerCase()));

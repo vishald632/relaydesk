@@ -1,6 +1,7 @@
 import { permissionReason, type Access } from "./permissions";
 import { useEffect, useMemo, useState } from "react";
 import type { DashboardController, DashboardSnapshot, Device } from "./types";
+import { ConnectionReadiness } from "./DeviceReadiness";
 import { DevicePreview } from "./DevicePreview";
 import { Button, Empty, Icon, Status, formatTime } from "./ui";
 
@@ -77,7 +78,7 @@ export function FleetWorkspace({ snapshot, controller, access }: { snapshot: Das
       {thumbnails ? <div className="preview-grid">{rows.map(device => <article className="preview-card" key={device.id}><button className="device-name" onClick={() => controller?.select(device.id)}><strong>{device.name}</strong><Status tone={device.online ? "good" : "neutral"}>{device.online ? "Online" : device.readiness?.serviceOnline ? "Service online · no desktop" : "Offline"}</Status></button><DevicePreview device={device} controller={controller} permission={reason(device)}/><div className="preview-controls"><Button title={reason(device,true)} disabled={!!reason(device,true) || !controller} onClick={() => controller?.openViewer(device.id)}>Connect</Button><Button title={reason(device)} disabled={!!reason(device) || !controller} onClick={() => controller?.openViewer(device.id,true)}>View only</Button></div>{reason(device,true) && <p className="permission-feedback">{reason(device,true)}</p>}</article>)}</div> : <div className="table-wrap"><table className="fleet-table"><thead><tr><th>Device</th><th>Status</th><th>Groups</th><th>Agent</th><th>Last seen</th><th><span className="sr-only">Connect</span></th></tr></thead><tbody>
         {rows.map((device) => <tr key={device.id} className={snapshot.selectedId === device.id ? "selected" : ""}>
           <td><button className="device-name" onClick={() => controller?.select(device.id)} aria-label={`Details for ${device.name}`}><span className={`computer-avatar ${device.online ? "online" : ""}`}><Icon name="monitor"/></span><span><strong>{device.name}</strong><small>{device.hostname || device.platform || "Waiting for first connection"}</small></span></button>{(reason(device,true)||reason(device)) && <small className="permission-feedback">{reason(device,true)||reason(device)}</small>}</td>
-          <td><Status tone={device.online ? "good" : "neutral"}>{device.online ? "Online" : device.readiness?.serviceOnline ? "Service online · no desktop" : "Offline"}</Status></td>
+          <td><Status tone={device.online ? "good" : "neutral"}>{device.online ? "Online" : device.readiness?.serviceOnline ? "Service online · no desktop" : "Offline"}</Status>{device.online&&device.connectionReadiness&&<div><ConnectionReadiness device={device}/></div>}</td>
           <td><span className="group-tags">{device.groups?.length ? device.groups.map((item) => <span key={item.id}>{item.name}</span>) : <span className="muted">Ungrouped</span>}</span></td>
           <td><span className="agent-version">{device.agentVersion || "Not reported"}</span>{device.updateAvailable && <span className="update-label">Update available</span>}</td>
           <td className="last-seen">{formatTime(device.lastSeenAt)}</td>
