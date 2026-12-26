@@ -145,7 +145,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Core/RelayDeskApiClient.cs",
       "encoding": "text-lf",
-      "sha256": "c5843bdc41969434a5d3b4b28fc35936399eab2c6225dcfe3ee49b68c73e5b31"
+      "sha256": "feaa25d1925ccfc276187a8b86221883e8747f27e571741c5549868fb93ac8e9"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Core/SecureConfigStore.cs",
@@ -170,7 +170,7 @@
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/AgentRuntime.cs",
       "encoding": "text-lf",
-      "sha256": "eaeffda8b9485702de1e97287265bb173d81a14b67e89e9b0e8642a579523cb5"
+      "sha256": "3505d36680ed773fb24c5fa4d1bf9d82b667d47a7189a0ed4e71945c148ff2c0"
     },
     {
       "path": "agent/windows-native/RelayDesk.Agent.Desktop/CloudflareRealtimePublisher.cs",
