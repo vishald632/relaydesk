@@ -503,6 +503,11 @@
       "sha256": "aad973119d1739e016e83e5bd59086d11c176d94217bb12201b215e5424bb14e"
     },
     {
+      "path": "docs/releases/connection-latency-pilot-2026-12-26.md",
+      "encoding": "text-lf",
+      "sha256": "3a44f4ef8d8d56da8ceb2d9f378fed82ceef328e6dd8e4d2391ce1b2a0e2f676"
+    },
+    {
       "path": "docs/releases/consolidated-baseline-2026-12-25.md",
       "encoding": "text-lf",
       "sha256": "39e52fc8b9439039efcd1137c74a1208189ee56a1b8b0890b26e3615fc89a61c"
@@ -735,7 +740,7 @@
     {
       "path": "frontend/admin/src/ConnectionEventDetails.tsx",
       "encoding": "text-lf",
-      "sha256": "b94940dc8eb6e02488be16c41a52397b332eceee0798a545b00dfbba7111bc09"
+      "sha256": "fef71117d4e5ad7a911340a0d9f7ebfc9bcff4a573d8a566aa2a24bc696c5717"
     },
     {
       "path": "frontend/admin/src/ConnectionTimeline.tsx",
@@ -780,7 +785,7 @@
     {
       "path": "frontend/admin/src/StartupDiagnostics.tsx",
       "encoding": "text-lf",
-      "sha256": "ac171d442bd6d7d6961915a3af84597399ccbb1d2acfe477c975801ba5e66899"
+      "sha256": "bd0480441b744c79464346fc77bdf5ebd999b491d20647c519ceab0fc2272724"
     },
     {
       "path": "frontend/admin/src/ThemePicker.tsx",
@@ -1315,7 +1320,7 @@
     {
       "path": "scripts/test-connection-db-latency.mjs",
       "encoding": "text-lf",
-      "sha256": "a1cb8fe10c3f4e62e2c888dc6df9bfa4bbb1c37c5d581321e61fc25513e65c1e"
+      "sha256": "6fe7684a0b0b23f92ff7f3e09a561e4aba367122f7c9cc8f37988da9587644eb"
     },
     {
       "path": "scripts/test-console-routing.mjs",
@@ -1605,7 +1610,7 @@
     {
       "path": "scripts/test-viewer-lifecycle.mjs",
       "encoding": "text-lf",
-      "sha256": "167d502ca44993aee1d0f9376e1cfd629e761576caae9f549c976985085b9ccb"
+      "sha256": "f3e12f01a90a9c7f63fb7bc6068c8615e18efbc2d0fdf237bee2cc014222ac7e"
     },
     {
       "path": "scripts/test-viewer-sharing.mjs",
@@ -1925,7 +1930,7 @@
     {
       "path": "worker/index.js",
       "encoding": "text-lf",
-      "sha256": "4426bcaf15ac412a219b80bdb75dc973720ff76f49af330625289c60994f18d8"
+      "sha256": "72ee65c69f621c518b26e40d83a869ce8f8940b0d9f36dfa8a5820cc42d26b9b"
     },
     {
       "path": "worker/input-hub.js",
@@ -2130,7 +2135,7 @@
     {
       "path": "worker/viewer-lifecycle.js",
       "encoding": "text-lf",
-      "sha256": "e109e8ee7599a9a6e45d4c12d547ac83e203896d35805968d7c3956243f80e2a"
+      "sha256": "a61d3b369dd3829d1d73d7f559f97609805194f1f65d5fb7bcc9ef9cde2d5dbf"
     },
     {
       "path": "worker/welcome.js",
