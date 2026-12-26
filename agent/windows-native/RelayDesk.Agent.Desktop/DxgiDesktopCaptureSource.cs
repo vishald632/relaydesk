@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Drawing.Imaging;
 using Microsoft.MixedReality.WebRTC;
+using RelayDesk.Agent.Core;
 using SharpGen.Runtime;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
@@ -111,6 +112,8 @@ internal sealed partial class DxgiDesktopCaptureSource : IDesktopCaptureSource
     private async Task CaptureLoopAsync(DxgiSession session, IntPtr monitor, string monitorId, CancellationToken cancellationToken)
     {
         var resetFailures = 0;
+        var observedSelection = -1L;
+        var firstFrameSince = Environment.TickCount64;
         using var sessions = new RelayDesk.Agent.Core.CaptureResourceCache<IntPtr, DxgiSession>(2);
         sessions.Add(monitor, session);
         try
@@ -129,6 +132,11 @@ internal sealed partial class DxgiDesktopCaptureSource : IDesktopCaptureSource
                         _log($"Native monitor capture selected {monitorId}; GPU cache entries={sessions.Count}.");
                     }
                     var selectionVersion = Interlocked.Read(ref _selectionVersion);
+                    if (observedSelection != selectionVersion)
+                    {
+                        observedSelection = selectionVersion;
+                        firstFrameSince = Environment.TickCount64;
+                    }
                     var startedAt = Environment.TickCount64;
                     if (session.TryCapture(100, out var pixels, out var width, out var height))
                     {
@@ -142,6 +150,16 @@ internal sealed partial class DxgiDesktopCaptureSource : IDesktopCaptureSource
                             previous?.Dispose();
                         }
                         resetFailures = 0;
+                    }
+                    // AcquireNextFrame can time out without throwing, for
+                    // example after a cached monitor selection or a display change.
+                    // Keep a successfully cached static frame; fall back only
+                    // if no frame has arrived for this selection.
+                    if (selectionVersion == Interlocked.Read(ref _selectionVersion) &&
+                        NativePublisherPolicy.ShouldFallbackForFirstFrame(Width, Height, Environment.TickCount64 - firstFrameSince))
+                    {
+                        StartWindowsFallback("DXGI did not produce an initial desktop frame within its bounded wait.", cancellationToken);
+                        return;
                     }
 
                     var frameBudget = Math.Max(1, 1_000 / Volatile.Read(ref _targetFps));

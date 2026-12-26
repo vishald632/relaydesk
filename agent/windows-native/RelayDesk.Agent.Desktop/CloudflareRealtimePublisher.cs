@@ -36,7 +36,6 @@ internal sealed partial class CloudflareRealtimePublisher : IAsyncDisposable
     private string? _terminalFailure;
     private bool _iceInterrupted;
     private QualityTier? _profile;
-    private bool _reportedConnected;
     private readonly NativeWarmStandbyState _standby = new();
     private readonly SemaphoreSlim _statusGate = new(1, 1);
     public bool Idle => _standby.Idle;
@@ -79,8 +78,6 @@ internal sealed partial class CloudflareRealtimePublisher : IAsyncDisposable
         Timing("capture_started");
         _captureStartedAt = Environment.TickCount64;
 
-        _source = ExternalVideoTrackSource.CreateFromArgb32Callback(_capture.CompleteFrameRequest);
-        _track = LocalVideoTrack.CreateFromSource(_source, new LocalVideoTrackInitConfig { trackName = "screen" });
         _peer = new PeerConnection { Name = $"RelayDesk-{state.Generation}" };
 
         var offerReady = new TaskCompletionSource<SdpMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -145,6 +142,13 @@ internal sealed partial class CloudflareRealtimePublisher : IAsyncDisposable
 
         await _peer.InitializeAsync(configuration, cancellationToken);
         Timing("peer_initialized");
+        // Capture and peer initialization run concurrently. Do not create the
+        // external source until a real desktop frame is available to satisfy
+        // libwebrtc's callback; only a stalled backend waits for fallback.
+        await WaitForDesktopFrameAsync(cancellationToken);
+        Timing("capture_frame_ready");
+        _source = ExternalVideoTrackSource.CreateFromArgb32Callback(_capture.CompleteFrameRequest);
+        _track = LocalVideoTrack.CreateFromSource(_source, new LocalVideoTrackInitConfig { trackName = "screen" });
         _peer.PreferredVideoCodec = _preferredCodec;
         _log($"Native WebRTC preferred codec: {_preferredCodec}.");
         _peer.SetBitrate(100_000, (uint)(initialProfile.Bitrate / 2), (uint)initialProfile.Bitrate);
@@ -185,11 +189,42 @@ internal sealed partial class CloudflareRealtimePublisher : IAsyncDisposable
         });
         await connected.Task.WaitAsync(TimeSpan.FromSeconds(15), cancellationToken);
         Timing("transport_connected");
-        _reportedConnected = true;
+        // A successful ICE handshake says nothing about whether the capture
+        // callback has provided any pixels. Do not advertise a pullable track
+        // while the frame size or submission count is still zero.
+        await WaitForMediaSubmissionAsync(cancellationToken);
+        Timing("first_frame_submitted");
         Detail = $"Native {_preferredCodec} streaming through {_capture.BackendName} at {_capture.Width}×{_capture.Height}, {initialProfile.FramesPerSecond} FPS target.";
         await TryReportStatusAsync(true, cancellationToken);
         Timing("publisher_reported");
         _adaptationTask = AdaptAsync(_lifetime.Token);
+    }
+
+    private async Task WaitForDesktopFrameAsync(CancellationToken cancellationToken)
+    {
+        while (!NativePublisherPolicy.HasDesktopFrame(_capture.Width, _capture.Height))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_capture.FailureDetail is { } failure)
+                throw new InvalidOperationException(failure);
+            if (Environment.TickCount64 - _captureStartedAt >= NativePublisherPolicy.CaptureStartupTimeoutMs)
+                throw new InvalidOperationException("Desktop capture did not produce an initial frame. Check that an authorized Windows desktop and display are available.");
+            await Task.Delay(20, cancellationToken);
+        }
+    }
+
+    private async Task WaitForMediaSubmissionAsync(CancellationToken cancellationToken)
+    {
+        var started = Environment.TickCount64;
+        while (!NativePublisherPolicy.MediaReady(Connected, _capture.Width, _capture.Height, _capture.CapturedFrames))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_terminalFailure is { } terminal) throw new InvalidOperationException(terminal);
+            if (_capture.FailureDetail is { } failure) throw new InvalidOperationException(failure);
+            if (Environment.TickCount64 - started >= NativePublisherPolicy.MediaSubmissionTimeoutMs)
+                throw new InvalidOperationException("WebRTC transport connected, but the desktop source has not submitted a video frame.");
+            await Task.Delay(20, cancellationToken);
+        }
     }
 
     private async Task AdaptAsync(CancellationToken cancellationToken)
@@ -208,7 +243,7 @@ internal sealed partial class CloudflareRealtimePublisher : IAsyncDisposable
             if (!Connected) Interlocked.CompareExchange(ref _disconnectedAt, Environment.TickCount64, 0);
             else Interlocked.Exchange(ref _disconnectedAt, 0);
             if (!Healthy) throw new InvalidOperationException(_terminalFailure ?? _capture.FailureDetail ?? "Native WebRTC disconnected beyond its recovery grace period.");
-            if (_capture.Width == 0 && Environment.TickCount64 - _captureStartedAt > 20_000)
+            if (!Idle && !NativePublisherPolicy.HasDesktopFrame(_capture.Width, _capture.Height) && Environment.TickCount64 - _captureStartedAt > 20_000)
                 throw new InvalidOperationException("The capture engine did not produce its first desktop frame.");
             try
             {
@@ -352,7 +387,7 @@ internal sealed partial class CloudflareRealtimePublisher : IAsyncDisposable
             catch (Exception error) { _log($"Native adaptation stopped: {error.Message}"); }
         }
         // Never let an older connected report arrive after the final disconnected report.
-        if (_reportedConnected)
+        if (!string.IsNullOrWhiteSpace(_sessionId))
         {
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(3));
             try { await ReportStatusAsync(false, deadline.Token); }
