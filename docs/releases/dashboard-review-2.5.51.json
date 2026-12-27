@@ -1185,7 +1185,7 @@
     {
       "path": "scripts/mfa-browser-check.mjs",
       "encoding": "text-lf",
-      "sha256": "287673cfb2ea0497fb000f8823876083f4bec76dd4000749c623201a4cbf3fcc"
+      "sha256": "dadca929a2f717fb337c4f5f1e3574305b85bf3dc90b22fb989aa568b563558d"
     },
     {
       "path": "scripts/owner-console-browser-check.mjs",
