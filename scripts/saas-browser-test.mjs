@@ -68,7 +68,7 @@ await page.getByRole('heading',{name:'Account emails',exact:true}).waitFor();
 await page.getByLabel('Company name',{exact:true}).fill('Browser beta company');
 await page.getByLabel('Administrator name',{exact:true}).fill('Browser admin');
 await page.getByLabel('Administrator email',{exact:true}).fill('browser-admin@example.test');
-await page.getByRole('button',{name:'Create company trial',exact:true}).click();
+await page.getByRole('button',{name:'Create company',exact:true}).click();
 await page.getByRole('heading',{name:'Administrator setup link',exact:true}).waitFor();
 assert.ok((await page.getByLabel('Administrator setup link',{exact:true}).inputValue()).includes('#token=setup_'));
 await page.getByRole('button',{name:'Dismiss link',exact:true}).click();

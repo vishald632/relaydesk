@@ -8,7 +8,7 @@ export function parseEmailStatus(value:unknown):EmailStatus{
  const raw=object(value),queue=object(raw.queue);
  const result:EmailStatus={configured:boolean(raw.configured),signupEnabled:boolean(raw.signupEnabled),queue:Object.fromEntries(Object.entries(queue).map(([key,value])=>[key,count(value)]))};
  if(raw.trialSignup!==undefined){const trial=object(raw.trialSignup);let plan=null;
-  if(trial.plan!==null){const p=object(trial.plan);plan={planId:text(p.planId),planName:text(p.planName),trialDays:count(p.trialDays),devices:count(p.devices),technicians:count(p.technicians)}}
+  if(trial.plan!==null){const p=object(trial.plan);plan={planName:text(p.planName),autoPay:p.autoPay===undefined?false:boolean(p.autoPay)}}
   result.trialSignup={requested:boolean(trial.requested),emailConfigured:boolean(trial.emailConfigured),ready:boolean(trial.ready),enabled:boolean(trial.enabled),plan};
  }
  return result;

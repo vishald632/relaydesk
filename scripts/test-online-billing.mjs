@@ -71,7 +71,7 @@ const fetcher = async (url,options) => {
 };
 const deps = {HttpError,json:Response.json,license,origin,fetcher};
 const service = onlineBilling(billingEnv,deps), company = {workspaceId:a.workspaceId}, other = {workspaceId:b.workspaceId};
-const quote = {planId:"mini",amountMinor:49900,interval:"month",cycles:12};
+const quote = {payNow:true,autoPay:true,planId:"mini",amountMinor:49900,interval:"month",cycles:12};
 const get = async user => (await service.status(user)).json();
 
 assert.deepEqual(await (await onlineBilling({...billingEnv,RAZORPAY_KEY_ID:"rzp_live_fixture"},deps).status(company)).json(),{available:false});

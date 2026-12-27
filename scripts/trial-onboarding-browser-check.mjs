@@ -11,10 +11,10 @@ export async function checkTrialOnboarding(browser,browserName){
   // Enabling this disposable fixture changes no deployed environment and traps all mail locally.
   await page.goto(base+'/__test/trial/start');
   const email='trial-'+browserName+'@example.test',password='Browser trial passphrase 2026!';
-  await page.goto(base+'/');await page.getByRole('link',{name:'Start free trial',exact:true}).first().click();await page.waitForURL('**/signup');
+  await page.goto(base+'/');await page.getByRole('link',{name:'Create account',exact:true}).first().click();await page.waitForURL('**/signup');
   for(const width of [320,390,768,1440])for(const theme of ['light','dark']){
    await page.setViewportSize({width,height:1000});await page.getByLabel('Theme',{exact:true}).selectOption(theme);
-   await page.getByRole('complementary',{name:'Your trial plan'}).waitFor();
+   await page.getByRole('complementary',{name:'Your subscription'}).waitFor();
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),`Signup overflows ${width} ${theme}`);
    if(width===390||width===1440)await page.screenshot({path:`test-results/trial-signup-${browserName}-${width}-${theme}.png`,fullPage:true});
    if(browserName==='chromium'&&width===390&&theme==='light')await reviewPreview(page,'signup-390-light');
@@ -25,10 +25,16 @@ export async function checkTrialOnboarding(browser,browserName){
   await page.goto(base+link.pathname+link.hash);assert.equal(new URL(page.url()).hash,'','Token retained in address bar');
   await page.locator('#password').fill(password);await page.getByLabel('Confirm new password',{exact:true}).fill(password);await page.getByRole('button',{name:'Verify email and create account',exact:true}).click();await page.waitForURL('**/login');
   await page.getByLabel('Email address',{exact:true}).fill(email);await page.locator('#password').fill(password);await page.getByRole('button',{name:'Sign in',exact:true}).click();await page.waitForURL('**/app/overview');await page.getByRole('heading',{name:'Trial '+browserName,exact:true}).waitFor();
+  const pending=await (await context.request.get(base+'/api/admin/subscription')).json();
+  assert.equal(pending.subscription.active,false);assert.equal(pending.subscription.status,'past_due');
+  await page.getByRole('button',{name:'Review payment',exact:true}).click();
+  await page.getByRole('heading',{name:'Payment options',exact:true}).waitFor();
+  assert.equal((await context.request.post(base+'/__test/subscriptions/activate-fixture')).status(),200);
+  await page.goto(base+'/app/overview');
   const progress=page.getByRole('region',{name:'Company setup progress'});await progress.waitFor();
   await page.getByRole('button',{name:'Add your first device',exact:true}).click();await page.getByRole('heading',{name:'Enroll a Windows device',exact:true}).waitFor();await page.locator('#enrollDialog').getByRole('button',{name:'Done',exact:true}).click();
   assert.match(await progress.innerText(),/no domain or email setup is needed/);
-  assert.match(await progress.innerText(),/1 of 4 complete/);assert.match(await progress.innerText(),/email verification: recorded/);assert.match(await page.locator('.trial-summary').innerText(),/14 days left/);
+  assert.match(await progress.innerText(),/1 of 4 complete/);assert.match(await progress.innerText(),/email verification: recorded/);assert.match(await page.locator('.trial-summary').innerText(),/Access ends/);
   const analytics=page.getByRole('region',{name:'Workspace analytics'});await analytics.waitFor();
   for(const label of ['Online devices','Needs attention','Open sessions','Actions today'])assert.match(await analytics.innerText(),new RegExp(label));
   await page.getByRole('progressbar',{name:'Devices capacity used',exact:true}).waitFor();
@@ -57,8 +63,8 @@ export async function checkTrialOnboarding(browser,browserName){
   // Clear fixture auth before returning to its synthetic owner, then confirm metadata progress.
   await page.goto(base+'/__test/trial/stop');await page.getByRole('heading',{name:'Your customer operations',exact:true}).waitFor();await page.goto(base+'/owner/customers');await page.getByLabel('Search companies',{exact:true}).fill(email);await page.getByRole('button',{name:'Open Trial '+browserName,exact:true}).click();await page.getByRole('region',{name:'Company setup progress'}).waitFor();
   assert.match(await page.getByRole('region',{name:'Company setup progress'}).innerText(),/1 of 4 complete/);
-  await page.goto(base+'/owner/email');await page.getByRole('region',{name:'Trial signup readiness'}).waitFor();await page.setViewportSize({width:320,height:1000});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Owner trial readiness overflows');
-  assert.deepEqual(errors,[],'Trial onboarding runtime errors');console.log(`${browserName}: real local trial request → trapped email → one-use verification → password login → isolated onboarding and owner progress passed. No real email sent.`);
+  await page.goto(base+'/owner/email');await page.getByRole('region',{name:'Subscription signup readiness'}).waitFor();await page.setViewportSize({width:320,height:1000});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Owner trial readiness overflows');
+  assert.deepEqual(errors,[],'Trial onboarding runtime errors');console.log(`${browserName}: local paid signup → trapped email → one-use verification → password login → isolated onboarding and owner progress passed. No real email sent.`);
  }finally{await context.request.get(base+'/__test/trial/stop');await context.close()}
 }
 

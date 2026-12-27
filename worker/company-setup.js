@@ -5,7 +5,7 @@ export function companySetup(env,dep){
  const stmt=(sql,...v)=>env.DB.prepare(sql).bind(...v),first=(sql,...v)=>stmt(sql,...v).first();
  const targetValid="t.workspace_id=s.workspace_id AND t.role='administrator' AND t.status='active' AND t.platform_admin=0 AND t.password_hash IS NULL AND t.totp_enabled=0 AND lower(t.email)=s.email";
  const issuerValid="EXISTS(SELECT 1 FROM technicians issuer WHERE issuer.id=s.issued_by AND issuer.platform_admin=1 AND issuer.role='administrator' AND issuer.status='active')";
- const companyValid="EXISTS(SELECT 1 FROM workspaces w JOIN workspace_subscriptions l ON l.workspace_id=w.id WHERE w.id=s.workspace_id AND w.status='active' AND l.status IN ('active','trialing') AND l.expires_at>?)";
+ const companyValid="EXISTS(SELECT 1 FROM workspaces w JOIN workspace_subscriptions l ON l.workspace_id=w.id WHERE w.id=s.workspace_id AND w.status='active' AND ((l.status IN ('active','trialing') AND l.expires_at>?) OR (l.status='past_due' AND l.updated_by='paid_checkout' AND l.expires_at=0)))";
  const eligibility=`SELECT s.token_hash FROM company_setup_invitations s JOIN technicians t ON t.id=s.technician_id WHERE s.token_hash=? AND s.status='pending' AND s.expires_at>? AND ${targetValid} AND ${issuerValid} AND ${companyValid}`;
  function owner(user,mutation=false){if(!user.platformAdmin||user.role!=='administrator'||user.nativeLaunchId)throw new HttpError(403,'Platform owner browser access is required.');if(mutation)requireReauth(user);}
  function config(){const value=accountEmailConfig(env);if(!value)throw new HttpError(503,'Configure account email before sending administrator setup.');return value;}
@@ -17,11 +17,16 @@ export function companySetup(env,dep){
   const prepared=await mail.prepare({kind:'company-setup',to:email,link:cfg.origin+'/company/setup#token='+encodeURIComponent(token),expiresAt,tokenHash:hash,tokenKind:'company-setup',company,when:guard});
   return {hash,now,expiresAt,guard,statement:prepared.statement,insert:stmt("INSERT INTO company_setup_invitations(workspace_id,technician_id,email,token_hash,issued_by,created_at,last_sent_at,expires_at) SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM technicians WHERE id=? AND workspace_id=? AND role='administrator' AND status='active' AND platform_admin=0 AND password_hash IS NULL AND totp_enabled=0 AND lower(email)=?) ON CONFLICT(workspace_id) DO NOTHING",workspaceId,technicianId,email,hash,issuer,createdAt,now,expiresAt,technicianId,workspaceId,currentEmail)};
  }
+ // A new unpaid company may set its first password to reach billing. This
+ // exception never authorizes a device, a new seat, or a suspended company.
+ async function requireSetup(id){
+  if(!await first("SELECT 1 FROM workspaces w JOIN workspace_subscriptions l ON l.workspace_id=w.id WHERE w.id=? AND w.status='active' AND l.status='past_due' AND l.updated_by='paid_checkout' AND l.expires_at=0",id))await requireAccess(id);
+ }
  async function status(user,id){
   owner(user);const workspace=await first('SELECT id FROM workspaces WHERE id=?',id);if(!workspace)throw new HttpError(404,'Company not found.');
   const row=await first('SELECT * FROM company_setup_invitations WHERE workspace_id=?',id);
   const target=row?await first('SELECT * FROM technicians WHERE id=? AND workspace_id=?',row.technician_id,id):await first("SELECT * FROM technicians WHERE workspace_id=? AND role='administrator' AND status='active' AND platform_admin=0 ORDER BY (password_hash IS NULL) DESC,created_at,id LIMIT 1",id);
-  let active=false;try{await requireAccess(id);active=true;}catch(e){if(![402,403].includes(e.status))throw e;}
+  let active=false;try{await requireSetup(id);active=true;}catch(e){if(![402,403].includes(e.status))throw e;}
   const ready=Boolean(target?.password_hash),canManage=Boolean(active&&target&&target.role==='administrator'&&target.status==='active'&&!target.platform_admin&&!ready&&!target.totp_enabled&&id!=='global');
   const delivery=row?await first(`SELECT COALESCE(${deliveryProjection},CASE WHEN o.status='sent' THEN 'provider_accepted' ELSE o.status END) AS status FROM account_email_outbox o WHERE o.token_hash=? AND o.token_kind='company-setup' ORDER BY o.created_at DESC,o.id DESC LIMIT 1`,row.token_hash):null;
   return json({workspaceId:id,administratorId:target?.id||null,name:target?.name||'',email:target?.email||'',status:ready?'ready':!canManage?'blocked':row?.status==='pending'&&Number(row.expires_at)<=Date.now()?'expired':row?.status||'not_sent',revision:Number(row?.revision||0),expiresAt:row?Number(row.expires_at):null,lastSentAt:Number(row?.last_sent_at||0),emailStatus:delivery?.status||'unavailable',emailVerified:Boolean(target?.email_verified_at),canManage,emailConfigured:Boolean(accountEmailConfig(env)),deliveryTrackingConfigured:Boolean(env.RESEND_WEBHOOK_SECRET),remoteAccessGranted:false});
@@ -38,7 +43,7 @@ export function companySetup(env,dep){
    const result=await env.DB.batch([stmt("UPDATE company_setup_invitations SET status='revoked',revision=revision+1 WHERE workspace_id=? AND revision=? AND status='pending' AND EXISTS(SELECT 1 FROM technicians WHERE id=company_setup_invitations.technician_id AND password_hash IS NULL)",id,body.revision),cancel(row.token_hash)]);
    if(!result[0].meta?.changes)throw new HttpError(409,'Administrator setup changed. Refresh this customer.');
   }else{
-   config();await requireAccess(id);if(Date.now()-Number(row?.last_sent_at||0)<60000)throw new HttpError(429,'Wait one minute before sending another setup invitation.');
+   config();await requireSetup(id);if(Date.now()-Number(row?.last_sent_at||0)<60000)throw new HttpError(429,'Wait one minute before sending another setup invitation.');
    const email=action==='correct'?cleanText(body.email,200).trim().toLowerCase():target.email.toLowerCase();
    if(!/^[^\s@<>\r\n]+@[^\s@<>\r\n]+\.[^\s@<>\r\n]+$/.test(email)||action==='correct'&&email===target.email.toLowerCase())throw new HttpError(400,'Enter a different valid administrator email address.');
    if(await first('SELECT id FROM technicians WHERE lower(email)=? AND id!=?',email,target.id))throw new HttpError(409,'This email already belongs to another account.');

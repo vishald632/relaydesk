@@ -50,7 +50,7 @@ const server=createServer(async(req,res)=>{
    await fixtureRequest('/api/admin/security/reauth',{cookie:owner,method:'POST',body:{password:'Beta-test-password-2026!'}});
    const createdResponse=await fixtureRequest('/api/admin/saas/workspaces',{cookie:owner,method:'POST',body:{name:'Subscription lifecycle fixture',adminEmail:'lifecycle-'+Date.now()+'@example.test',planId:'starter'}});if(createdResponse.status!==201)throw Error('Subscription fixture creation failed: '+await createdResponse.text());const created=await createdResponse.json();
    const reset=await fixtureRequest('/api/auth/reset',{method:'POST',body:{token:new URL(created.setupUrl).hash.slice(7),password:'Lifecycle fixture passphrase 2026!'}});if(!reset.ok)throw Error('Subscription fixture password failed');
-   sqlite.prepare('UPDATE technicians SET email_verified_at=? WHERE id=?').run(Date.now(),created.administratorId);sqlite.prepare('UPDATE workspace_subscriptions SET expires_at=? WHERE workspace_id=?').run(Date.now()+5*86400000,created.workspaceId);
+   sqlite.prepare('UPDATE technicians SET email_verified_at=? WHERE id=?').run(Date.now(),created.administratorId);sqlite.prepare("UPDATE workspace_subscriptions SET status='active',expires_at=? WHERE workspace_id=?").run(Date.now()+5*86400000,created.workspaceId);
    res.writeHead(302,{'set-cookie':['rd_test_auth=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict','rd_test_workspace=owner; Path=/; HttpOnly; SameSite=Strict'],location:'/owner/subscriptions?company='+created.workspaceId});res.end();return;
   }
   if(req.url==='/__test/subscriptions/due'&&req.method==='POST'){
@@ -66,6 +66,11 @@ const server=createServer(async(req,res)=>{
   if((req.url==='/__test/invitations/age'||req.url==='/__test/company-setup/age')&&req.method==='POST'){
    const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=JSON.parse(Buffer.concat(chunks).toString());
    if(req.url==='/__test/company-setup/age')sqlite.prepare('UPDATE company_setup_invitations SET last_sent_at=1 WHERE workspace_id=?').run(String(body.id||''));else sqlite.prepare('UPDATE team_invitations SET last_sent_at=1 WHERE id=?').run(String(body.id||''));res.writeHead(200,{'content-type':'application/json'});res.end('{}');return;
+  }
+  if(req.url==='/__test/subscriptions/activate-fixture' && req.method==='POST' && env.RESEND_API_KEY==='re_local_onboarding_fixture'){
+   // This loopback server owns a throwaway SQLite database. No production routes use this fixture.
+   const result=sqlite.prepare("UPDATE workspace_subscriptions SET status='active',updated_by='local-fixture',expires_at=? WHERE status='past_due' AND updated_by='paid_checkout' AND workspace_id IN (SELECT workspace_id FROM technicians WHERE email LIKE 'trial-%@example.test' OR email LIKE 'team-admin-%@example.test')").run(Date.now()+30*86400000);
+   res.writeHead(result.changes===1?200:409);res.end();return;
   }
   if(req.url==='/__test/trial/start'){
    Object.assign(env,{PUBLIC_SIGNUP_ENABLED:'true',PUBLIC_SIGNUP_PLAN_ID:'starter',PUBLIC_APP_URL:'https://support.example.test',RESEND_WEBHOOK_SECRET:'whsec_'+fixtureWebhookKey.toString('base64'),RESEND_API_KEY:'re_local_onboarding_fixture',RESEND_FROM:'RelayDesk <accounts@example.test>'});

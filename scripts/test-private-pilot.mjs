@@ -47,7 +47,7 @@ try{
  env.RAZORPAY_PILOT_ENABLED='true';
  assert.doesNotMatch(await (await request('/pricing')).text(),/Private pilot|pilot_inr1/);
  const page=await (await request(pilot)).text();
- assert.match(page,/refundable ₹5/);
+ assert.match(page,/simulated ₹1 payment/);
  assert.match(page,/pilot/);
  for(const [,script] of page.matchAll(/<script>([\s\S]*?)<\/script>/g))new Function(script);
  await signup('outside@example.test');
@@ -59,7 +59,7 @@ try{
  const [plan]=plans;
  assert.equal(plan.cycles,1);
  assert.equal(plan.amountMinor,100);
- const body={...plan,token,trialEnd,autoPay:true,name:'Owner test',company:'Private pilot',password:'Sample test password 2026!'};
+ const body={...plan,token,payNow:true,autoPay:true,name:'Owner test',company:'Private pilot',password:'Sample test password 2026!'};
  const verify=change=>post('auth/pilot/verify-email',{...body,...change});
  for(const change of [{amountMinor:200},{cycles:12},{autoPay:false},{planId:'starter'}])assert.equal((await verify(change)).ok,false);
  assert.equal((await post('auth/verify-email',body)).ok,false);
@@ -67,7 +67,7 @@ try{
  assert.equal(sub.plan_id,'plan_UFvNUzwPpLjRor');
  assert.equal(sub.total_count,1);
  assert.equal(sub.quantity,1);
- assert.equal(sub.start_at-sub.expire_by,86400);
+ assert.equal(sub.start_at,undefined);assert.equal(trialEnd,undefined);
  assert.equal((await verify({})).ok,false);
  assert.equal(index,1);
  await event('pilotauth','authenticated');

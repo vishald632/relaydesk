@@ -6,9 +6,9 @@ export async function checkAdminFoundation(browser,browserName){
   await page.goto('http://127.0.0.1:4178/owner/overview');
   await page.getByRole('heading',{name:'Needs attention',exact:true}).waitFor();
   assert.equal(await page.locator('.workspace-metric').count(),4);
-  await page.getByRole('button',{name:/Trials ending soon/}).click();
-  await page.waitForURL('**/owner/customers?status=trial_expiring');
-  assert.equal(await page.getByLabel('Company status',{exact:true}).inputValue(),'trial_expiring');
+  await page.getByRole('button',{name:/Awaiting payment/}).click();
+  await page.waitForURL('**/owner/customers?status=past_due');
+  assert.equal(await page.getByLabel('Company status',{exact:true}).inputValue(),'past_due');
   await page.goto('http://127.0.0.1:4178/app/security');
   await page.getByRole('navigation',{name:'Team and access sections'}).waitFor();
   await page.getByText('Advanced: manual account access',{exact:true}).click();

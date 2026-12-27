@@ -5,7 +5,7 @@ export function teamInvitations(env,dep){
  const {HttpError,json,parseBody,cleanText,randomToken,hashToken,hashPassword,validPassword,passwordAttempt,requireReauth,mail,saas,audit}=dep;
  const stmt=(sql,...v)=>env.DB.prepare(sql).bind(...v),first=(sql,...v)=>stmt(sql,...v).first();
  const validIssuer=`EXISTS(SELECT 1 FROM technicians t WHERE t.id=team_invitations.created_by AND t.workspace_id=team_invitations.workspace_id AND t.status='active' AND t.role='administrator')`;
- const liveCompany=`EXISTS(SELECT 1 FROM workspace_subscriptions s JOIN workspaces w ON w.id=s.workspace_id WHERE s.workspace_id=team_invitations.workspace_id AND w.status='active' AND s.status IN ('active','trialing') AND s.expires_at>?)`;
+ const liveCompany=`EXISTS(SELECT 1 FROM workspace_subscriptions s JOIN workspaces w ON w.id=s.workspace_id WHERE s.workspace_id=team_invitations.workspace_id AND w.status='active' AND s.status='active' AND s.expires_at>?)`;
  function admin(user,mutation=false){if(user.role!=='administrator'||user.nativeLaunchId)throw new HttpError(403,'Company administrator browser access is required.');if(mutation)requireReauth(user);}
  function config(){const c=accountEmailConfig(env);if(!c)throw new HttpError(503,'Account email is not configured. Ask the platform administrator.');return c;}
  function revision(body){if(!Number.isSafeInteger(body.revision)||body.revision<1)throw new HttpError(400,'Refresh invitations before changing this invitation.');return body.revision;}

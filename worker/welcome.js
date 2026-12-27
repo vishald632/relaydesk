@@ -80,9 +80,9 @@ button:hover,#checkout:hover{background:#4734c5;transform:translateY(-2px)}
 button:disabled{opacity:.65;cursor:wait}
 .secondary{background:var(--soft);color:var(--accent);margin-top:10px;box-shadow:none}
 .secondary:hover{background:var(--soft)}
-.trial-offer,.plan,#terms,.private{display:block;padding:15px 17px;border:1px solid var(--line);background:var(--soft);border-radius:13px;font-size:14px;margin:18px 0}
-.trial-offer strong{color:var(--accent)}.trial-offer small,.plan small{margin:5px 0 0}
-.trial-offer span{float:right;font-size:12px;line-height:22px}
+.subscription-offer,.plan,#terms,.private{display:block;padding:15px 17px;border:1px solid var(--line);background:var(--soft);border-radius:13px;font-size:14px;margin:18px 0}
+.subscription-offer strong{color:var(--accent)}.subscription-offer small,.plan small{margin:5px 0 0}
+.subscription-offer span{float:right;font-size:12px;line-height:22px}
 .plan{cursor:pointer}.plan:has(:checked){border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 input[type=radio],input[type=checkbox]{accent-color:var(--accent);width:18px;height:18px;vertical-align:middle;margin:0 8px 0 0}
 #code{letter-spacing:.4em;font-size:24px}
@@ -97,7 +97,7 @@ nav{margin-top:24px}
  .pointer,.scene footer{display:none}
  .scene header{top:20%;left:6%;text-shadow:0 1px 14px #16143899}.scene h2{font-size:clamp(26px,6vw,40px)}
  .entry{padding:20px 6%}.brand{font-size:19px}.brand svg{width:31px}.theme-picker{margin:0;font-size:12px}section{padding:30px 0}
- .trial-offer span{float:none;display:block}
+ .subscription-offer span{float:none;display:block}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 `;

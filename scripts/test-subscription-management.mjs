@@ -84,10 +84,11 @@ try{
 // Owner attention filters use the same windows as counts; customer metadata never leaks reminders to other tenants.
 sqlite.prepare("UPDATE workspace_subscriptions SET status='trialing',expires_at=? WHERE workspace_id=?").run(now+3*DAY,a.workspaceId);
 sqlite.prepare("UPDATE workspace_subscriptions SET status='active',expires_at=? WHERE workspace_id=?").run(now+3*DAY,b.workspaceId);
-for(const [filter,id] of [['trial_expiring',a.workspaceId],['renewal_due',b.workspaceId]]){const data=await result('/api/owner/companies?status='+filter);assert.deepEqual(data.companies.map(c=>c.id),[id]);}
-const overview=await result('/api/owner/overview');assert.equal(overview.counts.trialExpiring,1);assert.equal(overview.counts.renewalDue,1);
+const pending=sqlite.prepare("SELECT workspace_id AS workspaceId FROM workspace_subscriptions WHERE status='past_due'").get();
+for(const [filter,id] of [['past_due',a.workspaceId],['renewal_due',b.workspaceId]]){const data=await result('/api/owner/companies?status='+filter);assert.deepEqual(data.companies.map(c=>c.id).sort(),filter==='past_due'?[id,pending.workspaceId].sort():[id]);}
+const overview=await result('/api/owner/overview');assert.equal(overview.counts.paymentDue,2);assert.equal(overview.counts.renewalDue,1);
 assert.ok(!(await result('/api/owner/companies?status=needs_setup')).companies.some(c=>c.id==='global'));
-// Expired access can be extended while the trial status is preserved; renew converts it to manual active.
+// A paid term can be extended. A stale renewal is rejected.
 subscription=(await result('/api/admin/subscription',{cookie:b.cookie})).subscription;
 await result(path,{method:'PATCH',body:{...license(),operation:'extend',expiresAt:now+10*DAY}});
 await result(path,{method:'PATCH',body:{...license(),operation:'renew',expiresAt:now+11*DAY}},409);

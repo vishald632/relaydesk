@@ -13,7 +13,15 @@ export function CompanyOverview({controller,snapshot,active}:{controller:Dashboa
  if(error)return <div className="inline-error" role="alert">{error}<Button onClick={()=>setRetry(value=>value+1)}>Retry company overview</Button></div>;
  if(!summary||!onboarding)return <Empty title="Loading company overview…"/>;
  const subscription=summary.subscription;
- const daysRemaining=Math.max(0,Math.ceil((subscription.expiresAt-Date.now())/86400000));
+ if(subscription.status==='past_due'&&summary.workspace.status==='active')return <div className="console-stack customer-command-center">
+   <section className="card console-welcome customer-welcome">
+     <div><span className="eyebrow">Payment required</span><h2>{summary.workspace.name}</h2>
+       <p>Remote access is paused. Complete payment for {subscription.planName} to start using RelayDesk.</p>
+       <p className="muted">Your company administrator can complete checkout in Company &amp; billing.</p>
+     </div>
+     <Button className="primary" onClick={()=>controller?.navigate('billing')}>Review payment</Button>
+   </section>
+ </div>;
  const fleet=snapshot.overview?.fleet;
  // The paged overview includes fleet-wide counts; the unpaged overview contains every active device.
  const overviewDevices=snapshot.overview&&!fleet?snapshot.overview.devices:undefined;
@@ -33,7 +41,7 @@ export function CompanyOverview({controller,snapshot,active}:{controller:Dashboa
    {view:'company-settings',label:'Company settings',detail:'Manage company preferences and account security'},
    {view:'billing',label:'Plan and billing',detail:'View subscription, limits and usage'}
  ];
- const access=subscription.planId==='internal'?'Owner workspace':summary.workspace.status==='suspended'?'Suspended':subscription.status==='trialing'&&subscription.active?daysRemaining+' '+(daysRemaining===1?'day':'days')+' left in your trial':subscription.status;
+ const access=subscription.planId==='internal'?'Owner workspace':summary.workspace.status==='suspended'?'Suspended':subscription.status;
  return <div className="console-stack customer-command-center">
    <section className="card console-welcome customer-welcome">
      <div><span className="eyebrow">Your workspace</span><h2>{summary.workspace.name}</h2><p>Connect to your computers, organize your team and stay on top of device health.</p><Status tone={subscription.active?'good':'warning'}>{access}</Status></div>
@@ -46,10 +54,10 @@ export function CompanyOverview({controller,snapshot,active}:{controller:Dashboa
      <OnboardingProgress data={onboarding} controller={subscription.active&&subscription.features.enrollment!==false?controller:null}/>
      <section className="card trial-summary customer-plan" aria-label="Company access">
        <div className="section-intro"><div><h3>{subscription.planName}</h3><p className="muted">{subscription.planId!=='internal'?'Access ends '+formatTime(subscription.expiresAt):'Internal workspace access'}</p></div><Status tone={subscription.active?'good':'warning'}>{access}</Status></div>
-       {!subscription.active&&<p role="status">Remote access is paused. Contact your provider to renew. Account and subscription information remain available.</p>}
+       {!subscription.active&&<p role="status">Remote access is paused. Review your payment status in Company &amp; billing. Account and subscription information remain available.</p>}
        {[['Devices',summary.usage.devices,subscription.limits.devices],['Technician accounts',summary.usage.technicians,subscription.limits.technicians]].map(([label,used,limit])=><div className="customer-usage-meter" key={label}><div><strong>{label}</strong><span>{used} / {limit}</span></div>{Number(limit)>0&&<progress aria-label={String(label)+' capacity used'} value={Math.min(Number(used),Number(limit))} max={Number(limit)}/>}<small>{Math.max(0,Number(limit)-Number(used))} remaining</small></div>)}
        <div className="row-actions"><Button onClick={()=>controller?.navigate('billing')}>View plan and usage</Button>{subscription.planId!=='internal'&&<a className="button" href="/contact">Discuss an upgrade</a>}</div>
-       <p className="muted">Paid activation and renewal are arranged with our team. No automatic payment is collected.</p>
+       <p className="muted">Review payments and manage renewals in Company &amp; billing.</p>
        <Button onClick={()=>{setRetry(n=>n+1);void controller?.refresh()}}>Refresh setup progress</Button>
      </section>
    </div>

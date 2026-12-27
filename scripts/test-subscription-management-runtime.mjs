@@ -17,11 +17,11 @@ try{
  const password='Runtime reminder passphrase 2026!';await ok('/api/auth/bootstrap',{token:'c'.repeat(64),email:'runtime-owner@example.test',password});const login=await call('/api/auth/login',{email:'runtime-owner@example.test',password});assert.equal(login.status,200);const owner=session(login);
  const created=await ok('/api/admin/saas/workspaces',{name:'Runtime reminder customer',adminEmail:'runtime-customer@example.test',planId:'starter'},owner,undefined,201);await ok('/api/auth/reset',{token:new URL(created.setupUrl).hash.slice(7),password});
  await db.prepare('UPDATE technicians SET email_verified_at=? WHERE id=?').bind(Date.now(),created.administratorId).run();
- await db.prepare('UPDATE workspace_subscriptions SET expires_at=? WHERE workspace_id=?').bind(Date.now()+2*86400000,created.workspaceId).run();
+ await db.prepare("UPDATE workspace_subscriptions SET status='active',expires_at=? WHERE workspace_id=?").bind(Date.now()+2*86400000,created.workspaceId).run();
  const endpoint='/api/admin/saas/workspaces/'+created.workspaceId+'/subscription-reminders',policy={enabled:true,recipientId:created.administratorId,stages:[7,3,1,0],revision:0,reason:'Reviewed reminder fixture'};
  const saves=await Promise.all([call(endpoint,policy,owner,'PUT'),call(endpoint,policy,owner,'PUT')]);assert.deepEqual(saves.map(r=>r.status).sort(),[200,409]);
  await Promise.all([ok('/__fixture/tick'),ok('/__fixture/tick')]);
- const reminders=mails.filter(m=>m.subject==='Your RelayDesk trial expires soon');assert.equal(reminders.length,1);assert.equal(reminders[0].to[0],'runtime-customer@example.test');
+ const reminders=mails.filter(m=>m.subject==='Your RelayDesk subscription expires soon');assert.equal(reminders.length,1);assert.equal(reminders[0].to[0],'runtime-customer@example.test');
  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM subscription_reminders').first()).n,1);
  const outbox=await db.prepare("SELECT * FROM account_email_outbox WHERE kind='subscription-reminder'").first();assert.equal(outbox.status,'sent');assert.equal(outbox.payload_encrypted,null);
  let state=await ok(endpoint,undefined,owner);assert.equal(state.history[0].stage,3);assert.equal(state.history[0].queueStatus,'sent');assert.equal(state.history[0].deliveryStatus,null);

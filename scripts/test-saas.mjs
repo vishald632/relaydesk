@@ -44,15 +44,27 @@ assert.equal((await request('/api/admin/saas/workspaces',{cookie:owner,method:'P
 assert.equal((await request('/api/admin/saas/workspaces')).status,401);
 async function company(name,email){
  const created=await ok('/api/admin/saas/workspaces',{cookie:owner,method:'POST',body:{name,adminEmail:email,planId:'mini'}},201);
+ assert.equal(created.paymentRequired,true);
+ const pending=sqlite.prepare('SELECT * FROM workspace_subscriptions WHERE workspace_id=?').get(created.workspaceId);
+ assert.equal(pending.status,'past_due');assert.equal(pending.expires_at,0);
  const token=new URL(created.setupUrl).hash.slice('#token='.length);
  await ok('/api/auth/reset',{method:'POST',body:{token,password}});
  assert.equal((await request('/api/auth/reset',{method:'POST',body:{token,password}})).status,400,'Setup link replay accepted');
- return {...created,cookie:await login(email)};
+ const cookie=await login(email);
+ assert.equal((await ok('/api/admin/subscription',{cookie})).subscription.active,false);
+ const enroll=()=>request('/api/admin/agents',{cookie,method:'POST',body:{name:'Payment required'}});
+ assert.equal((await enroll()).status,402);
+ // A legacy future trial date cannot grant access either.
+ sqlite.prepare("UPDATE workspace_subscriptions SET status='trialing',expires_at=?,updated_by='fixture' WHERE workspace_id=?").run(Date.now()+14*86400000,created.workspaceId);
+ const legacy=(await ok('/api/admin/subscription',{cookie})).subscription;
+ assert.equal(legacy.active,false);assert.equal(legacy.status,'past_due');assert.equal((await enroll()).status,402);
+ sqlite.prepare("UPDATE workspace_subscriptions SET status='active' WHERE workspace_id=?").run(created.workspaceId);
+ return {...created,cookie};
 }
 const a=await company('Company Alpha','alpha@example.test'),b=await company('Company Bravo','bravo@example.test');
 assert.notEqual(a.workspaceId,b.workspaceId);
 for(const c of [a,b]){
- const summary=await ok('/api/admin/subscription',{cookie:c.cookie});assert.equal(summary.workspace.id,c.workspaceId);assert.equal(summary.platformAdmin,false);assert.equal(summary.subscription.status,'trialing');assert.deepEqual(summary.usage,{devices:0,technicians:1});
+ const summary=await ok('/api/admin/subscription',{cookie:c.cookie});assert.equal(summary.workspace.id,c.workspaceId);assert.equal(summary.platformAdmin,false);assert.equal(summary.subscription.status,'active');assert.deepEqual(summary.usage,{devices:0,technicians:1});
  assert.equal((await request('/api/admin/saas/workspaces',{cookie:c.cookie})).status,403);
  assert.equal((await request('/api/admin/saas/plans/mini',{cookie:c.cookie,method:'PUT',body:{name:'cheat',deviceLimit:999,technicianLimit:999,trialDays:90}})).status,403);
  assert.equal((await request('/api/admin/saas/subscriptions/'+c.workspaceId,{cookie:c.cookie,method:'PATCH',body:{status:'active'}})).status,403);
