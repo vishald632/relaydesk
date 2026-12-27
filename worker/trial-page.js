@@ -1,7 +1,9 @@
 import {welcome} from './welcome.js';
-export function trialPage(pilot=false){
+export function trialPage(pilot=false,planSummary=''){
 return welcome('Subscribe to RelayDesk',`${pilot?'<p class="private"><strong>Private checkout test</strong><br>One simulated ₹1 payment. No renewals.</p>':''}<div id="step">STEP 1 OF 3</div>
-<form id="emailForm"><h1>Subscribe to RelayDesk</h1><p>Verify your email, choose a plan and pay through Razorpay. Your subscription starts once we confirm your first payment.</p>
+<form id="emailForm"><h1>Subscribe to RelayDesk</h1>
+${planSummary?'<aside class="subscription-offer"><strong>'+planSummary+'</strong><small>First payment due today. You can change plans before paying.</small></aside>':''}
+<p>Verify your email, review your plan and pay through Razorpay. Access starts once we confirm your first payment.</p>
 <label>Work email<input id="email" placeholder="you@company.com" type="email" required maxlength="200" autocomplete="email"></label><button>Send verification code</button></form>
 <form id="codeForm" hidden><h1>Check your email</h1><p id="destination"></p>
 <label>Six-digit code<input id="code" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"></label><button>Verify and see plans</button>

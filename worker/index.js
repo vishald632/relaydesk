@@ -4268,7 +4268,7 @@ async function router(request, env, ctx) {
     throw new HttpError(404,'Not found');
   }
   if (pathname === "/api/auth/verify-code" && request.method === "POST") return accountMail(env).verifyCode(request);
-  if (pathname === "/signup" && request.method === "GET") {const offer=await publicTrialOffer(env);return html(accountEntryPage('signup',{...accountMail(env).options(),signupAvailable:Boolean(offer),trialOffer:offer}));}
+  if (pathname === "/signup" && request.method === "GET") {const offer=await publicTrialOffer(env);return html(accountEntryPage('signup',{...accountMail(env).options(),signupAvailable:Boolean(offer),trialOffer:offer,selectedPlan:url.searchParams.get('plan')}));}
   if (pathname === "/signup/verify" && request.method === "GET") return html(passwordPage('verify'));
   if (pathname === "/password/forgot" && request.method === "GET") return html(accountEntryPage('forgot',accountMail(env).options()));
   if(pathname==='/company/setup'&&request.method==='GET')return html(invitationPage(true));

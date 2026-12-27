@@ -39,6 +39,9 @@ async function event(id,status,payment){
 try{
  assert.match(await (await request('/signup')).text(),/Send verification code/);
  assert.match(await (await request('/pricing')).text(),/Pay now · automatic renewal with consent/);
+ const teamPage=await (await request('/signup?plan=team')).text();
+ assert.match(teamPage,/Team · ₹300 per month/);assert.doesNotMatch(teamPage,/free trial|start a trial|trial days|no card required/i);
+ assert.doesNotMatch(await (await request('/signup?plan=internal')).text(),/First payment due today/);
  const expired=await ok(await post('auth/signup',{email:'expired-trial@example.test'}));
  sqlite.exec("UPDATE account_signup_requests SET expires_at=0 WHERE phase='otp'");
  assert.equal((await post('auth/verify-code',{challenge:expired.challenge,code})).status,400);

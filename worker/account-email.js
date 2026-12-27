@@ -18,7 +18,7 @@ export async function trialSignupReadiness(env) {
   const requested=env.PUBLIC_SIGNUP_ENABLED==='true',emailConfigured=Boolean(accountEmailConfig(env));
   if(env.RAZORPAY_CHECKOUT_ENABLED==='true'){
     const plans=await trialPlans(env);
-    const offer=plans.length?{autoPay:true,planIds:plans.map(p=>p.planId),planName:'Paid subscriptions',paymentRequired:true}:null;
+    const offer=plans.length?{autoPay:true,plans,planIds:plans.map(p=>p.planId),planName:'Paid subscriptions',paymentRequired:true}:null;
     const ready=emailConfigured&&Boolean(offer);
     return {requested,emailConfigured,plan:offer,ready,enabled:requested&&ready};
   }
