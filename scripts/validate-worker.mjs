@@ -140,7 +140,12 @@ if (
   !adminHtml.includes('streamStarting:false,streamAction:0,realtimeMode:false,snapshotMode:false,snapshotControlTimer:null,realtimeContext:null') ||
   !adminHtml.includes('realtimePost(ctx,"subscribe",') ||
   !adminHtml.includes("waitForRealtimeAgent") ||
-  !adminHtml.includes("Restarting Auto HD automatically") ||
+  !adminHtml.includes("restartPublisher:true") ||
+  !adminHtml.includes("showConnectionJourney(true)") ||
+  !adminHtml.includes("hideConnectionJourney()") ||
+  !adminHtml.includes('id="secureAttention"') ||
+  !adminHtml.includes('requestSecureAttention(false)') ||
+  !adminHtml.includes('commandForDevice(device.id,"secure-attention",{},true)') ||
   !adminHtml.includes("startNativeSnapshotStream") ||
   !adminHtml.includes("nativeFallbackAvailable") ||
   !adminHtml.includes("Native adaptive") ||
