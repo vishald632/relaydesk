@@ -63,3 +63,22 @@ body.viewer-window #viewerToolbar:not(.compact) > #mobileToolbarExpand { display
 #inputHelp[hidden],#showInputHelp[hidden],#reconnectInput[hidden]{display:none!important}
 #inputHelp p{margin:4px 0 0}
 #inputHelp strong{font-size:14px}
+/* Help and local-safety messages occupy their own rows, never the remote surface. */
+body.viewer-window .viewer-card:has(>#inputHelp:not([hidden])){
+  grid-template-rows:auto auto minmax(0,1fr);
+}
+body.viewer-window .viewer-card:has(>#inputHelp:not([hidden])):has(>#viewerSafetyBanner:not([hidden])){
+  grid-template-rows:auto auto auto minmax(0,1fr);
+}
+@media (max-width:650px){
+  body.viewer-window.viewer-layout-ready .viewer-head:has(#showInputHelp:not([hidden])){
+    grid-template-columns:minmax(0,1fr);gap:.3rem;
+  }
+  body.viewer-window.viewer-layout-ready .viewer-head:has(#showInputHelp:not([hidden])) .viewer-head-actions{
+    grid-row:2;grid-column:1/-1;width:100%;min-width:0;flex-wrap:wrap;justify-content:flex-start;gap:.3rem;
+  }
+  body.viewer-window.viewer-layout-ready .viewer-head:has(#showInputHelp:not([hidden])) .button{
+    padding:.35rem .5rem;font-size:.75rem;
+  }
+  body.viewer-window.viewer-layout-ready .viewer-head:has(#showInputHelp:not([hidden])) #monitorStrip{grid-row:3}
+}

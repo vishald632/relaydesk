@@ -133,7 +133,7 @@ export function OnlineBilling({controller,active,refreshAccess,summary}:Props){
     {!checking&&notice&&<p role="status" className="bill-note">{notice}</p>}
     {error&&<div role="alert" className="inline-error">{error} <Button disabled={disabled} onClick={()=>location.reload()}>Reload billing</Button></div>}
     <section className="card bill-overview" aria-label="Subscription overview">
-      <div className="bill-line"><span className="eyebrow">{workspace.name}</span><Status tone={access.active&&!ending?"good":"warning"}>{status}</Status></div>
+      <div className="bill-line"><h3 className="eyebrow">{workspace.name}</h3><Status tone={access.active&&!ending?"good":"warning"}>{status}</Status></div>
       <div className="bill-stats">
         <div><span>{access.active?"Current plan":"Assigned plan"}</span><h3>{access.planName}</h3>
           {price!==null&&<p>{money(price,access.currency)} per {access.billingInterval}</p>}</div>

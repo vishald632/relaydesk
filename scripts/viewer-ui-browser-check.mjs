@@ -15,6 +15,19 @@ export async function checkViewerUi(browser,cookies,deviceId,browserName){
   assert.equal(await page.locator('#mobileInputMode').isVisible(),touch);
   assert.equal(await page.locator('#mobileKeyboard').isVisible(),touch);
   assert.equal(await page.locator('#headerFullscreen').isVisible(),true);
+  // Show the in-session controls on this disconnected fixture, without sending input.
+  const fits=await page.evaluate(()=>{
+    const elements=['inputHelp','showInputHelp','reconnectInput'].map(id=>document.getElementById(id));
+    const hidden=elements.map(el=>el.hidden);
+    const label=document.getElementById('controlState'),old=label.textContent;
+    try{
+      elements.forEach(el=>el.hidden=false);label.textContent='Agent accepted input';
+      const help=elements[0].getBoundingClientRect(),viewer=document.getElementById('viewer').getBoundingClientRect();
+      return viewer.height>40&&viewer.bottom<=innerHeight+2&&help.bottom<=viewer.top+2&&
+        elements.every(el=>{const r=el.getBoundingClientRect();return r.width>0&&r.left>=-1&&r.right<=innerWidth+1});
+    }finally{elements.forEach((el,i)=>el.hidden=hidden[i]);label.textContent=old}
+  });
+  assert.ok(fits,'Input help or reconnect button obscures the viewer at '+width+'x'+height);
   const before=requests.filter(path=>/\/operations$|\/files\/transfers$/.test(path)).length;
   await page.locator('#toggleViewerTools').click();await page.locator('#toolPanelDisplay').waitFor({state:'visible'});
   assert.equal(await page.locator('#toolPanelDisplay #mobileQuality').isVisible(),true,'Display settings missing');
