@@ -61,3 +61,27 @@ console.log('Viewer control passed: automatic acquisition, view-only switching, 
  assert.equal(h.elements.get('takeControl').hidden,true);
 }
 console.log('Browser retry button passed: available to a technician after terminal pause, no forced acquisition, and hidden while retrying.');
+
+{
+ const h=harness();h.context.cancelInputRecovery=()=>{};
+ const ctx=h.state.realtimeContext;
+ h.input.start=id=>{h.input.deviceId=id;h.input.ready=false};
+ await h.context.takeControl(false,true);
+ const badge=h.elements.get('controlState'),retry=h.elements.get('reconnectInput');
+ assert.equal(badge.textContent,'Connecting input…');assert.equal(retry.hidden,false);
+ h.input.ready=true;h.input.socket={readyState:1};h.context.syncInputBadge();
+ assert.equal(badge.textContent,'Input connected');
+ h.state.inputHelpOpen=true;h.input.acknowledged=1;h.context.syncInputBadge();
+ assert.equal(badge.textContent,'Agent accepted input');
+ assert.match(h.elements.get('inputReceipt').textContent,/Click accepted.*Keyboard unconfirmed/);
+ h.context.inputRecoveryPaused=()=>true;h.state.inputBlockCode='INPUT_OS_BLOCKED';h.context.syncInputBadge();
+ assert.equal(badge.textContent,'Windows blocked input');assert.equal(h.elements.get('inputHelp').hidden,false);
+ h.context.inputRecoveryPaused=()=>false;h.state.inputBlockCode='';
+ h.input.remoteHold='Waiting for approval';h.context.syncInputBadge();assert.equal(badge.textContent,'Waiting for approval');
+ h.input.remoteHold='';h.input.socket.readyState=3;h.context.syncInputBadge();assert.notEqual(badge.textContent,'Agent accepted input');
+ await h.context.reconnectViewerInput();
+ assert.equal(h.state.realtimeContext,ctx);assert.equal(h.requests.length,2);
+ assert.equal(h.requests[1].body.force,false);assert.equal(badge.textContent,'Connecting input…');
+ await h.context.setViewerReadOnly(true);await h.context.reconnectViewerInput();assert.equal(h.requests.length,3);
+ assert.equal(retry.hidden,true);assert.equal(badge.textContent,'View only');
+}

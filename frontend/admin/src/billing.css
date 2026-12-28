@@ -12,3 +12,42 @@
 
 .enquiries-card{min-width:0}.enquiry-record{border-top:1px solid var(--line);padding:1.25rem 0;overflow-wrap:anywhere}.enquiry-message{white-space:pre-wrap;overflow-wrap:anywhere}.enquiry-record .row-actions{align-items:end}.enquiries-card select{max-width:100%}.enquiry-record .section-intro{flex-wrap:wrap}
 .enquiries-card{padding:clamp(1rem,2vw,1.5rem);display:grid;gap:1rem}.enquiries-card .section-intro{display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap}.enquiries-card>label{display:grid;gap:.5rem;max-width:22rem}.enquiries-card p{margin:0}.enquiry-record{display:grid;gap:.8rem}.enquiries-card .row-actions{display:flex;align-items:end;gap:.6rem;flex-wrap:wrap}.enquiries-card .row-actions label{display:grid;gap:.4rem}
+
+/* Customer billing */
+.customer-billing{display:grid;gap:18px;grid-template-columns:minmax(0,1fr);line-height:1.5;overflow-wrap:anywhere}
+.customer-billing,.customer-billing *{min-width:0}
+.customer-billing>.card{padding:clamp(16px,2.3vw,28px);display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
+.customer-billing :is(p,h3,h4){margin:0}
+.customer-billing h4{font-size:16px}
+.customer-billing :is(p,small,.bill-stats>div>span){color:var(--muted)}
+.customer-billing :is(a:not(.button)){color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+.customer-billing .button{white-space:normal;height:auto;min-height:40px;max-width:100%;text-align:center;justify-content:center}
+.bill-overview{background:linear-gradient(110deg,color-mix(in srgb,var(--accent) 6%,transparent),transparent 58%),var(--panel)}
+.bill-line,.bill-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.bill-line{justify-content:space-between}
+.bill-stats,.bill-usage,.bill-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(218px,100%),1fr));gap:16px}
+.bill-stats>div{display:grid;gap:5px;align-content:start}
+.bill-stats>div>span{font-size:13px}
+.bill-stats strong,.bill-overview .bill-stats h3{font-size:clamp(18px,1.55vw,22px);line-height:1.25;letter-spacing:-.02em}
+.bill-usage{border-block:1px solid var(--line);padding-block:18px;gap:clamp(14px,3vw,32px)}
+.bill-usage progress{display:block;width:100%;height:8px;accent-color:var(--accent);margin-top:8px}
+.bill-option,.bill-review,.bill-note{display:grid;gap:12px;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--panel2)}
+.bill-option{grid-template-rows:auto auto 1fr auto;background:var(--panel)}
+.bill-option strong{font-size:24px;letter-spacing:-.03em}
+.bill-option.selected,.bill-review,.customer-billing .bill-note{border-color:var(--accent);color:var(--text)}
+.bill-review:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.bill-review label{display:flex;align-items:flex-start;gap:10px;cursor:pointer;line-height:1.5}
+.bill-review label input[type=checkbox]{flex:none;width:18px;height:18px;min-height:0;accent-color:var(--accent);margin:2px 0}
+.bill-history .bill-entry,.bill-history summary{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:12px;border-top:1px solid var(--line);padding:12px 0;font-variant-numeric:tabular-nums}
+.bill-history summary{cursor:pointer}
+.bill-history summary>span:first-child::before{content:"＋ ";color:var(--accent)}
+.bill-history details[open] summary>span:first-child::before{content:"− "}
+.bill-history details[open]{padding-bottom:14px}
+.bill-history small{display:block;margin-top:4px}
+.bill-history section>h4{margin-bottom:14px}
+.customer-billing .state-badge{white-space:normal;width:fit-content}
+@media(max-width:680px){
+  .bill-history .bill-entry,.bill-history summary{grid-template-columns:minmax(0,1fr);gap:6px}
+  .bill-actions .button{width:100%;min-height:44px}
+  .bill-option,.bill-review{padding:12px}
+}

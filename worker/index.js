@@ -1,4 +1,4 @@
-import {trialPage} from './trial-page.js';
+import {trialPage,checkoutPage} from './trial-page.js';
 import {onlineBilling,billingMode as razorpayMode,pilotSettings,pilotAvailable} from './online-billing.js';
 import {testBilling} from "./test-billing.js";
 import {readBoundedBody,readBoundedJson} from './request-body.js';
@@ -2274,6 +2274,7 @@ async function switchRealtimeMonitor(request, env, user, deviceId) {
 }
 
 async function stopRealtime(request, env, user, deviceId, ctx) {
+  const closingAt=Date.now();
   const device = await ownedDevice(env, user, deviceId);
   const row = await ensureRealtimeRow(env, deviceId);
   const body = await parseBody(request);
@@ -2302,8 +2303,13 @@ async function stopRealtime(request, env, user, deviceId, ctx) {
   }
   const stopped = lastViewer && !standby && await deactivateRealtime(env, deviceId, row.generation, ctx, false, true);
   const lease = await currentControlLease(env, deviceId);
-  const releaseControl = !Number(remaining.own) && lease?.session_id === user.securitySessionId;
-  if (releaseControl) await dbRun(env, "DELETE FROM device_control_leases WHERE device_id = ? AND session_id = ?", deviceId, user.securitySessionId);
+  // A replacement viewer can join between the count above and this write.
+  // A late close must never take its input lease away.
+  const releaseControl = !Number(remaining.own) && lease?.session_id === user.securitySessionId &&
+    Boolean((await dbRun(env,`DELETE FROM device_control_leases WHERE device_id=? AND session_id=? AND last_seen_at<=?
+      AND NOT EXISTS (SELECT 1 FROM realtime_viewer_leases v WHERE v.device_id=device_control_leases.device_id
+        AND v.security_session_id=device_control_leases.session_id AND v.expires_at>?)`,
+      deviceId,user.securitySessionId,closingAt,Date.now())).meta?.changes);
   const safetyReleased = (lastViewer || releaseControl) && body.preserveSafety !== true;
   if (safetyReleased) {
     await queueSafetyRelease(env, {
@@ -4171,21 +4177,33 @@ async function router(request, env, ctx) {
     const service=saas(env),license=await service.license(user.workspaceId);
     return json({role:user.role,platformAdmin:user.platformAdmin,name:user.name||user.email,workspace:{id:user.workspaceId,name:license.workspace_name},nextRoute:consoleLanding(user),entitlements:{active:service.entitled(license),features:planFeatures(license.features_json)}});
   }
+  // Only this isolated surface can load the payment SDK. It has no login fields
+  // or dashboard content. All checkout data goes through the admin API below.
+  if(pathname==="/billing/checkout" && request.method==="GET"){
+    const nonce=crypto.randomUUID();
+    return new Response(checkoutPage(nonce),{headers:securityHeaders({
+      "content-type":"text/html; charset=utf-8",
+      "content-security-policy":`default-src 'none'; script-src 'nonce-${nonce}' https://checkout.razorpay.com; style-src 'unsafe-inline'; img-src 'self' data: https://*.razorpay.com https://*.razorpay.in; connect-src 'self' https://*.razorpay.com https://*.razorpay.in; frame-src https://*.razorpay.com https://*.razorpay.in; form-action 'self' https://*.razorpay.com; frame-ancestors 'none'; base-uri 'none'; object-src 'none'`
+    })});
+  }
   if (pathname === "/api/billing/razorpay/webhook" && request.method === "POST")
     return onlineBilling(env,{HttpError,json,origin:url.origin}).webhook(request);
   if ((pathname === "/api/admin/billing/razorpay" && ["GET","POST"].includes(request.method)) ||
-      (pathname === "/api/admin/billing/razorpay/invoices" && request.method === "GET") ||
-      (["/api/admin/billing/razorpay/cancel","/api/admin/billing/razorpay/refresh"].includes(pathname) && request.method === "POST")) {
+      (["/api/admin/billing/razorpay/invoices","/api/admin/billing/razorpay/checkout"].includes(pathname) && request.method === "GET") ||
+      (["/api/admin/billing/razorpay/cancel","/api/admin/billing/razorpay/refresh","/api/admin/billing/razorpay/confirm","/api/admin/billing/razorpay/change"].includes(pathname) && request.method === "POST")) {
     const user = await requireAdmin(request,env);
     if (user.nativeLaunchId) throw new HttpError(403,"Use browser sign-in.");
     requireRole(user,["administrator"]);
     if(user.supportAccess||url.searchParams.has("supportCompany")) throw new HttpError(403,"Use your own workspace.");
     const billing = onlineBilling(env,{HttpError,json,origin:url.origin,license:id=>saas(env).license(id)});
+    if(pathname.endsWith("/checkout"))return billing.checkout(user);
     if(pathname.endsWith("/invoices"))return billing.invoices(user,Number(url.searchParams.get("page")||0));
     if(pathname.endsWith("/refresh"))return billing.refreshPayment(user);
     if (request.method === "GET") return billing.status(user);
     const body = await parseBody(request,4096);
-    return pathname.endsWith("/cancel") ? billing.cancel(user,body.id) : billing.start(user,body);
+    if(pathname.endsWith("/confirm"))return billing.confirm(user,body);
+    if(pathname.endsWith("/change"))return billing.selectPlan(user,body);
+    return pathname.endsWith("/cancel") ? billing.cancel(user,body.id,undefined,body.review) : billing.start(user,body);
   }
   if (pathname === "/api/billing/test/webhook" && request.method === "POST")
     return testBilling(env,{HttpError,json}).webhook(request);

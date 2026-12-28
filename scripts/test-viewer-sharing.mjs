@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {hashPassword} from '../worker/password-hash.js';
 import {sqlite,env,request,owner,b} from './test-saas.mjs';
 async function result(path,options={},status=200){const r=await request(path,options);assert.equal(r.status,status,await r.clone().text());return r.json();}
 const device=await result('/api/admin/agents',{cookie:owner,method:'POST',body:{name:'Shared viewer fixture'}},201);
@@ -8,7 +9,7 @@ await result(root+'/viewer-bootstrap',{cookie:owner});
 sqlite.prepare('UPDATE realtime_streams SET agent_seen_at=? WHERE device_id=?').run(Date.now(),device.agentId);
 env.REALTIME_SFU_APP_ID='fixture-only';env.REALTIME_SFU_BEARER_TOKEN='fixture-only';
 // Three enabled accounts permit six viewer slots, rather than the former fixed four.
-for(let i=0;i<2;i++)sqlite.prepare("INSERT INTO technicians(id,email,name,role,status,workspace_id,created_at) VALUES(?,?,?,'viewer','active','global',?)").run('shared-'+i,'shared-'+i+'@example.test','Shared '+i,Date.now());
+for(let i=0;i<2;i++)sqlite.prepare("INSERT INTO technicians(id,email,name,role,status,workspace_id,created_at) VALUES(?,?,?,'viewer','active','global',?)").run('shared-'+i,crypto.randomUUID()+'@example.test','Shared '+i,Date.now());
 for(let i=0;i<6;i++)await result(root+'/realtime/start',{cookie:owner,method:'POST',body:{viewerId:'shared-viewer-'+i}},202);
 await result(root+'/realtime/start',{cookie:owner,method:'POST',body:{viewerId:'shared-over-limit'}},409);
 await result(root+'/realtime/start',{cookie:owner,method:'POST',body:{viewerId:'shared-viewer-0'}},202);
@@ -29,7 +30,10 @@ try{
  await result(root+'/realtime/subscribe',{cookie:owner,method:'POST',body:{viewerId:'shared-viewer-5',prepareOnly:true,transport:true}});
  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM realtime_tracks WHERE device_id=? AND role='viewer' AND close_pending=0").get(device.agentId).n,6);
 }finally{globalThis.fetch=originalFetch;}
-const login=await request('/api/auth/login',{method:'POST',body:{email:'owner@example.test',password:'Beta-test-password-2026!'}});
+const password=crypto.randomUUID();
+const {email}=sqlite.prepare("SELECT email FROM technicians WHERE platform_admin=1 AND workspace_id='global'").get();
+sqlite.prepare("UPDATE technicians SET password_hash=? WHERE email=?").run(await hashPassword(password),email);
+const login=await request('/api/auth/login',{method:'POST',body:{email,password}});
 assert.equal(login.status,200);const second=login.headers.get('set-cookie').split(';')[0];
 let lease=await result(root+'/control/acquire',{cookie:second,method:'POST',body:{force:false}});assert.equal(lease.isController,false);
 const previous=sqlite.prepare('SELECT session_id FROM device_control_leases WHERE device_id=?').get(device.agentId).session_id;
@@ -53,4 +57,25 @@ await result(root+'/control/acquire',{cookie:owner,method:'POST',body:{}},403);
 await result(root+'/realtime/start',{cookie:owner,method:'POST',body:{viewerId:'shared-viewer-0'}},202);
 assert.equal(sqlite.prepare('SELECT * FROM device_control_leases WHERE device_id=?').get(device.agentId),undefined,'Connect cannot bypass a remote-control feature restriction');
 sqlite.prepare('UPDATE subscription_plans SET features_json=? WHERE id=?').run(plan.features_json,plan.id);
+// Interleave a same-session replacement just before the old window releases control.
+sqlite.prepare('DELETE FROM realtime_viewer_leases WHERE device_id=?').run(device.agentId);
+await result(root+'/realtime/start',{cookie:owner,method:'POST',body:{viewerId:'race-window-old'}},202);
+const replacement=sqlite.prepare("SELECT * FROM realtime_viewer_leases WHERE id='race-window-old'").get();
+const prepare=env.DB.prepare;
+let inserted=false;
+try{
+ env.DB.prepare=sql=>{
+   if(!inserted&&sql.includes('DELETE FROM device_control_leases')&&sql.includes('last_seen_at<=')){
+     sqlite.prepare(`INSERT INTO realtime_viewer_leases(id,device_id,owner_user_id,security_session_id,generation,expires_at,updated_at)
+       VALUES('race-window-new',?,?,?,?,?,?)`).run(device.agentId,replacement.owner_user_id,replacement.security_session_id,
+       replacement.generation,Date.now()+30000,Date.now());
+     inserted=true;
+   }
+   return prepare(sql);
+ };
+ await result(root+'/realtime/stop',{cookie:owner,method:'POST',body:{viewerId:'race-window-old'}});
+}finally{env.DB.prepare=prepare}
+assert.ok(inserted);
+assert.equal(sqlite.prepare('SELECT session_id FROM device_control_leases WHERE device_id=?').get(device.agentId).session_id,
+ replacement.security_session_id,'A late viewer close released control held by the replacement viewer');
 console.log('Shared viewing API passed: account-based limits, lease renewal at capacity, company isolation, exclusive control, safe release and immediate plan restrictions.');

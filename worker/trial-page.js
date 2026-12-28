@@ -8,7 +8,7 @@ ${planSummary?'<aside class="subscription-offer"><strong>'+planSummary+'</strong
 <form id="codeForm" hidden><h1>Check your email</h1><p id="destination"></p>
 <label>Six-digit code<input id="code" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"></label><button>Verify and see plans</button>
 <button class="secondary" type="button" id="resend">Resend code</button></form>
-<form id="planForm" hidden><h1>Choose your plan</h1><p>The first payment is due today. Manage renewals in Company &amp; billing.</p><div id="plans"></div>
+<form id="planForm" hidden><h1>Choose your plan</h1><p>The first payment is due today. You’ll be signed in to manage payments in Company &amp; billing.</p><div id="plans"></div>
 <label>Your name<input id="person" required maxlength="100" autocomplete="name"></label>
 <label>Company name<input id="company" required maxlength="120" autocomplete="organization"></label>
 <label>Create password<input id="password" type="password" autocomplete="new-password" minlength="15" required></label>
@@ -16,7 +16,7 @@ ${planSummary?'<aside class="subscription-offer"><strong>'+planSummary+'</strong
 <p id="terms" aria-live="polite">Select a plan to review the payment schedule.</p>
 <label><input type="checkbox" required id="consent">${pilot?'I approve this one-time ₹1 test payment.':'I agree to pay now and authorize automatic renewals on the schedule above.'}</label>
 <button>Continue to payment</button></form>
-<div id="created" hidden><h1>Complete your payment</h1><p>After payment, sign in to use RelayDesk. If you leave checkout, sign in and open Company &amp; billing to finish payment.</p><a id="checkout" hidden rel="noreferrer">Open Razorpay checkout</a></div>
+<div id="created" hidden><h1>Complete your payment</h1><p>Your account is ready. You’ll return to Company &amp; billing after checkout. If you leave, sign in to resume.</p><a id="checkout" hidden rel="noreferrer">Open Razorpay checkout</a></div>
 <p id="message" role="status"></p><nav><a href="/login">Sign in</a> <a href="/signup${pilot?'/pilot':''}">Start over</a> <a href="/pricing">Pricing</a></nav>`,`
 <script>
 const el=id=>document.getElementById(id);
@@ -28,7 +28,7 @@ function step(n){
  el('step').textContent=n===4?'ACCOUNT CREATED':'STEP '+n+' OF 3';
 }
 async function post(route,data){
- const res=await fetch('/api/auth/${pilot?'pilot/':''}'+route,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)});
+ const res=await fetch('/api/auth/'+(route==='login'?'':'${pilot?'pilot/':''}')+route,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)});
  const reply=await res.json();if(!res.ok)throw Error(reply.error||'Please try again.');return reply;
 }
 let busy=false;
@@ -62,10 +62,80 @@ el('codeForm').onsubmit=e=>{e.preventDefault();run(async()=>{
 })};
 el('planForm').onsubmit=e=>{e.preventDefault();run(async()=>{
  const reply=await post('verify-email',{token:verified.token,name:el('person').value,company:el('company').value,password:el('password').value,...choice,autoPay:el('consent').checked,payNow:true});
- el('password').value='';step(4);
- const link=reply.subscription?.checkoutUrl;
- if(link){el('checkout').href=link;el('checkout').hidden=false;location.assign(link)}
- else el('created').querySelector('h1').textContent='Check your payment status';
+ const password=el('password').value;el('password').value='';el('code').value='';step(4);
+ const link=el('checkout');link.href='/app/billing';link.textContent='Sign in to continue payment';link.hidden=false;
+ // Use the normal login checks and HttpOnly session. Never persist the password.
+ const session=await post('login',{email:el('email').value.trim(),password});
+ if(session.mfaRequired||!session.ok){location.replace('/app/billing');return}
+ if(session.redirectTo==='/account/mfa'){location.replace('/account/mfa');return}
+ const pending=reply.subscription;
+ link.href=pending?.checkoutUrl?'/billing/checkout#'+encodeURIComponent(pending.id):'/app/billing?checkout=review';
+ link.textContent=pending?.checkoutUrl?'Continue to Razorpay':'Check payment status';
+ location.replace(link.href);
 })};
 </script>`);
+}
+
+// The checkout ID pins the intended purchase if another tab has changed accounts
+// or replaced an unpaid checkout. The SDK never receives application credentials.
+export function checkoutPage(nonce){
+ return `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Payment · RelayDesk</title><style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f4f6fc;color:#18243d;font:16px/1.55 system-ui}
+main{width:min(440px,92vw);padding:clamp(20px,5vw,36px);border-radius:20px;background:white;border:1px solid #dfe3ef;box-shadow:0 12px 42px #2839600c}
+b,a{color:#414fbd}h1{font-size:26px;margin:22px 0 4px}strong{font-size:22px}p{color:#506078}
+button,a{display:block;text-align:center;margin:14px 0 0}button{width:100%;border:0;background:#4154c0;border-radius:9px;color:#fff;padding:12px;font:inherit;font-weight:600;cursor:pointer}button:disabled{opacity:.65}
+</style></head><body><main><b>RelayDesk</b><h1 id="plan">Secure checkout</h1>
+<strong id="amount"></strong><p id="message" role="status">Checking your subscription…</p>
+<button type="button" id="open" disabled>Open Razorpay</button>
+<a href="/app/billing?checkout=closed" id="back">Return to billing</a></main>
+<script nonce="${nonce}">
+const $=id=>document.getElementById(id), api='/api/admin/billing/razorpay';
+const expected=location.hash.slice(1);
+history.replaceState(null,'','/billing/checkout');
+let returning=false;
+function dashboard(outcome){location.replace('/app/billing?checkout='+outcome)}
+async function confirmPayment(order,reply){
+ if(returning)return;
+ returning=true;$('open').disabled=true;$('message').textContent='Verifying payment with Razorpay…';
+ const timeout=setTimeout(()=>dashboard('review'),12000);
+ try{
+   const result=await fetch(api+'/confirm',{method:'POST',headers:{'content-type':'application/json'},
+     body:JSON.stringify({id:order.id,razorpay_payment_id:reply.razorpay_payment_id,
+       razorpay_subscription_id:reply.razorpay_subscription_id,razorpay_signature:reply.razorpay_signature})});
+   dashboard(result.ok?'returned':'review');
+ }catch{dashboard('review')}finally{clearTimeout(timeout)}
+}
+async function init(){
+ const res=await fetch(api+'/checkout',{cache:'no-store'});
+ if(!res.ok){dashboard('review');return}
+ const order=await res.json();
+ if(!expected||order.id!==expected){dashboard('review');return}
+ const amount=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(order.amountMinor/100);
+ const label=order.planId.charAt(0).toUpperCase()+order.planId.slice(1);
+ $('plan').textContent=label+' subscription';
+ $('amount').textContent=amount+' due today';
+ $('message').textContent=order.cycles===1?'One payment only.':'Renews at '+amount+' per '+order.interval+' for up to '+order.cycles+' payments including today. Manage renewal in Billing.';
+ const sdk=document.createElement('script');
+ sdk.src='https://checkout.razorpay.com/v1/checkout.js';
+ await new Promise((resolve,reject)=>{sdk.onload=resolve;sdk.onerror=reject;document.head.append(sdk)});
+ const open=()=>{
+   if(returning)return;
+   try{
+     const checkout=new window.Razorpay({key:order.keyId,subscription_id:order.subscriptionId,
+       name:'RelayDesk',description:label+' subscription',theme:{color:'#4154c0'},
+       handler:reply=>confirmPayment(order,reply),retry:{enabled:true},
+       modal:{ondismiss:()=>{if(!returning){returning=true;dashboard('closed')}}}});
+     checkout.open();
+   }catch{unavailable()}
+ };
+ $('open').disabled=false;$('open').onclick=open;open();
+}
+function unavailable(){
+ $('message').textContent='Checkout could not open. Return to billing to check your payment status or try again.';
+ $('open').disabled=true;
+}
+init().catch(unavailable);
+</script></body></html>`;
 }

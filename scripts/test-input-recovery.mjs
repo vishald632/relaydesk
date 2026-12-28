@@ -100,3 +100,23 @@ console.log('Native outcome browser handling passed: transient pause, no replay,
  assert.equal(h.context.inputRecoveryPaused('pc'),true);
 }
 console.log('Input reconnect passed: no premature warning, guarded retry through control refresh, manual retry after exhaustion, and authority close handling.');
+
+// An accepted socket or mouse motion is not evidence that a click or a key was applied.
+{
+ const h=harness(),pump=h.context.pump;
+ const receive=data=>h.sockets[0].onmessage({data:JSON.stringify(data)});
+ const send=async p=>{await pump.send(p);pump.flush();return h.sockets[0].sent.at(-1).sequence};
+ const move=await send({action:'move',x:0.2,y:0.3});
+ receive({type:'input.result',ok:true,sequence:move});assert.equal(pump.acknowledged,0);
+ const click=await send({action:'click',button:'left',x:0.5,y:0.4});
+ receive({type:'input.accepted',sequence:click});assert.equal(pump.acknowledged,0);
+ receive({type:'input.result',sequence:click,ok:true});assert.equal(pump.acknowledged,1);
+ const key=await send({action:'key-state',pressed:true,key:'TAB'});
+ receive({type:'input.result',sequence:key,ok:true});assert.equal(pump.acknowledged,3);
+ pump.releaseForScreenSwitch();assert.equal(pump.acknowledged,0);
+ const other=await send({action:'click',button:'left',x:0.3,y:0.3});
+ receive({type:'input.result',sequence:other,ok:false,code:'INPUT_OS_BLOCKED'});
+ assert.equal(h.state.inputBlockCode,'INPUT_OS_BLOCKED');assert.equal(h.state.inputHelpOpen,true);
+ assert.equal(h.timers.size,0);assert.equal(pump.acknowledged,0);assert.equal(pump.kinds.size,0);
+ assert.equal(h.requests.length,0);
+}

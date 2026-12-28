@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {trialPage} from '../worker/trial-page.js';
 async function reviewPreview(page,name){
  const bytes=await page.screenshot({type:'jpeg',quality:50,fullPage:true}),encoded=bytes.toString('base64');
  if(encoded.length<300000){console.log('TRIAL_REVIEW_BEGIN:'+name);for(let i=0;i<encoded.length;i+=8000)console.log(encoded.slice(i,i+8000));console.log('TRIAL_REVIEW_END:'+name)}
@@ -10,7 +11,7 @@ export async function checkTrialOnboarding(browser,browserName){
   await page.goto(base+'/');assert.equal(await page.getByRole('link',{name:'Start free trial',exact:true}).count(),0);await page.goto(base+'/signup');assert.equal(await page.locator('#accountEmailForm').count(),0);
   // Enabling this disposable fixture changes no deployed environment and traps all mail locally.
   await page.goto(base+'/__test/trial/start');
-  const email='trial-'+browserName+'@example.test',password='Browser trial passphrase 2026!';
+  const email='trial-'+browserName+'@example.test',password=crypto.randomUUID();
   await page.goto(base+'/');await page.getByRole('link',{name:'Create account',exact:true}).first().click();await page.waitForURL('**/signup');
   for(const width of [320,390,768,1440])for(const theme of ['light','dark']){
    await page.setViewportSize({width,height:1000});await page.getByLabel('Theme',{exact:true}).selectOption(theme);
@@ -29,6 +30,7 @@ export async function checkTrialOnboarding(browser,browserName){
   assert.equal(pending.subscription.active,false);assert.equal(pending.subscription.status,'past_due');
   await page.getByRole('button',{name:'Review payment',exact:true}).click();
   await page.getByRole('heading',{name:'Payment options',exact:true}).waitFor();
+  await checkCheckout(page,base,pending,browserName);
   assert.equal((await context.request.post(base+'/__test/subscriptions/activate-fixture')).status(),200);
   await page.goto(base+'/app/overview');
   const progress=page.getByRole('region',{name:'Company setup progress'});await progress.waitFor();
@@ -68,3 +70,74 @@ export async function checkTrialOnboarding(browser,browserName){
  }finally{await context.request.get(base+'/__test/trial/stop');await context.close()}
 }
 
+
+// The browser exercises the actual signup, checkout and billing views. Provider and
+// authentication requests stay in the browser fixture. No external checkout opens.
+async function checkCheckout(page,base,pending,browserName){
+ const endpoint=base+'/api/admin/billing/razorpay',routes=[];
+ const route=async(pattern,handler)=>{await page.route(pattern,handler);routes.push([pattern,handler])};
+ const plans=[{planId:'starter',name:'Starter',devices:10,accounts:2,amountMinor:59900},
+   {planId:'team',name:'Team',devices:100,accounts:10,amountMinor:149900},
+   {planId:'business',name:'Business',devices:1000,accounts:50,amountMinor:599900}].map(p=>({...p,cycles:12,interval:'month'}));
+ const order={...plans[0],id:'browserfixture',reference:'sub_browser',checkoutUrl:'https://rzp.io/test',status:'created',canCancel:true,paidThrough:0};
+ const billing={mode:'test',available:true,plans,subscription:order,quote:plans[0],canStart:false,activity:[],canSelect:false};
+ let confirmed=false,loggedIn=false,dismiss=false,stops=0;
+ const end=Date.now()+29*86400000;
+ try{
+   await route(base+'/signup?plan=starter',r=>r.fulfill({contentType:'text/html',body:trialPage()}));
+   for(const [path,reply] of Object.entries({signup:{challenge:'browser'},'verify-code':{token:'one-use',plans},
+       'verify-email':billing,login:{ok:true,redirectTo:'/admin'}}))
+     await route(base+'/api/auth/'+path,r=>{if(path==='login')loggedIn=true;return r.fulfill({json:reply})});
+   await route('https://checkout.razorpay.com/**',r=>r.fulfill({contentType:'application/javascript',
+     body:`window.Razorpay=class {constructor(opts){this.o=opts}open(){
+       if(this.o.subscription_id!=='sub_browser')throw Error('Mismatched checkout');
+       if(${dismiss})return this.o.modal.ondismiss();
+       this.o.handler({razorpay_payment_id:'pay_browser',razorpay_subscription_id:'sub_browser',razorpay_signature:'fixture'});
+       this.o.modal.ondismiss();
+     }}`}));
+   await route(base+'/api/admin/subscription',r=>r.fulfill({json:{...pending,subscription:{...pending.subscription,
+     planName:'Starter',planId:'starter',active:confirmed,expiresAt:confirmed?end:0,status:confirmed?'active':'past_due',priceMinor:59900,billingInterval:'month',currency:'INR',limits:{devices:10,technicians:2}}}}));
+   await route(endpoint+'**',async r=>{
+     const req=r.request(),path=new URL(req.url()).pathname.split('/').at(-1);
+     if(path==='checkout')return r.fulfill({json:{...order,keyId:'rzp_test_browser',subscriptionId:order.reference}});
+     if(path==='confirm'){
+       const body=req.postDataJSON();
+       confirmed=loggedIn&&body.id===order.id&&body.razorpay_subscription_id===order.reference&&body.razorpay_payment_id==='pay_browser';
+       if(confirmed){Object.assign(order,{checkoutUrl:null,status:'active',paidThrough:end});billing.canSelect=true;}
+     }
+     if(path==='invoices')return r.fulfill({json:{reference:order.reference,hasOlder:false,invoices:[{id:'inv_test',number:'RD-001',issued:Date.now(),amount:59900,status:'paid',plan:'starter'}]}});
+     if(path==='change'||path==='cancel')stops++;
+     return r.fulfill({json:billing});
+   });
+   await page.goto(base+'/signup?plan=starter');
+   await page.locator('#email').fill(crypto.randomUUID()+'@example.test');
+   await page.getByRole('button',{name:'Send verification code'}).click();
+   await page.locator('#code').fill('123456');
+   await page.getByRole('button',{name:'Verify and see plans'}).click();
+   await page.locator('#person').fill('Billing reviewer');await page.locator('#company').fill('Browser fixture');
+   await page.locator('#password').fill(crypto.randomUUID());await page.locator('#consent').check();
+   await page.getByRole('button',{name:'Continue to payment'}).click();
+   await page.waitForURL('**/app/billing*');await page.getByText('Payment confirmed.',{exact:false}).first().waitFor();
+   assert.ok(confirmed);assert.equal(new URL(page.url()).search,'');
+   await page.getByRole('button',{name:'Upgrade or change plan'}).click();
+   await page.getByRole('button',{name:'Upgrade to Team'}).click();
+   const change=page.getByRole('region',{name:'Review plan'});
+   assert.ok(await change.getByRole('button',{name:'Stop renewal and save plan'}).isDisabled());
+   await change.getByRole('checkbox').check();
+   assert.ok(await change.getByRole('button',{name:'Stop renewal and save plan'}).isEnabled());
+   for(const width of [320,390,1440]){
+     await page.setViewportSize({width,height:1000});
+     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Billing overflow at '+width);
+     if(width!==320)await page.screenshot({path:`test-results/paid-billing-${browserName}-${width}.png`,fullPage:true});
+   }
+   await change.getByRole('button',{name:'Go back'}).click();
+   await page.getByRole('button',{name:'Cancel renewal',exact:true}).click();
+   await page.getByRole('button',{name:'Keep subscription'}).click();assert.equal(stops,0);
+   await page.getByRole('button',{name:'View invoices'}).click();await page.getByText('RD-001',{exact:false}).first().waitFor();
+   dismiss=true;confirmed=false;Object.assign(order,{checkoutUrl:'https://rzp.io/test',status:'created',paidThrough:0});
+   await page.goto(base+'/billing/checkout#browserfixture');
+   await page.waitForURL('**/app/billing*');await page.getByText('Checkout closed.',{exact:false}).first().waitFor();
+   assert.equal(confirmed,false);assert.ok(await page.getByRole('link',{name:'Continue to Razorpay'}).isVisible());
+   console.log('Paid signup and Razorpay return, close, upgrade consent, cancellation review, invoice and responsive checks passed.',browserName);
+ }finally{for(const [pattern,handler] of routes)await page.unroute(pattern,handler)}
+}

@@ -58,3 +58,8 @@ body.viewer-window #viewerToolbar.compact { display:flex; width:max-content; max
 body.viewer-window #viewerToolbar.compact > :not(#mobileToolbarExpand) { display:none!important; }
 body.viewer-window #viewerToolbar.compact > #mobileToolbarExpand { display:inline-flex!important; }
 body.viewer-window #viewerToolbar:not(.compact) > #mobileToolbarExpand { display:none!important; }
+
+#inputHelp{flex:none;max-height:28vh;overflow:auto;padding:10px 16px;border-block:1px solid var(--line);background:var(--panel2);color:var(--text);font-size:13px;line-height:1.5}
+#inputHelp[hidden],#showInputHelp[hidden],#reconnectInput[hidden]{display:none!important}
+#inputHelp p{margin:4px 0 0}
+#inputHelp strong{font-size:14px}

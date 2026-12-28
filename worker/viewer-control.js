@@ -1,5 +1,56 @@
 // Browser input intent is separate from the server's exclusive control lease.
 export const viewerControlScript = String.raw`
+  function syncInputBadge(){
+    const badge=$("controlState");if(!badge)return;
+    const restricted=state.viewerReadOnly||state.security?.current?.role==="viewer";
+    const paused=typeof inputRecoveryPaused==="function"&&inputRecoveryPaused();
+    const controller=state.controlMode==="controller"&&!restricted;
+    const switching=controller&&typeof monitorInputPaused==="function"&&monitorInputPaused();
+    const ready=controller&&liveInput.deviceId===state.selected?.id&&
+      (liveInput.compatibility||liveInput.ready&&liveInput.socket?.readyState===1);
+    const blocked=paused&&state.inputBlockCode==="INPUT_OS_BLOCKED";
+    const delivered=ready&&!switching&&!paused&&!liveInput.remoteHold?(liveInput.acknowledged||0):0;
+    const label=restricted?"View only":blocked?"Windows blocked input":paused?(state.inputRecoveryDeviceId?"Input reconnecting":"Input paused"):
+      switching?"Switching screen":controller?(!ready?"Connecting input…":liveInput.remoteHold||
+        (liveInput.compatibility?"Compatibility input":delivered?"Agent accepted input":"Input connected")):
+      state.controlOwner?"Viewing · "+state.controlOwner.name+" controls":state.streaming?"Connecting control…":"Control available";
+    badge.textContent=label;badge.className="pill "+(delivered?"good":"warn");
+    const toggle=$("showInputHelp"),panel=$("inputHelp");
+    if(toggle&&panel){
+      toggle.hidden=!state.streaming||restricted||(!controller&&!paused);
+      panel.hidden=toggle.hidden||!state.inputHelpOpen;
+      toggle.setAttribute("aria-expanded",String(!panel.hidden));
+      if(!panel.hidden){
+        const detail=$("inputReceipt");
+        if(detail)detail.textContent=blocked?"Windows rejected the input request. No input will be replayed.":
+          !ready||paused||switching||liveInput.remoteHold?label:liveInput.compatibility?"Update the Windows agent to see input receipts.":
+          "Windows agent · Click "+(delivered&1?"accepted":"unconfirmed")+" · Keyboard "+(delivered&2?"accepted":"unconfirmed");
+      }
+    }
+    const retry=$("reconnectInput");
+    if(retry){
+      retry.hidden=!state.streaming||!controller||!!paused||!!switching;
+      retry.disabled=!!state.controlPending;
+    }
+  }
+  async function reconnectViewerInput(){
+    if(!state.streaming||state.viewerReadOnly||state.wantsControl===false||state.controlMode!=="controller"||
+       state.controlPending||state.security?.current?.role==="viewer"||
+       typeof monitorInputPaused==="function"&&monitorInputPaused())return;
+    const device=state.selected?.id,viewer=state.realtimeContext;
+    if(!device)return;
+    if(typeof window!=="undefined")window.dispatchEvent(new Event("relaydesk-release-input"));
+    cancelInputRecovery();state.inputRecoveryAttempts=0;
+    liveInput.stop();state.controlMode="available";state.controlOwner=null;syncInputBadge();
+    // A repair may renew our lease, never seize another technician's control.
+    await takeControl(false,true);
+    if(state.selected?.id!==device||state.realtimeContext!==viewer||!state.streaming||state.viewerReadOnly)return;
+    if(state.controlMode!=="controller"&&!state.controlOwner&&typeof pauseLiveInput==="function"){
+      pauseLiveInput(device,"Could not reconnect input. Check your session and acquire control again.");
+    }
+    if(state.controlMode==="controller"&&typeof activeScreen==="function")activeScreen()?.focus({preventScroll:true});
+    syncInputBadge();
+  }
   function syncViewerMode(){
     var takeover=$("takeControl");
     if(takeover){
@@ -11,6 +62,8 @@ export const viewerControlScript = String.raw`
       takeover.disabled=!!state.controlPending;
       takeover.textContent=canRetry&&!canTakeOver?"Acquire control":"Take control";
     }
+    var retryButton=$("reconnectInput");
+    if(retryButton)retryButton.disabled=!!state.controlPending;
     var button=$("viewerViewOnly");if(!button)return;
     var restricted=state.security&&state.security.current&&state.security.current.role==="viewer";
     button.setAttribute("aria-pressed",String(!!state.viewerReadOnly||!!restricted));
@@ -23,10 +76,10 @@ export const viewerControlScript = String.raw`
     var restricted=state.security&&state.security.current&&state.security.current.role==="viewer";
     if(state.viewerReadOnly||restricted)control=Object.assign({},control,{mode:"view-only",isController:false});
     state.controlMode=control.mode||"available";state.controlOwner=control.controller||null;
+    if(restricted||state.viewerReadOnly)state.inputHelpOpen=false;
     if(control.isController&&state.selected){liveInput.start(state.selected.id,recoveryAttempt)}
     else if(liveInput.deviceId)liveInput.stop();
-    var label=state.viewerReadOnly||restricted?"View only":typeof inputRecoveryPaused==="function"&&inputRecoveryPaused()?(state.inputRecoveryDeviceId?"Input reconnecting":"Input paused"):state.controlMode==="controller"?"You have control":state.controlOwner?"Viewing · "+state.controlOwner.name+" controls":state.streaming?"Connecting control…":"Control available";
-    $("controlState").textContent=label;$("controlState").className="pill "+(state.controlMode==="controller"?"good":"warn");
+    syncInputBadge();
     document.querySelectorAll('[data-key],#toolbarSendText,#toolbarSetClipboard,#toggleClipboardSync,#sendLocalClipboard,#copyRemoteClipboard,#secureAttention,#privacyButton,#toolbarPrivacy,#blockInputButton,#toolbarInputPause,#runOperation').forEach(function(element){element.disabled=state.controlMode!=="controller"});
     syncViewerMode();syncCapabilities();
     if(typeof syncMonitorConfirmation==="function")syncMonitorConfirmation();

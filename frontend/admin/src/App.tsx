@@ -66,7 +66,10 @@ export function App({ popup = false, initialSnapshot = initial }: { popup?: bool
     if(!controller||!snapshot.ready)return;
     const abort=new AbortController();
     const load=async()=>{try{const summary=await controller.request('/api/admin/subscription',{signal:abort.signal}) as {subscription:{features:Record<string,boolean>;active:boolean}};if(!abort.signal.aborted){setEntitlements({features:summary.subscription.features,active:summary.subscription.active});window.dispatchEvent(new CustomEvent('relaydesk:entitlements',{detail:summary.subscription}));}}catch{if(!abort.signal.aborted){setEntitlements(null);window.dispatchEvent(new CustomEvent('relaydesk:entitlements',{detail:{features:{},active:false}}));}}};
-    void load();const timer=setInterval(()=>void load(),30000);return()=>{abort.abort();clearInterval(timer)};
+    const recheck=()=>void load();
+    window.addEventListener("relaydesk:billing-updated",recheck);
+    recheck();const timer=setInterval(recheck,30000);
+    return()=>{abort.abort();clearInterval(timer);window.removeEventListener("relaydesk:billing-updated",recheck)};
   },[controller,snapshot.ready]);
   const access = {features:entitlements?.features, active:entitlements?.active ?? false, ready:!!entitlements, role:snapshot.role};
   const enrollReason = permissionReason(access,"enrollment",{administrator:true});

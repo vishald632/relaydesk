@@ -5,7 +5,7 @@ import {liveInputAuthority,normalizeLiveInput} from '../worker/live-input.js';
 import {LiveInputHub} from '../worker/input-hub.js';
 import {liveInputClientScript} from '../worker/live-input-client.js';
 const deviceId=bravoDevice.agentId;
-sqlite.prepare("INSERT INTO technicians(id,user_id,email,name,role,status,created_at,workspace_id) VALUES('live-backup','live-backup-user','live-backup@example.test','Backup','administrator','active',?,?)").run(Date.now(),b.workspaceId);
+sqlite.prepare("INSERT INTO technicians(id,user_id,email,name,role,status,created_at,workspace_id) VALUES('live-backup','live-backup-user',?,'Backup','administrator','active',?,?)").run(crypto.randomUUID()+'@example.test',Date.now(),b.workspaceId);
 const security=await (await request('/api/admin/security',{cookie:b.cookie})).json();
 const principal={role:'input-viewer',id:'viewer-channel',deviceId,workspaceId:b.workspaceId,technicianId:b.administratorId,sessionId:security.current.sessionId,userId:security.current.userId,sequence:0,rateAt:Date.now(),rateCount:0};
 await request(`/api/admin/devices/${deviceId}/control/acquire`,{cookie:b.cookie,method:'POST',body:{}});
@@ -15,6 +15,22 @@ function socket(identity){return {identity,sent:[],closed:false,deserializeAttac
 const hash=sqlite.prepare('SELECT secret_hash FROM devices WHERE id=?').get(deviceId).secret_hash;
 const agent=socket({role:'input-agent',id:'agent-channel',deviceId,workspaceId:b.workspaceId,secretHash:hash});
 const viewer=socket({...principal,agentSocketId:'agent-channel'});const hub=new LiveInputHub({getWebSockets:()=>[agent,viewer]},env);
+// The video transport and the control lease can both survive an agent channel replacement.
+for(const stale of [false,true]){
+ const remote=socket({...agent.identity,id:stale?'paired':'replacement',lastPulse:Date.now()-(stale?9000:0)});
+ const client=socket({...principal,agentSocketId:'paired',id:'old-viewer'});
+ const testHub=new LiveInputHub({getWebSockets:()=>[remote,client]},env);
+ await testHub.message(client,JSON.stringify({type:'input.ping'}));
+ assert.equal(client.sent.at(-1).code,'INPUT_AGENT_OFFLINE');
+ assert.equal(client.closed,true);assert.equal(remote.sent.length,stale?1:0);
+ if(stale){
+   await testHub.message(remote,JSON.stringify({type:'input.ping'}));
+   const next=socket({...principal,agentSocketId:'paired',id:'new-viewer'});
+   await testHub.message(next,JSON.stringify({type:'input.ping'}));
+   assert.equal(next.sent.at(-1).type,'input.pong');
+   await testHub.close(next);assert.equal(remote.sent.at(-1).closed,true);
+ }
+}
 const key=(pressed)=>({action:'key-state',key:'A',pressed});
 const batch={type:'input.batch',sequence:1,events:[key(true),key(false)]};
 const before=sqlite.prepare('SELECT COUNT(*) AS n FROM commands').get().n;
@@ -140,3 +156,10 @@ pump.stop();pump.start(deviceId);const broken=sockets.at(-1);broken.onmessage({d
 let failureCode;pump.options.failed=(_message,code)=>failureCode=code;
 broken.send=()=>{throw Error('Connection closed')};await pump.send(key(true));pump.flush();
 assert.equal(failureCode,'INPUT_TRANSPORT');assert.equal(pump.queue.length,0);assert.equal(pump.pending.size,0);
+
+pump.stop();pump.start(deviceId);const hanging=sockets.at(-1);
+hanging.onmessage({data:JSON.stringify({type:'input.ready'})});
+clock+=6000;hanging.onmessage({data:JSON.stringify({type:'input.pong'})});
+clock+=1200;assert.equal(pump.checkConnection(),true);clock+=5500;
+assert.equal(pump.checkConnection(),false);assert.equal(pump.blocked,true);
+assert.equal(pump.queue.length,0);assert.equal(pump.pending.size,0);
