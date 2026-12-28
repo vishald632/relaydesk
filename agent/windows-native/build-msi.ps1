@@ -2,11 +2,15 @@ param(
   [Parameter(Mandatory = $true)]
   [string]$PayloadDirectory,
   [string]$CertificateThumbprint = "",
-  [string]$OutputPath = "$PSScriptRoot\artifacts\RelayDesk-2.6.21-x64.msi",
+  [string]$OutputPath = "",
   [switch]$AllowUnsignedTest
 )
 
 $ErrorActionPreference = "Stop"
+$props = [xml](Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Directory.Build.props') -Raw)
+$agentVersion = [string]$props.Project.PropertyGroup.Version
+if ($agentVersion -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid agent version.' }
+if (!$OutputPath) { $OutputPath = Join-Path $PSScriptRoot "artifacts\RelayDesk-$agentVersion-x64.msi" }
 . "$PSScriptRoot\PackagingTools.ps1"
 Copy-Item "$PSScriptRoot\Install-RelayDeskMsi.ps1" $PayloadDirectory -Force
 $required = @("RelayDesk.Agent.Desktop.exe", "RelayDesk.Agent.Watchdog.exe", "RelayDesk.Agent.Service.exe", "mrwebrtc.dll")
@@ -46,7 +50,7 @@ New-Item -ItemType Directory -Path (Split-Path $OutputPath) -Force | Out-Null
 $fragment = $OutputPath + ".payload.wxs"
 $payloadCount = New-RelayDeskPayloadFragment -Directory $PayloadDirectory -OutputPath $fragment
 Write-Host "MSI includes $payloadCount verified shared-payload files."
-& wix.exe build "$PSScriptRoot\installer\RelayDesk.wxs" $fragment -arch x64 -d "PayloadDir=$PayloadDirectory" -o $OutputPath
+& wix.exe build "$PSScriptRoot\installer\RelayDesk.wxs" $fragment -arch x64 -d "AgentVersion=$agentVersion" -d "PayloadDir=$PayloadDirectory" -o $OutputPath
 if ($LASTEXITCODE -ne 0) { throw "WiX MSI creation failed." }
 
 if (-not [string]::IsNullOrWhiteSpace($CertificateThumbprint)) {
@@ -55,6 +59,26 @@ if (-not [string]::IsNullOrWhiteSpace($CertificateThumbprint)) {
     throw "MSI signature verification failed after signing."
   }
 }
+
+# Read the actual installer database without executing any installer actions.
+function Assert-RelayDeskProductVersion {
+  param([string]$Path, [string]$Expected)
+  $engine = $database = $view = $row = $null
+  try {
+    $engine = New-Object -ComObject WindowsInstaller.Installer
+    $database = $engine.OpenDatabase((Resolve-Path -LiteralPath $Path).Path, 0)
+    $view = $database.OpenView('SELECT `Value` FROM `Property` WHERE `Property` = ''ProductVersion''')
+    $view.Execute()
+    $row = $view.Fetch()
+    if (!$row -or $row.StringData(1) -ne $Expected) { throw "MSI ProductVersion does not match $Expected" }
+    Write-Host "Verified MSI ProductVersion: $Expected"
+  } finally {
+    foreach ($item in @($row,$view,$database,$engine)) {
+      if ($null -ne $item) { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($item) }
+    }
+  }
+}
+Assert-RelayDeskProductVersion -Path $OutputPath -Expected $agentVersion
 
 $hash = (Get-FileHash $OutputPath -Algorithm SHA256).Hash.ToLowerInvariant()
 Write-Host "RelayDesk MSI created: $OutputPath"

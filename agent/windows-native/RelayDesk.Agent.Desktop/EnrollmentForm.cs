@@ -39,7 +39,9 @@ internal sealed class EnrollmentForm : Form
         if (File.Exists(SecureConfigStore.DefaultPath))
         {
             _config = SecureConfigStore.LoadAsync().GetAwaiter().GetResult();
-            _code.Enabled = false; _status.Text = "An enrollment already exists for this Windows account. Finish its service setup without creating another device.";
+            _code.Visible = false;
+            _finish.Text = "Review existing connection";
+            _status.Text = "An enrollment already exists for this Windows account. Confirm to repair the service using this registration. No new device will be created.";
         }
         _finish.Click += async (_, _) => await FinishAsync();
     }
@@ -80,11 +82,12 @@ internal sealed class EnrollmentForm : Form
             temporary = Path.Combine(SecureConfigStore.DefaultDirectory, "enrollment-" + Guid.NewGuid().ToString("N") + ".json");
             await File.WriteAllTextAsync(temporary, JsonSerializer.Serialize(_config, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
             var start = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe")) { UseShellExecute = false, CreateNoWindow = true };
-            foreach (var argument in new[] { "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-ConfigureOnly", "-ConfigPath", temporary, "-EnrollmentProcessId", Environment.ProcessId.ToString() }) start.ArgumentList.Add(argument);
+            foreach (var argument in new[] { "-NoLogo", "-NoProfile", "-NonInteractive", "-File", script, "-ConfigureOnly", "-ConfigPath", temporary, "-EnrollmentProcessId", Environment.ProcessId.ToString() }) start.ArgumentList.Add(argument);
             using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start installed enrollment setup.");
             await process.WaitForExitAsync();
-            if (process.ExitCode != 0) throw new InvalidOperationException("Service setup stopped. You can retry without redeeming another code. Review the RelayDesk setup logs.");
-            MessageBox.Show("This computer is enrolled. Confirm it appears online in your company dashboard.", "RelayDesk", MessageBoxButtons.OK, MessageBoxIcon.Information); Close();
+            if (process.ExitCode != 0) throw new InvalidOperationException("Service setup stopped. Check the setup logs and ask your administrator to verify script permissions. Retry with this account to use the saved registration.");
+            var recovery = RelayDesk.Setup.SecureAttentionRecovery.StatusSummary();
+            MessageBox.Show("Enrollment completed. Check the device in your dashboard.\r\n\r\n" + recovery, "RelayDesk", MessageBoxButtons.OK, MessageBoxIcon.Information); Close();
         }
         catch (Exception error) { _status.Text = error.Message; _finish.Enabled = true; _code.Enabled = _config is null; _consent.Enabled = true; }
         finally { if (temporary is not null) { try { File.Delete(temporary); } catch (IOException) { } } }

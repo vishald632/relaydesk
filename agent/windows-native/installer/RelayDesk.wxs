@@ -1,5 +1,5 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="RelayDesk Remote Support" Manufacturer="RelayDesk" Version="2.6.21" UpgradeCode="52A791B7-71F6-4D4A-A326-542729A670C2" Scope="perMachine">
+  <Package Name="RelayDesk Remote Support" Manufacturer="RelayDesk" Version="$(AgentVersion)" UpgradeCode="52A791B7-71F6-4D4A-A326-542729A670C2" Scope="perMachine">
     <Property Id="DefaultUIFont" Value="RelayDeskFont" />
     <Property Id="RELAYDESK_ENROLL_AFTER_INSTALL" Value="1" />
     <CustomAction Id="LaunchRelayDeskEnrollment" FileRef="DesktopExe" ExeCommand="--enroll" Execute="immediate" Return="asyncNoWait" Impersonate="yes" />
@@ -7,7 +7,7 @@
       <TextStyle Id="RelayDeskFont" FaceName="Segoe UI" Size="9" />
       <Dialog Id="RelayDeskWelcome" Width="370" Height="220" Title="RelayDesk setup">
         <Control Id="Title" Type="Text" X="20" Y="20" Width="330" Height="25" Text="Install RelayDesk Remote Support" />
-        <Control Id="Description" Type="Text" X="20" Y="55" Width="330" Height="90" Text="This MSI contains the complete Windows agent and runtime. After installation, enter your company installation code to connect this computer. Internet access is used for enrollment and remote support; setup does not download another installer." />
+        <Control Id="Description" Type="Text" X="20" Y="55" Width="330" Height="90" Text="RelayDesk $(AgentVersion) installs a remote support service that starts with Windows. Existing remote access may resume after an upgrade. New connections require an enrollment code and approval. Save your work before continuing." />
         <Control Id="Install" Type="PushButton" X="200" Y="180" Width="70" Height="20" Default="yes" Text="Install"><Publish Event="EndDialog" Value="Return" /></Control>
         <Control Id="Cancel" Type="PushButton" X="280" Y="180" Width="70" Height="20" Cancel="yes" Text="Cancel"><Publish Event="EndDialog" Value="Exit" /></Control>
       </Dialog>
@@ -16,8 +16,8 @@
         <Control Id="Progress" Type="ProgressBar" X="20" Y="90" Width="330" Height="15" ProgressBlocks="yes"><Subscribe Event="SetProgress" Attribute="Progress" /></Control>
       </Dialog>
       <Dialog Id="RelayDeskComplete" Width="370" Height="220" Title="RelayDesk installed">
-        <Control Id="Description" Type="Text" X="20" Y="25" Width="330" Height="70" Text="RelayDesk is installed. Connect this computer using the eight-character code from your company dashboard. Windows may ask for administrator approval to configure persistent access." />
-        <Control Id="Enroll" Type="CheckBox" X="20" Y="110" Width="330" Height="25" Property="RELAYDESK_ENROLL_AFTER_INSTALL" CheckBoxValue="1" Text="Connect this computer now" />
+        <Control Id="Description" Type="Text" X="20" Y="25" Width="330" Height="70" Text="RelayDesk $(AgentVersion) is installed. If this PC is already connected, check its status in Devices. For first-time setup or repair, open the connection wizard. Windows may request administrator approval." />
+        <Control Id="Enroll" Type="CheckBox" X="20" Y="110" Width="330" Height="25" Property="RELAYDESK_ENROLL_AFTER_INSTALL" CheckBoxValue="1" Text="Review connection and remote access" />
         <Control Id="Finish" Type="PushButton" X="280" Y="180" Width="70" Height="20" Default="yes" Cancel="yes" Text="Finish"><Publish Event="DoAction" Value="LaunchRelayDeskEnrollment" Condition="RELAYDESK_ENROLL_AFTER_INSTALL = 1 AND NOT Installed" Order="1" /><Publish Event="EndDialog" Value="Return" Order="2" /></Control>
       </Dialog>
     </UI>
@@ -35,7 +35,7 @@
         </Component>
       </Directory>
     </StandardDirectory>
-    <MajorUpgrade AllowDowngrades="yes" />
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowDowngrades="yes" />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="RelayDesk">
