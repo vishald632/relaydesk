@@ -17,8 +17,8 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("RelayDesk Setup Launcher")]
-[assembly: System.Reflection.AssemblyVersion("2.6.21.0")]
-[assembly: System.Reflection.AssemblyFileVersion("2.6.21.0")]
+[assembly: System.Reflection.AssemblyVersion("2.6.24.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.6.24.0")]
 
 internal static class Bootstrap
 {
@@ -114,7 +114,10 @@ internal sealed class BootstrapForm : Form
             }
             status.Text = "Enrolling and installing the background service…";
             await Report("enrolling", status.Text);
-            var args = "--automatic-enroll " + code + " --progress-token " + progressToken;
+            // The signed interactive setup presents its own local administrator
+            // review; the flag is not consent to any policy change.
+            status.Text = "Installing RelayDesk. Review the optional Windows recovery setting when prompted.";
+            var args = "--automatic-enroll " + code + " --progress-token " + progressToken + " --review-secure-attention";
             using (var process = Process.Start(new ProcessStartInfo(file, args) { UseShellExecute = false, CreateNoWindow = true })) {
                 await Task.Run(() => process.WaitForExit());
                 if (process.ExitCode != 0) throw new InvalidOperationException("Installation did not complete. Check the dashboard enrollment progress and %LOCALAPPDATA%\\RelayDesk\\setup-automatic.log.");

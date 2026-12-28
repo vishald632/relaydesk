@@ -1,4 +1,5 @@
 using RelayDesk.Agent.Core;
+using RelayDesk.Setup;
 
 var count = 0;
 void Check(bool condition, string message)
@@ -6,6 +7,22 @@ void Check(bool condition, string message)
     if (!condition) throw new InvalidOperationException(message);
     count++;
 }
+
+Check(SecureAttentionPolicy.State(null) == AttentionPolicyState.Missing, "An absent Windows setting is unconfigured.");
+foreach (var value in new[] { 1, 3 })
+    Check(SecureAttentionPolicy.Action(SecureAttentionPolicy.State(value), false, false) == AttentionSetupAction.AlreadyAllowed, "Preserve an existing service-enabled policy.");
+foreach (var value in new object[] { 0, 2, 4, -1, "1", 1L })
+    Check(SecureAttentionPolicy.Action(SecureAttentionPolicy.State(value), true, true) == AttentionSetupAction.ReferToAdministrator, "Never overwrite an existing restrictive or unknown policy.");
+foreach (var admin in new[] { false, true })
+foreach (var standalone in new[] { false, true })
+    Check(SecureAttentionPolicy.Action(AttentionPolicyState.Missing, admin, standalone) ==
+        (admin && standalone ? AttentionSetupAction.OfferLocalEnable : AttentionSetupAction.ReferToAdministrator), "Offer local enable only to an administrator of an unmanaged PC.");
+foreach (var approval in new[] { false, true })
+foreach (var admin in new[] { false, true })
+foreach (var standalone in new[] { false, true })
+foreach (var policy in Enum.GetValues<AttentionPolicyState>())
+    Check(SecureAttentionPolicy.CanApply(approval, policy, admin, standalone) ==
+        (approval && admin && standalone && policy == AttentionPolicyState.Missing), "A policy write needs explicit approval and fresh standalone, administrator and unconfigured checks.");
 
 const long now = 1_000_000;
 Check(!NativePublisherPolicy.ShouldRefreshIce(now + 3_600_000, now + 3_601_000, now), "TURN expiry churn must not replace a healthy publisher.");

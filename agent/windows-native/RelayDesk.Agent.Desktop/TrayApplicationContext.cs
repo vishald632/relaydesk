@@ -26,10 +26,11 @@ internal sealed class TrayApplicationContext : ApplicationContext, ILocalAgentUi
         var checkUpdatesItem = new ToolStripMenuItem("Check for updates");
         _updateItem = new ToolStripMenuItem("Install verified update") { Visible = false };
         var diagnosticsItem = new ToolStripMenuItem("Export diagnostics");
+        var recoveryItem = new ToolStripMenuItem("Windows recovery · Ctrl+Alt+Delete");
         var logsItem = new ToolStripMenuItem("Open RelayDesk folder");
         var exitItem = new ToolStripMenuItem("Exit RelayDesk Agent");
         var menu = new ContextMenuStrip();
-        menu.Items.AddRange([_statusItem, new ToolStripSeparator(), pauseItem, resumeItem, checkUpdatesItem, _updateItem, diagnosticsItem, logsItem, new ToolStripSeparator(), exitItem]);
+        menu.Items.AddRange([_statusItem, new ToolStripSeparator(), pauseItem, resumeItem, checkUpdatesItem, _updateItem, recoveryItem, diagnosticsItem, logsItem, new ToolStripSeparator(), exitItem]);
 
         _trayIcon = new NotifyIcon
         {
@@ -45,6 +46,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, ILocalAgentUi
         checkUpdatesItem.Click += async (_, _) => await _runtime.CheckForUpdatesAsync(true, _shutdown.Token);
         _updateItem.Click += async (_, _) => await InstallPendingUpdateAsync();
         diagnosticsItem.Click += (_, _) => ExportDiagnostics();
+        recoveryItem.Click += (_, _) => RelayDesk.Setup.SecureAttentionRecovery.Review();
         logsItem.Click += (_, _) => Process.Start(new ProcessStartInfo("explorer.exe", SecureConfigStore.DefaultDirectory) { UseShellExecute = true });
         exitItem.Click += (_, _) => ExitWithConfirmation();
 

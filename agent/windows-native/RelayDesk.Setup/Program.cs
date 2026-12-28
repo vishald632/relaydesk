@@ -9,7 +9,7 @@ namespace RelayDesk.Setup;
 
 internal static class Program
 {
-    public const string ProductVersion = "2.6.21";
+    public const string ProductVersion = "2.6.24";
 
     [STAThread]
     private static int Main(string[] args)
@@ -55,6 +55,8 @@ internal static class Program
             if (!response.IsSuccessStatusCode) throw new InvalidOperationException(document.RootElement.TryGetProperty("error", out var error) ? error.GetString() : "Enrollment failed.");
             await Report("installing");
             await Installer.InstallAsync(document.RootElement.GetProperty("config").GetRawText());
+            if (Installer.IsServicePackage && args.Contains("--review-secure-attention", StringComparer.OrdinalIgnoreCase))
+                SecureAttentionRecovery.Review(allowSetupChange: true);
             return 0;
         }
         catch (Exception error)
@@ -85,6 +87,7 @@ internal sealed class SetupForm : Form
     private string? _enrollmentConfig;
     private readonly TextBox _code = new() { CharacterCasing = CharacterCasing.Upper, MaxLength = 8, Width = 270, Font = new Font("Consolas", 18, FontStyle.Bold), TextAlign = HorizontalAlignment.Center };
     private readonly CheckBox _consent = new() { AutoSize = true, Text = "I approve persistent remote-support access on this computer." };
+    private readonly CheckBox _recovery = new() { AutoSize = true, Text = "Review Ctrl+Alt+Delete recovery after installation." };
     private readonly Button _install = new() { Text = "Install RelayDesk", Width = 160, Height = 38 };
     private readonly Label _status = new() { AutoSize = false, Height = 42, Width = 430, ForeColor = Color.DimGray };
 
@@ -95,7 +98,7 @@ internal sealed class SetupForm : Form
         if (fileCode.Success) _code.Text = fileCode.Groups[1].Value;
 
         Width = 510;
-        Height = 480;
+        Height = 520;
         StartPosition = FormStartPosition.CenterScreen;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
@@ -119,9 +122,10 @@ internal sealed class SetupForm : Form
         {
             explanation.Text += " This is a controlled-test build; installation trusts its development signing certificate on this PC.";
             explanation.Height = 90;
-            Height = 520;
+            Height = 560;
         }
-        layout.Controls.AddRange([title, explanation, _code, _consent, _install, _status]);
+        _recovery.Visible = Installer.IsServicePackage;
+        layout.Controls.AddRange([title, explanation, _code, _consent, _recovery, _install, _status]);
         Controls.Add(layout);
         AcceptButton = _install;
         _code.KeyPress += (_, eventArgs) =>
@@ -163,6 +167,8 @@ internal sealed class SetupForm : Form
             }
             _status.Text = "Installing the native background agent…";
             await Installer.InstallAsync(_enrollmentConfig);
+            if (Installer.IsServicePackage && _recovery.Checked)
+                SecureAttentionRecovery.Review(this, allowSetupChange: true);
             MessageBox.Show("RelayDesk is installed. The agent will appear online in your technician’s dashboard." + (Installer.RestartRequired ? "\r\n\r\nWindows requires a restart to finish replacing files." : ""), "RelayDesk setup complete", MessageBoxButtons.OK, MessageBoxIcon.Information);
             Close();
         }
