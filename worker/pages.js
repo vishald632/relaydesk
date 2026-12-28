@@ -186,12 +186,50 @@ const installBody = String.raw`
 </div>`;
 
 const installScript = String.raw`
-  var $=function(id){return document.getElementById(id)};var installerUrl="";var linkCode=normalizeCode(new URL(location.href).searchParams.get("code"));
+  var $=function(id){return document.getElementById(id)};
   function toast(message,error){var el=document.createElement("div");el.className="toast"+(error?" error":"");el.textContent=message;$("toasts").appendChild(el);setTimeout(function(){el.remove()},6000)}
   function normalizeCode(value){return String(value||"").toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,8)}
   $("installCode").addEventListener("input",function(event){event.target.value=normalizeCode(event.target.value)});
-  $("installForm").addEventListener("submit",async function(event){event.preventDefault();var code=normalizeCode($("installCode").value);if(code.length!==8)return toast("Enter the complete eight-character code.",true);if(!$("persistentConsent").checked)return toast("Approve persistent access before downloading.",true);$("downloadInstaller").disabled=true;try{var response=await fetch("/api/install/native/download"+(code===linkCode?"?full=1":""),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({code:code})});var result=await response.json();if(!response.ok)throw new Error(result.error||"The installer could not be prepared.");$("downloadAgain").href=result.downloadUrl;$("installerSetupInstruction").textContent=result.format==="msi"?"After Windows installs the MSI, choose Connect this computer, enter the code, and approve persistent access.":"In RelayDesk Setup, the code is filled in from the downloaded file name. Approve persistent access and click Install RelayDesk.";$("installerDownloadName").textContent="RelayDesk-Setup-"+code+"."+(result.format==="msi"?"msi":"exe");$("downloadAgain").textContent=result.format==="msi"?"Download offline MSI":"Download complete installer";$("installerReleaseInfo").textContent=(result.companyName?"Company: "+result.companyName+" · ":"")+"Device: "+(result.deviceName||"Customer PC")+" · Code expires "+new Date(result.expiresAt).toLocaleString()+" · Agent "+result.version+" · "+Math.ceil(result.size/1048576)+" MB"+(result.signingProfile==="development"?" · Controlled-test build: setup will ask you to trust its development certificate.":"");$("installFormPanel").hidden=true;$("installResult").hidden=false;$("downloadAgain").click();toast("Windows installer download started.")}catch(error){toast(error.message,true);$("downloadInstaller").disabled=false}});
-  var prefill=new URL(location.href).searchParams.get("code");if(prefill)$("installCode").value=normalizeCode(prefill);window.addEventListener("beforeunload",function(){if(installerUrl)URL.revokeObjectURL(installerUrl)});
+  var retry=$("downloadAgain"),downloadLabel="",locked=false;
+  retry.addEventListener("click",function(event){
+    if(locked){event.preventDefault();return}
+    locked=true;
+    retry.setAttribute("aria-disabled","true");
+    retry.textContent="Check your browser downloads";
+    setTimeout(function(){
+      locked=false;
+      retry.removeAttribute("aria-disabled");
+      retry.textContent=downloadLabel+" again";
+    },15000);
+  });
+  $("installForm").addEventListener("submit",async function(event){
+    event.preventDefault();
+    var submit=$("downloadInstaller"),code=normalizeCode($("installCode").value);
+    if(submit.disabled)return;
+    if(code.length!==8)return toast("Enter the complete eight-character code.",true);
+    if(!$("persistentConsent").checked)return toast("Approve persistent access before downloading.",true);
+    submit.disabled=true;
+    try{
+      // Let the server match the MSI against the active release for both invite paths.
+      var response=await fetch("/api/install/native/download",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({code:code})});
+      var result=await response.json();
+      if(!response.ok)throw new Error(result.error||"The installer could not be prepared.");
+      if(!["msi","exe"].includes(result.format)||!result.downloadUrl||!(result.size>0))throw new Error("Installer details are missing. Please retry.");
+      var msi=result.format==="msi",test=result.signingProfile==="development";
+      var size=(result.size/1048576).toFixed(1)+" MiB";
+      retry.href=result.downloadUrl;
+      downloadLabel="Download "+result.format.toUpperCase()+" ("+size+")";
+      retry.textContent=downloadLabel;
+      $("installerSetupInstruction").textContent=msi?"Select Review connection and remote access, then Finish. Enter the eight-character code from your technician and approve persistent access.":"RelayDesk Setup reads the code from the original filename. Review the access request before installing.";
+      $("installerDownloadName").textContent="RelayDesk-Setup-"+code+"."+result.format;
+      $("installerReleaseInfo").textContent=(result.companyName?"Company: "+result.companyName+" · ":"")+"Device: "+(result.deviceName||"Customer PC")+" · Code expires "+new Date(result.expiresAt).toLocaleString()+" · Agent "+result.version+" · "+result.format.toUpperCase()+" · "+size+
+        (msi?"":" · No matching MSI is available for this release. Only the EXE is available.")+
+        (test?" · Development-signed build for controlled testing only. Do not install on customer computers.":"");
+      $("installFormPanel").hidden=true;
+      $("installResult").hidden=false;
+      if(msi&&!test)retry.click();
+    }catch(error){toast(error.message,true);submit.disabled=false}
+  });
 `;
 
 export function installPage(prefillCode = "") {
@@ -931,7 +969,7 @@ ${viewerLifecycleScript}
   function clearFocusModes(){document.querySelectorAll(".viewer-card.focus-mode").forEach(function(card){card.classList.remove("focus-mode")});document.body.classList.remove("viewer-focus-open")}
   async function toggleElementFullscreen(elementId){var element=$(elementId);var active=fullscreenElement();if(active===element){if(document.exitFullscreen)await document.exitFullscreen();else if(document.webkitExitFullscreen)document.webkitExitFullscreen();return}if(element.classList.contains("focus-mode")){clearFocusModes();updateFullscreenLabels();return}clearFocusModes();try{if(element.requestFullscreen)await element.requestFullscreen();else if(element.webkitRequestFullscreen)element.webkitRequestFullscreen();else throw new Error("Fullscreen API unavailable")}catch(error){element.classList.add("focus-mode");document.body.classList.add("viewer-focus-open");updateFullscreenLabels()}}
   async function createEnrollment(){var name=$("enrollName").value.trim()||"Windows device";$("createEnrollment").disabled=true;try{var data=await api("/api/admin/agents",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:name})});state.enrollment=data;$("configPreview").textContent=JSON.stringify(data.config,null,2);$("enrollFormPanel").hidden=true;$("enrollResult").hidden=false;await loadOverview()}catch(error){toast(error.message,true)}finally{$("createEnrollment").disabled=false}}
-  async function loadInstallerPackage(){ $("createInstallCode").disabled=true;try{var info=await api("/api/admin/installer-package");$("installerPackageStatus").textContent=info.ready?(info.msiReady?"Full offline MSI ready · ":"Full offline EXE ready · ")+"Agent "+info.version+(info.signingProfile==="development"?" · Development-signed installer":""):(state.security&&state.security.current.platformAdmin?"Upload the Windows installer before sharing installation codes.":"Your provider has not published the Windows installer yet. Contact support.");$("createInstallCode").disabled=!info.ready}catch(error){$("installerPackageStatus").textContent=error.message} }
+  async function loadInstallerPackage(){ $("createInstallCode").disabled=true;try{var info=await api("/api/admin/installer-package");$("installerPackageStatus").textContent=info.ready?(info.msiReady?"Full offline MSI ready · ":"EXE ready · No matching MSI · ")+"Agent "+info.version+(info.signingProfile==="development"?" · Development-signed installer":""):(state.security&&state.security.current.platformAdmin?"Upload the Windows installer before sharing installation codes.":"Your provider has not published the Windows installer yet. Contact support.");$("createInstallCode").disabled=!info.ready}catch(error){$("installerPackageStatus").textContent=error.message} }
   async function publishInstaller(kind){
     kind=kind==="bootstrap"?"bootstrap":kind==="msi"?"msi":"full";
     var file=$(kind==="bootstrap"?"installerBootstrap":kind==="msi"?"installerMsi":"installerExe").files[0],meta=$("installerManifest").files[0];
