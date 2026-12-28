@@ -1,6 +1,6 @@
 export const featureDefinitions = {
-  remoteView: 'Remote viewing', remoteControl: 'Remote control', screenBlank: 'Screen blanking',
-  localInputBlock: 'Block local keyboard and mouse', clipboard: 'Clipboard', fileTransfer: 'File transfer',
+  remoteView: 'Remote viewing', remoteControl: 'Remote control', screenBlank: 'Privacy screen',
+  localInputBlock: 'Local input protection', clipboard: 'Clipboard', fileTransfer: 'File transfer',
   recording: 'Session recording', recordingDownload: 'Recording downloads', automation: 'Automation',
   operations: 'Remote operations', wakeOnLan: 'Wake-on-LAN', enrollment: 'Device enrollment', nativeViewer: 'Native Windows viewer',
 };

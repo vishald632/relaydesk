@@ -28,3 +28,27 @@ const robots=await(await request('/robots.txt')).text();assert.match(robots,/Dis
 new Function(productScript);
 const home=productPage();assert.match(home,/role="tablist"/);assert.match(home,/PRODUCT ILLUSTRATION/);assert.match(home,/Request pricing/);
 console.log('Public product site passed: anonymous pages, authenticated console, public-only catalog, XSS escaping, zero/year pricing, outage fallback, HEAD, support routes and SEO.');
+
+// Changes in the plan editor must reach all public surfaces without exposing
+// native-client permissions or advertising a disabled protection.
+const catalog=[[true,true],[false,true],[true,false]].map(([screenBlank,localInputBlock],i)=>({
+ id:'public-'+i,name:'Plan '+i,devices:(i+1)*10,technicians:3,price:59900,currency:'INR',interval:'month',
+ features:{remoteView:true,remoteControl:true,screenBlank,localInputBlock,clipboard:true,nativeViewer:true}
+}));
+for(const path of ['/','/pricing']){
+ const page=productPage(path,catalog);
+ const cards=Array.from(page.matchAll(/<article (?:class="plan[^"]*"|id="tier-.*?")[^>]*>([\s\S]*?)<\/article>/g),m=>m[1]);
+ assert.equal(cards.length,3,path);
+ for(const [i,card] of cards.entries()){
+   assert.equal(card.includes('Privacy screen'),catalog[i].features.screenBlank);
+   assert.equal(card.includes('Local input protection'),catalog[i].features.localInputBlock);
+   assert.doesNotMatch(card,/Windows viewer/i);
+ }
+ if(path==='/pricing'){
+   assert.doesNotMatch(page,/Windows viewer/i);
+   for(const [label,feature] of [['Privacy screen','screenBlank'],['Local input protection','localInputBlock']]){
+     const row=page.split('<th scope="row">'+label+'</th>')[1].split('</tr>')[0];
+     assert.deepEqual([...row.matchAll(/data-included="(true|false)"/g)].map(m=>m[1]==='true'),catalog.map(p=>p.features[feature]));
+   }
+ }
+}

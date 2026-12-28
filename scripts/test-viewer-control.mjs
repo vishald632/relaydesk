@@ -85,3 +85,37 @@ console.log('Browser retry button passed: available to a technician after termin
  await h.context.setViewerReadOnly(true);await h.context.reconnectViewerInput();assert.equal(h.requests.length,3);
  assert.equal(retry.hidden,true);assert.equal(badge.textContent,'View only');
 }
+
+// No keyboard fallback or forced control for Windows Security. Exercise real
+// viewer state, refreshing an agent report and matching a queued command.
+{
+ const {state,context:c,elements}=harness();
+ state.controlMode='controller';state.streamAction=61;
+ state.selected.online=true;state.selected.name='Test desktop';
+ const caps=state.selected.capabilities={commands:['input'],reported:true,privilegedReady:false};
+ const issued=[];c.commandForDevice=async(...args)=>{issued.push(args);return {commandId:'cmd_action'}};
+ c.confirm=()=>true;
+ const action=()=>elements.get('secureAttention'),reason=()=>elements.get('attentionLabel').textContent;
+ c.syncSecureAttention();assert.equal(reason(),'Service unavailable');assert.ok(action().disabled);
+ caps.privilegedReady=true;c.syncSecureAttention();assert.equal(reason(),'Check Windows policy');
+ assert.equal(elements.get('attentionPolicy').hidden,false);
+ await c.requestSecureAttention(false);assert.equal(issued.length,0);
+ c.loadViewerDevice=async()=>caps.commands.push('secure-attention');
+ await c.requestSecureAttention(true);assert.equal(issued.length,0);assert.ok(!action().disabled);
+ assert.equal(reason(),'Ready');assert.equal(elements.get('attentionPolicy').hidden,true);
+ for(const changes of [{planActive:false},{viewerReadOnly:true},{controlMode:'available'},{wantsControl:false},{streaming:false}]){
+   const [key]=Object.keys(changes),previous=state[key];Object.assign(state,changes);await c.requestSecureAttention(false);state[key]=previous;
+ }
+ c.monitorInputPaused=()=>true;await c.requestSecureAttention(false);c.monitorInputPaused=()=>false;
+ c.confirm=()=>false;await c.requestSecureAttention(false);assert.equal(issued.length,0);
+ c.confirm=()=>true;let finish;
+ c.waitForCommand=()=>new Promise(resolve=>{finish=resolve});
+ const send=c.requestSecureAttention(false);await Promise.resolve();
+ await c.requestSecureAttention(false);assert.equal(issued.length,1);assert.equal(issued[0][0],'pc');assert.equal(issued[0][1],'secure-attention');
+ finish({status:'completed',deviceId:'pc',type:'secure-attention'});await send;
+ assert.equal(reason(),'Requested');assert.match(elements.get('attentionDetail').textContent,/does not confirm/);
+ c.waitForCommand=async()=>({status:'failed',deviceId:'pc',type:'secure-attention',result:{message:'Windows policy check failed'}});
+ await c.requestSecureAttention(false);assert.equal(reason(),'Request unconfirmed');assert.equal(elements.get('attentionPolicy').hidden,false);
+ state.streamAction++;c.syncSecureAttention();assert.equal(reason(),'Ready');
+}
+console.log('Windows Security action passed permission, service, policy, duplicate, refresh and acknowledgement checks.');

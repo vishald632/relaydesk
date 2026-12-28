@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {sqlite,env,request,a,b,alphaDevice} from './test-saas.mjs';
+import {sqlite,env,request,a,b,alphaDevice,bravoDevice} from './test-saas.mjs';
 const deviceId=alphaDevice.agentId;
 const actor=sqlite.prepare("SELECT id,COALESCE(user_id,'hardening-user') user_id FROM technicians WHERE workspace_id=? AND role!='administrator' LIMIT 1").get(a.workspaceId);
 assert.ok(actor);
@@ -63,3 +63,36 @@ for(const [path,size,contentType] of [['heartbeat',64*1024,'application/json'],[
  assert.equal(response.status,413,await response.clone().text());assert.ok(cancelled);assert.equal(pulls,2);
 }
 console.log('Authenticated JSON and JPEG handlers reject and cancel oversized chunked uploads.');
+
+// Simulate a Windows PC and its service through the actual Worker API. No
+// Windows calls, policy changes or real remote commands occur in this fixture.
+{
+ const id=bravoDevice.agentId,root='/api/admin/devices/'+id;
+ const service=(action,data)=>request('/api/agent/'+action+'?agentId='+id,{headers:{authorization:'Bearer '+bravoDevice.config.secret},...(data?{method:'POST',body:data}:{})});
+ const admin=(path,body)=>request(root+path,{cookie:b.cookie,...(body?{method:'POST',body}:{})});
+ const send=()=>admin('/commands',{type:'secure-attention',payload:{}});
+ const report=async allowed=>{
+   const commands=['input',...(allowed?['secure-attention']:[])];
+   const response=await service('heartbeat',{platform:'Windows',agentVersion:'2.6.23',hostname:'TESTPC',diagnostics:{capabilities:{commands,privilegedReady:true,serviceReady:true}}});
+   assert.equal(response.status,200);
+   const viewer=await (await admin('/viewer-bootstrap')).json();
+   assert.deepEqual(viewer.device.capabilities.commands,commands);
+ };
+ await report(false);
+ assert.equal((await admin('/control/acquire',{})).status,200);
+ assert.equal((await send()).status,409);
+ await report(true);
+ const r=await send();assert.equal(r.status,202,await r.clone().text());
+ const {commandId}=await r.json();
+ assert.ok((await (await service('commands')).json()).commands.some(c=>c.id===commandId&&c.type==='secure-attention'));
+ const authorized=await service('service/authorize',{commandId});
+ assert.equal(authorized.status,200,await authorized.clone().text());
+ assert.equal((await service('results',{commandId,status:'completed',message:'Requested'})).status,200);
+ const status=await (await request('/api/admin/commands/'+commandId,{cookie:b.cookie})).json();
+ assert.equal(status.status,'completed');assert.equal(status.deviceId,id);assert.equal(status.type,'secure-attention');
+ const again=await (await send()).json();
+ assert.equal((await admin('/control/release',{})).status,200);
+ assert.equal((await service('service/authorize',{commandId:again.commandId})).status,409);
+ assert.equal((await send()).status,409);
+}
+console.log('Secure attention passed from heartbeat to authorized Windows service request, status and lease release.');

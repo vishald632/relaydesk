@@ -4,9 +4,34 @@ export async function checkViewerUi(browser,cookies,deviceId,browserName){
   const context=await browser.newContext({viewport:{width,height},hasTouch:touch,serviceWorkers:"block"});await context.addCookies(cookies);
   const page=await context.newPage(),errors=[],requests=[];
   page.on('pageerror',error=>errors.push(error.message));page.on('request',request=>requests.push(new URL(request.url()).pathname));
-  await page.goto('http://127.0.0.1:4178/admin?viewer='+encodeURIComponent(deviceId));
+  // Hold the first fixture response so even fast agents exercise the loading UI.
+  let release;
+  const boot=new Promise(done=>{release=done});
+  await page.route('**/viewer-bootstrap*',async route=>{await boot;await route.continue()},{times:1});
+  try{
+    await page.goto('http://127.0.0.1:4178/admin?viewer='+encodeURIComponent(deviceId),{waitUntil:'domcontentloaded'});
+    const scene=page.locator('#viewerEmpty .rd-journey');
+    await scene.waitFor({state:'visible',timeout:8000});
+    const fitsScene=await scene.evaluate(el=>{
+      const stage=document.getElementById('viewer').getBoundingClientRect();
+      return [...el.querySelectorAll('.rd-art,.rd-title')].every(item=>{
+        const r=item.getBoundingClientRect();
+        return r.width>0&&r.height>0&&r.top>=stage.top-1&&r.bottom<=stage.bottom+1&&r.left>=stage.left-1&&r.right<=stage.right+1;
+      });
+    });
+    assert.ok(fitsScene,'Connection illustration outside the viewer at '+width+'x'+height);
+    assert.equal(await page.locator('#viewerMode').isVisible(),false);
+    if(width===1440||width===390||width===844)await page.screenshot({path:'test-results/connection-'+browserName+'-'+width+'.png'});
+    if(width===390){
+      await page.emulateMedia({reducedMotion:'reduce'});
+      assert.equal(await scene.locator('.rd-float').evaluate(el=>getComputedStyle(el).animationName),'none');
+      await page.emulateMedia({reducedMotion:'no-preference'});
+    }
+  }finally{release()}
+
   await page.addStyleTag({content:'*,*::before,*::after{transition:none!important;animation:none!important}'});
   await page.waitForFunction(()=>document.body.classList.contains('viewer-layout-ready')&&document.getElementById('deviceTitle').textContent==='Bravo device');
+  await page.locator('.rd-journey').waitFor({state:'hidden'});
   assert.equal(await page.locator('#viewerToolbar').count(),1);
   assert.equal(await page.locator('#viewerClientMode').count(),0,'Redundant browser badge remains');
   assert.equal(await page.locator('.viewer-head #deviceMeta').count(),0);
@@ -46,6 +71,11 @@ export async function checkViewerUi(browser,cookies,deviceId,browserName){
   assert.equal(await page.locator('.viewer-touch-options').isVisible(),touch,'Desktop exposes touch-only tuning');
   if(touch){await page.getByText('Touch input options',{exact:true}).click();assert.equal(await page.locator('#pointerSensitivity').isVisible(),true);await page.getByText('Touch input options',{exact:true}).click()}
 
+  const attention=page.getByRole('region',{name:'Windows Security',exact:true});
+  await attention.waitFor();
+  assert.ok(await attention.getByRole('button',{name:'Ctrl+Alt+Delete',exact:true}).isDisabled());
+  assert.ok((await attention.locator('#attentionDetail').innerText()).length>10);
+  assert.ok(await page.locator('#toolPanelInput').evaluate(el=>el.scrollWidth<=el.clientWidth+2),'Input panel overflow');
   await page.getByRole('button',{name:'Open remote keyboard',exact:true}).click();
   await page.locator('#mobileKeyboardDrawer').waitFor({state:'visible'});
   await page.locator('#closeMobileKeyboard').click();

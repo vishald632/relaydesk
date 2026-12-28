@@ -1,5 +1,70 @@
 // Browser input intent is separate from the server's exclusive control lease.
 export const viewerControlScript = String.raw`
+  // Secure attention is a Windows service action. Never turn it into a key
+  // sequence, assume support from the version, or change the PC's policy.
+  function attentionAvailability(){
+    var d=state.selected,user=state.security?.current,features=state.planFeatures||user?.features||{};
+    if(state.viewerReadOnly||user?.role==="viewer"||d?.permissions?.canControl===false)return ["View only","Control permission is required."];
+    if(state.planActive===false||features.remoteView===false||features.remoteControl===false)return ["Access restricted","Your subscription must include remote control."];
+    if(!d?.online||!state.streaming)return ["No connection","Connect to the remote computer first."];
+    if(state.controlMode!=="controller"||state.wantsControl===false)return ["Control required","Acquire control of the remote computer first."];
+    if(typeof monitorInputPaused==="function"&&monitorInputPaused())return ["Switching screens","Wait for the selected screen to be ready."];
+    var caps=d.capabilities;
+    if(!Array.isArray(caps?.commands)||caps.reported===false)return ["Waiting for the agent","Check that the installed RelayDesk agent is running, then check again.","agent"];
+    if(caps.privilegedReady===false||(!caps.privilegedReady&& !caps.commands.includes("secure-attention")))return ["Service unavailable","Ask the PC administrator to check the RelayDesk service and repair the installation if necessary.","service"];
+    if(!caps.commands.includes("secure-attention"))return ["Check Windows policy","The agent is connected but has not reported permission to send Ctrl+Alt+Delete.","policy"];
+    if(d.readiness?.desktopState==="no-user-signed-in")return ["No active desktop","The Windows service needs an active console session.","console"];
+    return ["Ready","Opens Windows Security on the active console. You’ll confirm before sending."];
+  }
+  function sameAttentionSession(request){
+    return request&&request.device===state.selected?.id&&request.session===state.streamAction&&state.streaming;
+  }
+  function syncSecureAttention(){
+    var action=$("secureAttention"),label=$("attentionLabel"),detail=$("attentionDetail");
+    if(!action||!label||!detail)return;
+    var availability=attentionAvailability(),ready=availability[0]==="Ready";
+    var report=sameAttentionSession(state.attentionReport)?state.attentionReport:null;
+    var working=sameAttentionSession(state.attentionPending);
+    var status=working?state.attentionPending:report&&(ready||report.reason===availability[0])?report:null;
+    var text=status?status.message:availability[1];
+    action.disabled=!ready||!!working;
+    action.setAttribute("aria-disabled",String(action.disabled));
+    action.title=action.disabled?text:"Send Ctrl+Alt+Delete to the remote PC";
+    if(label.textContent!==(status?.label||availability[0]))label.textContent=status?.label||availability[0];
+    if(detail.textContent!==text)detail.textContent=text;
+    var retry=$("attentionRefresh"),help=$("attentionPolicy");
+    if(retry){retry.hidden=!availability[2]&&!(status&&status.failed);retry.disabled=!!working}
+    if(help)help.hidden=availability[2]!=="policy"&&!status?.policy;
+  }
+  async function requestSecureAttention(refresh){
+    if(!state.selected||!state.streaming||sameAttentionSession(state.attentionPending))return;
+    var device=state.selected,availability=attentionAvailability();
+    if(!refresh&&(availability[0]!=="Ready"||!confirm("Send Ctrl+Alt+Delete to "+device.name+"?")))return;
+    var task={device:device.id,session:state.streamAction,label:refresh?"Checking…":"Requesting…",
+      message:refresh?"Reading the latest device report.":"Waiting for the RelayDesk service."};
+    state.attentionPending=task;state.attentionReport=null;syncSecureAttention();
+    try{
+      if(refresh){
+        await loadViewerDevice();
+        if(sameAttentionSession(task))toast("Device report refreshed.");
+        return;
+      }
+      var queued=await commandForDevice(device.id,"secure-attention",{},true);
+      if(!queued?.commandId)throw new Error("No command reference returned. Check the remote screen.");
+      var reply=await waitForCommand(queued.commandId,15000);
+      if(!sameAttentionSession(task)||state.attentionPending!==task)return;
+      if(reply.deviceId!==device.id||reply.type!=="secure-attention")throw new Error("Could not match the response to this computer.");
+      if(reply.status!=="completed"&&reply.status!=="approved")throw new Error(reply.result?.message||"Request "+reply.status+". Check the service and control permissions.");
+      state.attentionReport={device:task.device,session:task.session,label:"Requested",message:"The service requested Windows Security. Check the remote screen. Windows does not confirm display."};
+      toast("Ctrl+Alt+Delete requested on the remote PC.");
+    }catch(error){
+      if(!sameAttentionSession(task)||state.attentionPending!==task)return;
+      var message=String(error.message||"Check the connection to the remote computer.");
+      state.attentionReport={device:task.device,session:task.session,label:refresh?"Check failed":"Request unconfirmed",message:message,
+        failed:true,policy:/policy|Software Secure Attention/i.test(message),reason:attentionAvailability()[0]};
+      toast(message,true);
+    }finally{if(state.attentionPending===task){state.attentionPending=null;syncSecureAttention()}}
+  }
   function syncInputBadge(){
     const badge=$("controlState");if(!badge)return;
     const restricted=state.viewerReadOnly||state.security?.current?.role==="viewer";

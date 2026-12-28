@@ -153,7 +153,7 @@ export function BillingWorkspace({active, controller,mode="legacy"}: {active: bo
         {!summary.subscription.active && <p className="inline-error">Remote connections and new enrollments are paused until the subscription is active.</p>}
       </section>}
       {companyMode&&summary.subscription.planId!=="internal"&&<OnlineBilling summary={summary} controller={controller} active={active} refreshAccess={refresh}/>}
-      {companyMode&&<section className="card"><h3>Included features</h3><div className="plan-grid">{Object.entries(summary?.featureDefinitions??{}).filter(([key])=>summary.subscription.features[key]).map(([key,label])=><div key={key}>{label}</div>)}</div><p>Features are subject to your user role, device permissions and company policy.</p></section>}
+      {companyMode&&<section className="card"><h3>Included features</h3><div className="plan-grid">{Object.entries(summary?.featureDefinitions??{}).filter(([key])=>key!=="nativeViewer"&&summary.subscription.features[key]).map(([key,label])=><div key={key}>{label}</div>)}</div><p>Features are subject to your user role, device permissions and company policy.</p></section>}
       {summary.platformAdmin && plansMode && <PlanCatalog plans={summary.plans} busy={busy} edit={openPlan} create={trigger=>openPlan(undefined,trigger)}/>}
       {/* Internal owner access has no payable plan. Avoid starting provider reads when
           the owner opens/closes the billing workspace, especially during WebKit navigation. */}

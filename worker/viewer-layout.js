@@ -1,4 +1,47 @@
 export const viewerLayoutStyle=String.raw`
+/* A single, local CSS/SVG illustration. No media, fonts or connection timers. */
+#viewerEmpty:has(>.rd-journey){position:absolute;inset:0;max-width:none;margin:0;padding:0;z-index:3;overflow:hidden;pointer-events:none;align-self:stretch;justify-self:stretch;container-type:size}
+#viewer:has(#viewerEmpty:not([hidden])>.rd-journey) #viewerMode{display:none}
+#viewer:has(#viewerEmpty:not([hidden])>.rd-journey) #screenScroll{overflow:hidden;scroll-behavior:auto}
+#viewer:has(#viewerEmpty:not([hidden])>.rd-journey) #screenCanvas{width:100%!important;height:100%!important;transform:none!important}
+.rd-journey{position:absolute;inset:0;isolation:isolate;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:clamp(22px,6cqh,54px);padding-bottom:clamp(28px,6cqh,66px);background:radial-gradient(ellipse at 50% 105%,#194886 0%,#0d2350 36%,transparent 73%),linear-gradient(135deg,#060d22,#0a1030 54%,#08172e);color:#f5fbff}
+.rd-sky{position:absolute;inset:0;z-index:-2;opacity:.61;background-image:radial-gradient(circle at 24px 35px,#a8daff 0.75px,transparent 1.15px),radial-gradient(circle at 76px 82px,#64c5ff 0.65px,transparent 1.15px),radial-gradient(circle at 44px 87px,#ddeeff 0.75px,transparent 1.2px);background-size:149px 107px,197px 152px,239px 184px;mask-image:linear-gradient(#000,transparent 91%)}
+.rd-scene{position:relative;width:min(920px,94%,158cqh);display:grid;gap:0}
+.rd-art{width:100%;height:auto;display:block;overflow:visible}
+.rd-packet{filter:drop-shadow(0 0 6px #38ffdb);animation:rd-send 3.7s linear infinite;stroke-dashoffset:8}
+.rd-ping{transform-box:fill-box;transform-origin:center;animation:rd-pulse 3.7s ease-out infinite;opacity:0}
+.rd-company{animation-delay:1.76s}.rd-user{animation-delay:3.35s}
+.rd-stars{animation:rd-stars 2.5s ease-in-out alternate infinite}
+.rd-float{animation:rd-float 5s ease-in-out infinite;transform-origin:144px 127px}
+.rd-windows{animation:rd-stars 3.7s ease-in-out alternate infinite}
+.rd-waypoints{display:grid;grid-template-columns:repeat(3,1fr);color:#d0e3ff;font-size:clamp(.72rem,1.35vw,.94rem);font-weight:540;letter-spacing:.025em;line-height:1.3}
+.rd-waypoints span{animation:rd-stop 3.7s ease-in-out infinite}
+.rd-waypoints span:nth-child(2){animation-delay:1.5s}
+.rd-waypoints span:nth-child(3){animation-delay:2.95s}
+.rd-title{color:#f4f9ff;font-size:clamp(1.15rem,2.35vw,1.85rem);font-weight:620;letter-spacing:-.028em;line-height:1.2;max-width:92%;display:flex;align-items:baseline;justify-content:center}
+.rd-title>span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.rd-title i{flex:none;display:flex;gap:.16em;margin:0 .1em 0 .18em}
+.rd-title i b{display:block;width:.15em;height:.15em;border-radius:50%;background:#74f9da;animation:rd-bounce 1.45s ease-in-out infinite}
+.rd-title i b:nth-child(2){animation-delay:.17s}.rd-title i b:nth-child(3){animation-delay:.34s}
+.rd-horizon{position:absolute;z-index:-1;pointer-events:none;top:83%;left:50%;transform:translateX(-50%);width:164%;height:86%;border-radius:50%;background:radial-gradient(ellipse at 50% -15%,#3275bc,#0a234d 31%,#060c20 56%);box-shadow:0 -1px 0 #a4ecff,0 -4px 22px #489dfcc9,0 -10px 90px #2f73ff8f,inset 0 6px 20px #52bcffa6;overflow:hidden}
+.rd-horizon:after{content:"";position:absolute;inset:0;opacity:.34;background:repeating-radial-gradient(ellipse at 50% 50%,transparent 0 8%,#7ab8ff4d 8.1% 8.25%,transparent 8.35% 11%),repeating-conic-gradient(from 0deg at 50% -18%,transparent 0 7deg,#68cefa80 7.08deg 7.2deg,transparent 7.3deg 13deg);mask-image:linear-gradient(#000,transparent 34%)}
+@keyframes rd-send{to{stroke-dashoffset:-108}}
+@keyframes rd-pulse{0%{transform:scale(.55);opacity:.98}28%,100%{transform:scale(2);opacity:0}}
+@keyframes rd-stars{from{opacity:.4}to{opacity:1}}
+@keyframes rd-float{0%,100%{transform:translateY(-5px) rotate(-3deg)}50%{transform:translateY(5px) rotate(3deg)}}
+@keyframes rd-stop{0%,26%,100%{color:#c6d9ff}10%{color:#77ffe2;text-shadow:0 0 14px #6fffe98a}}
+@keyframes rd-bounce{0%,48%,100%{transform:translateY(0);opacity:.62}22%{transform:translateY(-.24em);opacity:1}}
+@container (max-height:420px){.rd-scene{width:min(84%,132cqh)}.rd-journey{gap:14px;padding-bottom:46px}.rd-title{font-size:1.05rem}.rd-waypoints{font-size:.75rem}.rd-horizon{top:85%}}
+@container (max-height:220px){.rd-scene{width:min(68%,105cqh)}.rd-waypoints{display:none}.rd-journey{gap:4px;padding-bottom:42px}.rd-title{font-size:.9rem}}
+@container (max-width:410px){.rd-waypoints{font-size:.7rem;letter-spacing:0}.rd-journey{gap:1.8rem}.rd-title{font-size:1.05rem}}
+@media(prefers-reduced-motion:reduce){.rd-journey *{animation:none!important}.rd-packet{stroke-dashoffset:-43}}
+#toolPanelInput .attention-panel{flex:1 1 100%;display:grid;min-width:0;gap:.7rem;border:1px solid var(--line);border-radius:.8rem;background:var(--panel2);padding:.85rem;overflow-wrap:anywhere;font-size:.875rem;color:var(--text)}
+#toolPanelInput .attention-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem}
+#toolPanelInput .attention-panel p{margin:.25rem 0 0;font-size:.84rem;line-height:1.5;color:var(--muted)}
+#toolPanelInput .attention-panel summary{cursor:pointer;font-weight:650;padding:.2rem 0}
+#toolPanelInput #secureAttention:not(:disabled){border-color:var(--accent);color:var(--accent);background:var(--panel)}
+#toolPanelInput #secureAttention:disabled{color:var(--muted);opacity:1;border-color:var(--line);background:var(--panel)}
+#toolPanelInput .attention-panel [hidden]{display:none!important}
 body.viewer-window.viewer-layout-ready .viewer.stats-hidden .monitor-strip,body.viewer-window.viewer-layout-ready .viewer.stats-compact .monitor-strip{display:flex}
 body.viewer-window.viewer-layout-ready .monitor-strip{gap:.35rem;padding:.3rem}
 body.viewer-window.viewer-layout-ready .monitor-tile{min-width:0;max-width:13rem;flex:0 0 auto;grid-template-columns:1.8rem minmax(0,1fr);min-height:2.75rem;padding:.35rem .5rem}
@@ -87,6 +130,7 @@ export const viewerLayoutScript=String.raw`
   function loadViewerToolPanel(){
     if(!popupMode||$("viewerToolsDrawer").hidden)return;
     var panel=$("viewerToolsDrawer").querySelector('[role="tabpanel"]:not([hidden])');
+    if(panel&&panel.dataset.panel==="Input")syncSecureAttention();
     if(panel&&panel.dataset.panel==="Operations")refreshOperations();
     if(panel&&panel.dataset.panel==="Files")loadTransfers();
   }

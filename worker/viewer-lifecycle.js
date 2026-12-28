@@ -1,8 +1,115 @@
 import { DASHBOARD_VERSION } from "./release-metadata.js";
 
+// A decorative illustration, independent from the actual network and media stages.
+// No timeouts, external assets, account data or added wait before the first frame.
+const flightArt = String.raw`
+<div class="rd-journey">
+  <div class="rd-sky" aria-hidden="true"></div>
+  <div class="rd-scene" aria-hidden="true">
+    <svg class="rd-art" viewBox="0 0 900 265" fill="none" xmlns="http://www.w3.org/2000/svg" focusable="false">
+      <defs>
+        <linearGradient id="rdPearl" x2=".2" y2="1"><stop stop-color="#fff"/><stop offset=".42" stop-color="#bae8ff"/><stop offset="1" stop-color="#5386ce"/></linearGradient>
+        <linearGradient id="rdIndigo" x2=".6" y2="1"><stop stop-color="#7bcaff"/><stop offset=".42" stop-color="#546ce0"/><stop offset="1" stop-color="#263475"/></linearGradient>
+        <linearGradient id="rdGold" x2=".25" y2="1"><stop stop-color="#ffefd1"/><stop offset=".48" stop-color="#ffbc70"/><stop offset="1" stop-color="#b35437"/></linearGradient>
+        <linearGradient id="rdGlass" x2=".1" y2="1"><stop stop-color="#91f5ff"/><stop offset=".46" stop-color="#4787cb"/><stop offset="1" stop-color="#192f68"/></linearGradient>
+        <linearGradient id="rdFace" x2=".25" y2="1"><stop stop-color="#d1fff4"/><stop offset=".7" stop-color="#42e6be"/><stop offset="1" stop-color="#18b3bf"/></linearGradient>
+        <linearGradient id="rdScreen" x2="1" y2="1"><stop stop-color="#255981"/><stop offset=".6" stop-color="#153366"/><stop offset="1" stop-color="#181c47"/></linearGradient>
+        <radialGradient id="rdAura"><stop stop-color="#4987fa" stop-opacity=".4"/><stop offset="1" stop-color="#375bf7" stop-opacity="0"/></radialGradient>
+        <pattern id="rdSolar" width="11" height="12" patternUnits="userSpaceOnUse"><path d="M0 0H11V12" stroke="#acdaff" stroke-width="1.4"/></pattern>
+        <pattern id="rdPanes" width="12" height="15" patternUnits="userSpaceOnUse"><rect width="7" height="9" x="2" y="3" fill="#132e61" rx="1"/></pattern>
+        <g id="rdWing"><rect width="69" height="49" x="-1.5" y="-.5" rx="4" fill="url(#rdIndigo)" stroke="#a6dbff" stroke-width="2"/>
+          <path d="M0 0H66V48H0Z" fill="url(#rdSolar)"/><path d="M33 0V48M0 24H66" stroke="#b9edff" stroke-width="1.5"/></g>
+        <path id="rdStar" d="M0 -8 1.8 -1.8 8 0 1.8 1.8 0 8 -1.8 1.8 -8 0 -1.8 -1.8Z" fill="#b5eaff"/>
+      </defs>
+      <ellipse cx="148" cy="133" rx="153" ry="133" fill="url(#rdAura)"/><ellipse cx="450" cy="141" rx="151" ry="132" fill="url(#rdAura)"/><ellipse cx="750" cy="147" rx="141" ry="128" fill="url(#rdAura)"/>
+      <g class="rd-stars"><use href="#rdStar" x="65" y="61"/><use href="#rdStar" x="245" y="105"/><use href="#rdStar" x="587" y="61"/><use href="#rdStar" x="807" y="43"/><use href="#rdStar" x="342" y="192"/></g>
+      <g stroke="#9bbcff" opacity=".38" stroke-linecap="round" stroke-width="3">
+        <path d="M35 159h.2M45 107h.2M217 203h.2M277 42h.2M358 95h.2M392 39h.2M513 74h.2M570 155h.2M652 185h.2M691 67h.2M852 134h.2M876 66h.2M568 215h.2"/>
+      </g>
+      <!-- One luminous packet travels from the dish to the office, then the remote screen. -->
+      <g stroke-linecap="round">
+        <path id="rdPath" pathLength="100" d="M199 151 Q315 18 450 67 Q582 12 676 128" stroke="#587ebc" stroke-width="2" stroke-dasharray=".65 1.45"/>
+        <path class="rd-packet" pathLength="100" d="M199 151 Q315 18 450 67 Q582 12 676 128" stroke="#60fddb" stroke-width="4" stroke-dasharray="6 110"/>
+        <path class="rd-packet" pathLength="100" d="M199 151 Q315 18 450 67 Q582 12 676 128" stroke="#eeffff" stroke-width="7" stroke-dasharray=".6 115.4"/>
+      </g>
+      <g class="rd-float">
+        <g transform="translate(145 124) rotate(-32)">
+          <rect x="-58" y="-8" width="116" height="14" rx="5" fill="url(#rdPearl)"/>
+          <use href="#rdWing" x="-109" y="-25"/><use href="#rdWing" x="43" y="-25"/>
+          <path d="M0 -35V-65M-13 -38V-55" stroke="#e9f6ff" stroke-width="3"/>
+          <circle cx="0" cy="-65" r="4" fill="#ffa87c"/>
+          <rect x="-26" y="-45" width="52" height="82" rx="11" fill="url(#rdPearl)"/>
+          <path d="M-26 -21H26V20H-26Z" fill="url(#rdGold)"/>
+          <path d="M-16 -20V19M-2 -20V19M12 -20V19" stroke="#fff3c1" opacity=".54" stroke-width="3"/>
+          <rect x="-21" y="-38" width="23" height="8" rx="4" fill="#2c487c"/>
+          <circle cx="-16" cy="-34" r="2.5" fill="#68ffdc"/>
+          <g transform="translate(4 34) rotate(-22)">
+            <path d="M-36 4 A37 34 0 0 1 36 4Z" fill="url(#rdPearl)"/>
+            <ellipse cy="4" rx="36" ry="11" fill="#4b71ae" stroke="#d6f5ff" stroke-width="3"/>
+            <path d="M-22 5 0 27 22 5M0 3V27" stroke="#c9eaff" stroke-width="3"/>
+            <circle cy="27" r="5" fill="#86fff0"/>
+          </g>
+        </g>
+      </g>
+      <g transform="translate(450 207)">
+        <ellipse cy="4" rx="100" ry="23" stroke="#6ab9ff" opacity=".28"/>
+        <ellipse cy="4" rx="82" ry="15" fill="#17346b" stroke="#6193de" stroke-width="2"/>
+        <path d="M-68 2V-72L-42 -84 -22 -73V2M30 2V-87L68 -69V2" fill="url(#rdIndigo)" stroke="#88bafb" stroke-width="2"/>
+        <path d="M-63 -65H-25V0H-63ZM34 -66H63V0H34Z" fill="url(#rdPanes)"/>
+        <path d="M0 -94V-141" stroke="#c1dfff" stroke-width="3"/>
+        <circle class="rd-ping rd-company" cy="-140" r="18" stroke="#79f6ee" stroke-width="2"/>
+        <circle cy="-140" r="5" fill="#edffff"/>
+        <path d="M-38 2V-105L9 -122 36 -110V2Z" fill="url(#rdGlass)" stroke="#c0ecff" stroke-width="2"/>
+        <path d="M9 -121 35 -110V2H9Z" fill="#213562"/>
+        <path d="M-31 -97H6V2H-31Z" fill="url(#rdPanes)"/>
+        <path d="M17 -102V-5M26 -98V-5" stroke="#6595e3" stroke-width="3"/>
+        <path d="M-22 3V-17H-2V3" fill="#98fff2" stroke="#98caff" stroke-width="2"/>
+        <g fill="#ffdda1"><path d="M-58 -57h7v9h-7ZM-58 -27h7v9h-7ZM50 -42h7v9h-7ZM38 -57h7v9h-7Z"/>
+        <path class="rd-windows" d="M-22 -87h7v9h-7ZM-10 -57h7v9h-7ZM-22 -42h7v9h-7ZM-10 -87h7v9h-7Z"/></g>
+      </g>
+      <g transform="translate(750 131)">
+        <ellipse cy="78" rx="86" ry="12" fill="#305483" opacity=".55"/>
+        <path d="M-16 41H16L22 73H-22Z" fill="url(#rdPearl)"/>
+        <rect x="-43" y="70" width="86" height="9" rx="4.5" fill="url(#rdPearl)"/>
+        <rect x="-83" y="-61" width="166" height="113" rx="14" fill="url(#rdPearl)" stroke="#d6f7ff" stroke-width="2"/>
+        <rect x="-76" y="-54" width="152" height="91" rx="8" fill="url(#rdScreen)"/>
+        <circle cy="45" r="3" fill="#446199"/>
+        <circle cy="-10" r="35" fill="#72dbea" fill-opacity=".12" stroke="#54dbc8" stroke-width="1.5"/>
+        <circle cy="-19" r="12" fill="url(#rdFace)"/><path d="M-23 12C-22 -9 22 -9 23 12Q0 31 -23 12" fill="url(#rdFace)"/>
+        <g transform="translate(69 37)">
+          <circle class="rd-ping rd-user" r="20" stroke="#58f2ca" stroke-width="2"/>
+          <circle r="14" fill="#58f2ca" stroke="#163554" stroke-width="4"/>
+        </g>
+      </g>
+    </svg>
+    <div class="rd-waypoints"><span>Satellite</span><span>Company</span><span>Remote user</span></div>
+  </div>
+  <div class="rd-title" role="status"><span>Connecting</span><i aria-hidden="true"><b></b><b></b><b></b></i></div>
+  <div class="rd-horizon" aria-hidden="true"></div>
+</div>`;
+
 // This script runs inside the authenticated dashboard. Keeping lifecycle code in
 // one module lets the regression harness exercise the same code shipped to users.
 export const viewerLifecycleScript = String.raw`
+  function showConnectionJourney(retry){
+    var slot=$("viewerEmpty");
+    if(!slot)return;
+    slot.hidden=false;
+    if(!slot.firstElementChild?.classList?.contains("rd-journey")){
+      slot.innerHTML=${JSON.stringify(flightArt)};
+      var scroll=$("screenScroll");if(scroll){scroll.scrollLeft=0;scroll.scrollTop=0;}
+    }
+    var title=slot.querySelector?.(".rd-title>span");
+    if(title){
+      var name=state.selected?.name;
+      var text=(retry?"Reconnecting":"Connecting")+(name?" to "+name:"");
+      if(title.textContent!==text)title.textContent=text;
+    }
+  }
+  function hideConnectionJourney(){
+    var slot=$("viewerEmpty");
+    slot.hidden=true;slot.innerHTML="";
+  }
   function reportViewerConnection(ctx,code,detail){
     if(typeof CustomEvent!=="function"||!window.dispatchEvent||!ctx||!ctx.deviceId)return;
     // Use fetch directly: telemetry must not open a login/reauthentication flow
@@ -250,9 +357,9 @@ export const viewerLifecycleScript = String.raw`
         ctx.videoTrack=event.track;
         function displayed(){
           if(!realtimeCurrent(ctx)||ctx.pc!==pc||video.paused===true||!video.videoWidth||video.readyState<2)return;
-          $("viewerEmpty").hidden=true;var resume=$("resumeVideo");if(resume)resume.hidden=true;
+          hideConnectionJourney();var resume=$("resumeVideo");if(resume)resume.hidden=true;
           ctx.playbackBlocked=false;ctx.playbackError=null;ctx.noPresentationSince=0;applyViewerScale();
-          if(!pc.relaydeskFrameReported){pc.relaydeskFrameReported=true;startupTiming(ctx,"first_frame");reportViewerConnection(ctx,"first_frame",{width:video.videoWidth,height:video.videoHeight,startupMs:ctx.startupTimes.first_frame,startupStages:ctx.startupTimes,warmResume:!!ctx.warmResume});acquireControlAfterVideo(ctx)}
+          if(!pc.relaydeskFrameReported){$("viewerMode").textContent="Auto HD";pc.relaydeskFrameReported=true;startupTiming(ctx,"first_frame");reportViewerConnection(ctx,"first_frame",{width:video.videoWidth,height:video.videoHeight,startupMs:ctx.startupTimes.first_frame,startupStages:ctx.startupTimes,warmResume:!!ctx.warmResume});acquireControlAfterVideo(ctx)}
           videoPlaybackDiagnostics(ctx);
         }
         video.onplaying=displayed;
@@ -380,7 +487,7 @@ export const viewerLifecycleScript = String.raw`
     ctx.reconnecting=true;releaseRealtimePeer(ctx);ctx.retryCount=(ctx.retryCount||0)+1;
     reportViewerConnection(ctx,"recovery_started",{attempt:ctx.retryCount});
     var delay=Math.min(15000,1000*Math.pow(1.65,Math.min(ctx.retryCount,6)));
-    $("viewerEmpty").hidden=false;$("viewerEmpty").innerHTML='<strong>Reconnecting video</strong><p>The session remains enrolled. RelayDesk is restoring the network path.</p>';
+    showConnectionJourney(true);
     $("viewerMode").className="pill info viewer-badge";$("viewerMode").textContent="Auto HD reconnecting…";
     $("adaptiveState").className="pill info";$("adaptiveState").textContent="Reconnecting";
     if($("streamPath"))$("streamPath").textContent="Reconnecting";
@@ -400,7 +507,7 @@ export const viewerLifecycleScript = String.raw`
   async function restartRealtimePublisher(ctx,reason){
     if(!realtimeCurrent(ctx)||ctx.publisherRestarting||state.controlMode!=="controller")return;
     reportViewerConnection(ctx,"publisher_restart");
-    ctx.publisherRestarting=true;ctx.reconnecting=true;ctx.lastPublisherRestartAt=Date.now();releaseRealtimePeer(ctx);
+    ctx.publisherRestarting=true;ctx.reconnecting=true;ctx.lastPublisherRestartAt=Date.now();releaseRealtimePeer(ctx);showConnectionJourney(true);
     var failed=null;
     try{
       var response=await realtimePost(ctx,"start",Object.assign({},ctx.requestedSettings,{restartPublisher:true}));checkRealtime(ctx);
@@ -417,7 +524,7 @@ export const viewerLifecycleScript = String.raw`
     state.realtimeContext=ctx;state.realtimeMode=true;state.streaming=true;syncViewerActionButtons();stopFrameLoop();openRealtimeSignal(ctx);
     reportViewerConnection(ctx,"connecting");
     $("agentScreen").hidden=true;$("realtimeScreen").hidden=true;$("viewerEmpty").hidden=false;
-    $("viewerEmpty").innerHTML='<strong>Starting Auto HD</strong><p>The background desktop agent is preparing the secure video path.</p>';
+    showConnectionJourney(false);
     $("viewerMode").className="pill info viewer-badge";$("viewerMode").textContent="Auto HD connecting…";
     $("adaptiveState").className="pill info";$("adaptiveState").textContent="Connecting";
     startupProgress(ctx,"Starting publisher");ctx.startupTimer=setInterval(function(){startupProgress(ctx,ctx.startupStage||"Connecting")},1000);

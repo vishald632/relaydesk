@@ -125,6 +125,7 @@ for (const status of [500, 502, 503, undefined]) {
 {
   const h = harness(); h.ctx.pc.relaydeskFrameReported=false; h.element("realtimeScreen").videoWidth = 0; h.element("realtimeScreen").readyState = 0;
   await h.context.updateRealtimeStats(h.ctx); h.advance(16_000); await h.context.updateRealtimeStats(h.ctx);
+  check(!h.element("viewerEmpty").hidden&&h.element("viewerEmpty").innerHTML.includes("rd-journey"),"Recovery restores the connection illustration");
   check(h.ctx.reconnecting && h.ctx.subscriberRecoveryCount === 1, "No first video frame triggers bounded subscriber recovery");
 }
 {
@@ -306,6 +307,8 @@ for(const displayedFrame of [false,true]){
 // gesture callback without involving remote input or forced control takeover.
 {
   const h=harness(),pc=h.context.createRealtimePeer(h.ctx),video=h.element('realtimeScreen');
+  h.context.showConnectionJourney(false);
+  check(h.element('viewerEmpty').innerHTML.includes('rd-journey'),'Connection illustration is available immediately');
   video.play=()=>Promise.reject(Object.assign(new Error('gesture required'),{name:'NotAllowedError'}));
   pc.ontrack({track:{muted:false},streams:[{}]});await flush();
   check(h.ctx.playbackBlocked&&!h.element('resumeVideo').hidden,'Autoplay denial exposes a working resume button');
@@ -314,6 +317,7 @@ for(const displayedFrame of [false,true]){
   check(h.ctx.pc===pc&&!pc.closed&&!h.ctx.reconnecting,'Policy-blocked playback preserves its connected peer instead of a reconnect loop');
   let stopped=0;video.play=async()=>{};
   h.element('resumeVideo').onclick({preventDefault(){},stopPropagation(){stopped++}});await flush();video.onplaying();
+  check(h.element('viewerEmpty').hidden&&!h.element('viewerEmpty').innerHTML,'The first presented frame removes the entire illustration without a delay');
   check(stopped===1&&h.element('resumeVideo').hidden&&pc.relaydeskFrameReported&&!h.ctx.playbackBlocked,'Resume gesture starts video, hides prompt and records first display without forwarding a remote click');
   check(video.muted&&video.defaultMuted&&video.playsInline,'Playback reasserts silent inline properties');
   h.context.releaseRealtimePeer(h.ctx);

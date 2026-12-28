@@ -22,7 +22,13 @@ const icons = {
 };
 function icon(name){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(icons[name]||icons.screen)+'</svg>';}
 const button = (label,href,secondary=false) => '<a class="btn'+(secondary?' secondary':'')+'" href="'+escape(href)+'">'+label+arrow+'</a>';
-const labels={remoteView:'Remote viewing',remoteControl:'Mouse & keyboard control',screenBlank:'Privacy screen',localInputBlock:'Local input protection',clipboard:'Clipboard sharing',fileTransfer:'File transfer',recording:'Session recording',recordingDownload:'Recording downloads',automation:'On-demand fleet jobs',operations:'Remote operations',wakeOnLan:'Wake-on-LAN',enrollment:'Device enrollment',nativeViewer:'Windows viewer'};
+const labels={remoteView:'Remote viewing',remoteControl:'Mouse & keyboard control',screenBlank:'Privacy screen',localInputBlock:'Local input protection',clipboard:'Clipboard sharing',fileTransfer:'File transfer',recording:'Session recording',recordingDownload:'Recording downloads',automation:'On-demand fleet jobs',operations:'Remote operations',wakeOnLan:'Wake-on-LAN',enrollment:'Device enrollment'};
+// Public highlights and the comparison table share the same catalog. Private
+// permissions (including the native client) stay under the owner's control.
+const publicFeatures=Object.keys(labels).filter(k=>Object.hasOwn(featureDefinitions,k));
+function highlights(plan,limit){
+ return publicFeatures.filter(k=>plan.features[k]&&(k!=='recordingDownload'||plan.features.recording)).slice(0,limit);
+}
 
 // Only published catalog fields are exposed. No workspace, customer, usage,
 // billing reference, credential or subscription records enter the public page.
@@ -79,7 +85,7 @@ function offerTerms(offer,p){
 }
 function planCards(plans,brief=false,offer=null,contactEmail=null){
  if(!plans.length)return '<article class="plan"><div class="plan-label">A PLAN FOR YOUR TEAM</div><h3>Let’s find the right fit.</h3><div class="plan-price">Request pricing</div><p class="plan-sub">Tell us your device count, technician count and support needs.</p><ul class="bullet-list"><li>'+icon('check')+'A scoped plan for your workspace</li><li>'+icon('check')+'Feature and device requirements reviewed together</li><li>'+icon('check')+'Manual activation with clear renewal dates</li></ul>'+button('Discuss your requirements','/contact')+'</article>';
- return '<div class="pricing-grid">'+plans.slice(0,brief?3:12).map((p,i)=>'<article class="plan'+(i===1?' featured':'')+'"><div class="plan-label">'+(i===1?'ROOM FOR YOUR TEAM':'WORKSPACE PLAN')+'</div><h3>'+escape(p.name)+'</h3><div class="plan-price">'+priceText(p)+'</div><p class="plan-sub">'+offerTerms(offer,p)+'</p><ul class="bullet-list"><li>'+icon('check')+escape(p.devices.toLocaleString('en-IN'))+' enrolled devices</li><li>'+icon('check')+escape(p.technicians.toLocaleString('en-IN'))+' active accounts including the administrator</li>'+Object.keys(featureDefinitions).filter(k=>p.features[k]&&(k!=='recordingDownload'||p.features.recording)).slice(0,brief?3:6).map(k=>'<li>'+icon('check')+escape(labels[k])+'</li>').join('')+'</ul>'+button((offer?.planIds?.includes(p.id)||offer?.planId===p.id)?(offer?.autoPay?'Subscribe now':'Create account'):'Discuss '+escape(p.name),(offer?.planIds?.includes(p.id)||offer?.planId===p.id)?(offer?.autoPay?'/signup?plan='+encodeURIComponent(p.id):'/signup'):'/contact?plan='+encodeURIComponent(p.id),i!==1)+'</article>').join('')+'</div>';
+ return '<div class="pricing-grid">'+plans.slice(0,brief?3:12).map((p,i)=>'<article class="plan'+(i===1?' featured':'')+'"><div class="plan-label">'+(i===1?'ROOM FOR YOUR TEAM':'WORKSPACE PLAN')+'</div><h3>'+escape(p.name)+'</h3><div class="plan-price">'+priceText(p)+'</div><p class="plan-sub">'+offerTerms(offer,p)+'</p><ul class="bullet-list"><li>'+icon('check')+escape(p.devices.toLocaleString('en-IN'))+' enrolled devices</li><li>'+icon('check')+escape(p.technicians.toLocaleString('en-IN'))+' active accounts including the administrator</li>'+highlights(p,brief?4:6).map(k=>'<li>'+icon('check')+escape(labels[k])+'</li>').join('')+'</ul>'+button((offer?.planIds?.includes(p.id)||offer?.planId===p.id)?(offer?.autoPay?'Subscribe now':'Create account'):'Discuss '+escape(p.name),(offer?.planIds?.includes(p.id)||offer?.planId===p.id)?(offer?.autoPay?'/signup?plan='+encodeURIComponent(p.id):'/signup'):'/contact?plan='+encodeURIComponent(p.id),i!==1)+'</article>').join('')+'</div>';
 }
 function requirementsCards(){return '<div class="requirements-grid"><article class="requirements-card">'+icon('windows')+'<h3>Windows devices</h3><p>Windows 10 or 11, x64, for the native agent and Windows viewer. Enrollment requires an administrator-issued installation code.</p><small>Use the approved installer for your environment. Service setup may require Windows administrator approval.</small></article><article class="requirements-card">'+icon('globe')+'<h3>Browser workspace</h3><p>Use a current desktop browser for the technician dashboard. Customers joining a browser session need screen-sharing support.</p><small>Mobile browsers can open the dashboard; screen-sharing and control availability differ by platform.</small></article><article class="requirements-card">'+icon('bolt')+'<h3>A working connection</h3><p>Internet access is required on both ends. Firewalls must allow the HTTPS, WebSocket and WebRTC connections used by your deployment.</p><small>Responsive control depends on network latency, device performance and the selected viewing quality.</small></article></div>';}
 const faqs=[
@@ -204,7 +210,7 @@ function pricingPage(plans,offer){
  const cards=plans.map((p,i)=>{
    const eligible=offer?.planIds?.includes(p.id)||offer?.planId===p.id;
    const terms=offerTerms(offer,p);
-   const items=Object.keys(featureDefinitions).filter(k=>p.features[k]&&(k!=='recordingDownload'||p.features.recording)).slice(0,4);
+   const items=highlights(p,6);
    return `<article id="tier-${i}" data-devices="${escape(p.devices)}" data-accounts="${escape(p.technicians)}">
     <div class="land">${horizon(i)}<span>Fits your team</span></div>
     <div class="tier-body"><h2>${escape(p.name)}</h2>
@@ -214,7 +220,7 @@ function pricingPage(plans,offer){
     <ul class="bullet-list">${items.map(k=>'<li>'+icon('check')+escape(labels[k])+'</li>').join('')}</ul></div></article>`;
  }).join('');
  const rows=[['Enrolled devices',p=>p.devices],['Accounts including admin',p=>p.technicians],
-   ...Object.keys(featureDefinitions).map(k=>[labels[k],p=>p.features[k]?(k==='recordingDownload'&&!p.features.recording?'Existing recordings only, if permitted':'Included'):'Not included'])];
+   ...publicFeatures.map(k=>[labels[k],p=>p.features[k]?(k==='recordingDownload'&&!p.features.recording?'Existing recordings only, if permitted':'Included'):'Not included'])];
  return `<div class="wrap page-section" style="padding-top:0">
  <section class="finder"><div class="eyebrow">PLANS &amp; PRICING</div>
  <h1>Find your <em>workspace plan.</em></h1>
