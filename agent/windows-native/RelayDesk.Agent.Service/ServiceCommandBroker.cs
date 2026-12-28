@@ -51,7 +51,7 @@ internal static class ServiceCommandBroker
                         if (key?.GetValue("SoftwareSASGeneration") is not int policy || (policy != 1 && policy != 3)) throw new InvalidOperationException("Windows policy does not allow services to send Ctrl+Alt+Delete. Enable Software Secure Attention Sequence for Services in Windows policy.");
                     }
                     if (clientSession < 1 || clientSession != unchecked((int)WTSGetActiveConsoleSessionId())) throw new InvalidOperationException("Ctrl+Alt+Delete currently supports the active console session only.");
-                    SendSAS(true);
+                    SendSAS(false);
                     result = new { state = "requested", message = "Windows secure attention requested. Windows provides no delivery acknowledgement." }; break;
                 case "rotate-secret":
                     var secret = command.Payload.GetProperty("secret").GetString()!;
