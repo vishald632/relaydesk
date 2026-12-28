@@ -176,10 +176,10 @@ const installBody = String.raw`
         <form class="install-form" id="installForm">
           <label>Eight-character code<input class="install-code" id="installCode" maxlength="8" autocomplete="one-time-code" spellcheck="false" placeholder="AB12CD34" required></label>
           <div class="consent-box"><input id="persistentConsent" type="checkbox" required><label for="persistentConsent"><strong>I approve persistent unattended support on this computer.</strong><br><span class="field-help">This one-time administrator approval allows authorized technicians to view and control the computer, activate a bounded privacy shield, and temporarily pause physical keyboard or mouse input without repeated prompts. The visible RelayDesk tray control and local recovery shortcuts remain available.</span></label></div>
-          <button class="button primary" id="downloadInstaller" type="submit">Download one-file installer</button>
+          <button class="button primary" id="downloadInstaller" type="submit">Download one-file installer (.exe)</button>
         </form>
       </div>
-      <div class="install-result" id="installResult" hidden><span class="pill good">Installer ready</span><h2>Finish setup on this computer</h2><p id="installerReleaseInfo" class="muted"></p><div class="steps"><div class="step"><span>Open the downloaded <strong id="installerDownloadName">RelayDesk installer</strong>.</span></div><div class="step"><span id="installerSetupInstruction">Follow the instructions in the installer to finish connecting this computer.</span></div><div class="step"><span>Setup installs the background service, screen engine, and required files together. No PowerShell commands or developer tools are needed on this computer.</span></div></div><div class="notice">Keep this page open until installation succeeds. Downloading does not consume the code; setup uses it once when you install. Codes expire after 20 minutes.</div><div class="install-actions"><a class="button primary" id="downloadAgain">Download again</a><a class="button" href="/join">Join a browser session instead</a></div></div>
+      <div class="install-result" id="installResult" hidden><span class="pill good">Installer ready</span><h2>Finish setup on this computer</h2><p id="installerReleaseInfo" class="muted"></p><div class="steps"><div class="step"><span>Open the downloaded <strong id="installerDownloadName">RelayDesk installer</strong>.</span></div><div class="step"><span id="installerSetupInstruction">Follow the instructions in the installer to finish connecting this computer.</span></div><div class="step"><span>Setup installs the background service, screen engine, and required files together. No PowerShell commands or developer tools are needed on this computer.</span></div></div><div class="notice">Keep the original filename so setup can read your code. If Windows asks for administrator permission, check the publisher before approving. Your code expires after 20 minutes.</div><div class="install-actions"><a class="button primary" id="downloadAgain">Download again</a><a class="button" href="/join">Join a browser session instead</a></div></div>
     </section>
   </main>
   <footer class="install-foot">Only install RelayDesk when you recognize the administrator who provided the code. <a href="/join">Need one-time browser support?</a></footer>
@@ -210,24 +210,23 @@ const installScript = String.raw`
     if(!$("persistentConsent").checked)return toast("Approve persistent access before downloading.",true);
     submit.disabled=true;
     try{
-      // Let the server match the MSI against the active release for both invite paths.
-      var response=await fetch("/api/install/native/download",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({code:code})});
+      var response=await fetch("/api/install/native/download?full=1",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({code:code})});
       var result=await response.json();
       if(!response.ok)throw new Error(result.error||"The installer could not be prepared.");
-      if(!["msi","exe"].includes(result.format)||!result.downloadUrl||!(result.size>0))throw new Error("Installer details are missing. Please retry.");
-      var msi=result.format==="msi",test=result.signingProfile==="development";
+      var expected="/api/install/native/download?code="+code+"&full=1";
+      if(result.format!=="exe"||result.downloadUrl!==expected||!Number.isSafeInteger(result.size)||result.size<=0)throw new Error("The full Windows EXE is unavailable. Please retry.");
+      var test=result.productionEligible!==true||result.signingProfile!=="user-supplied";
       var size=(result.size/1048576).toFixed(1)+" MiB";
-      retry.href=result.downloadUrl;
-      downloadLabel="Download "+result.format.toUpperCase()+" ("+size+")";
+      retry.href=expected;
+      downloadLabel="Download EXE ("+size+")";
       retry.textContent=downloadLabel;
-      $("installerSetupInstruction").textContent=msi?"Select Review connection and remote access, then Finish. Enter the eight-character code from your technician and approve persistent access.":"RelayDesk Setup reads the code from the original filename. Review the access request before installing.";
-      $("installerDownloadName").textContent="RelayDesk-Setup-"+code+"."+result.format;
-      $("installerReleaseInfo").textContent=(result.companyName?"Company: "+result.companyName+" · ":"")+"Device: "+(result.deviceName||"Customer PC")+" · Code expires "+new Date(result.expiresAt).toLocaleString()+" · Agent "+result.version+" · "+result.format.toUpperCase()+" · "+size+
-        (msi?"":" · No matching MSI is available for this release. Only the EXE is available.")+
-        (test?" · Development-signed build for controlled testing only. Do not install on customer computers.":"");
+      $("installerSetupInstruction").textContent="Check the company and code. If you agree to persistent remote access, select the approval box and choose Install RelayDesk. Setup completes the remaining steps automatically.";
+      $("installerDownloadName").textContent="RelayDesk-Setup-"+code+".exe";
+      $("installerReleaseInfo").textContent=(result.companyName?"Company: "+result.companyName+" · ":"")+"Device: "+(result.deviceName||"Customer PC")+" · Code expires "+new Date(result.expiresAt).toLocaleString()+" · Agent "+result.version+" · EXE · "+size+
+        (test?" · For controlled testing only. Do not install on customer computers.":"");
       $("installFormPanel").hidden=true;
       $("installResult").hidden=false;
-      if(msi&&!test)retry.click();
+      if(!test)retry.click();
     }catch(error){toast(error.message,true);submit.disabled=false}
   });
 `;
@@ -969,7 +968,7 @@ ${viewerLifecycleScript}
   function clearFocusModes(){document.querySelectorAll(".viewer-card.focus-mode").forEach(function(card){card.classList.remove("focus-mode")});document.body.classList.remove("viewer-focus-open")}
   async function toggleElementFullscreen(elementId){var element=$(elementId);var active=fullscreenElement();if(active===element){if(document.exitFullscreen)await document.exitFullscreen();else if(document.webkitExitFullscreen)document.webkitExitFullscreen();return}if(element.classList.contains("focus-mode")){clearFocusModes();updateFullscreenLabels();return}clearFocusModes();try{if(element.requestFullscreen)await element.requestFullscreen();else if(element.webkitRequestFullscreen)element.webkitRequestFullscreen();else throw new Error("Fullscreen API unavailable")}catch(error){element.classList.add("focus-mode");document.body.classList.add("viewer-focus-open");updateFullscreenLabels()}}
   async function createEnrollment(){var name=$("enrollName").value.trim()||"Windows device";$("createEnrollment").disabled=true;try{var data=await api("/api/admin/agents",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:name})});state.enrollment=data;$("configPreview").textContent=JSON.stringify(data.config,null,2);$("enrollFormPanel").hidden=true;$("enrollResult").hidden=false;await loadOverview()}catch(error){toast(error.message,true)}finally{$("createEnrollment").disabled=false}}
-  async function loadInstallerPackage(){ $("createInstallCode").disabled=true;try{var info=await api("/api/admin/installer-package");$("installerPackageStatus").textContent=info.ready?(info.msiReady?"Full offline MSI ready · ":"EXE ready · No matching MSI · ")+"Agent "+info.version+(info.signingProfile==="development"?" · Development-signed installer":""):(state.security&&state.security.current.platformAdmin?"Upload the Windows installer before sharing installation codes.":"Your provider has not published the Windows installer yet. Contact support.");$("createInstallCode").disabled=!info.ready}catch(error){$("installerPackageStatus").textContent=error.message} }
+  async function loadInstallerPackage(){ $("createInstallCode").disabled=true;try{var info=await api("/api/admin/installer-package");$("installerPackageStatus").textContent=info.ready?"Windows EXE ready · Agent "+info.version+(info.productionEligible===true?"":" · Controlled testing only"):(state.security&&state.security.current.platformAdmin?"Upload the Windows installer before sharing installation codes.":"Your provider has not published the Windows installer yet. Contact support.");$("createInstallCode").disabled=!info.ready}catch(error){$("installerPackageStatus").textContent=error.message} }
   async function publishInstaller(kind){
     kind=kind==="bootstrap"?"bootstrap":kind==="msi"?"msi":"full";
     var file=$(kind==="bootstrap"?"installerBootstrap":kind==="msi"?"installerMsi":"installerExe").files[0],meta=$("installerManifest").files[0];
@@ -1022,7 +1021,7 @@ ${viewerLifecycleScript}
   function watchInstallProgress(){
     clearTimeout(state.installProgressTimer);
     var invite=state.installInvite, dialog=$("enrollDialog"), label=$("installProgress");
-    var stages={waiting:"Waiting for the installer download",downloading:"Downloading the installer",sent:"Installer sent · waiting for Windows setup",interrupted:"Transfer interrupted · retry the download",verifying:"Verifying installer",enrolling:"Code accepted · waiting for the agent to check in",installing:"Installing RelayDesk",installed:"Installed · waiting for a recent check-in",online:"Installed and online",failed:"Installation failed",expired:"Code expired · create a new code"};
+    var stages={waiting:"Waiting for the installer download",downloading:"Downloading the installer",sent:"Installer sent · waiting for Windows setup",interrupted:"Transfer interrupted · retry the download",verifying:"Verifying installer",enrolling:"Code accepted · waiting for the agent to check in",installing:"Installing RelayDesk",installed:"Installed · waiting for a recent check-in",online:"Desktop online · waiting for the Windows service",revoked:"Device access revoked",failed:"Installation failed",expired:"Code expired · create a new code"};
     function active(){return dialog.open&&state.installInvite===invite}
     async function poll(){
       if(!active())return;
@@ -1030,7 +1029,11 @@ ${viewerLifecycleScript}
         var p=await api("/api/admin/install-progress?code="+encodeURIComponent(invite.code));
         if(!active())return;
         label.textContent=(stages[p.stage]||p.stage)+(p.message?" · "+p.message:"");
-        if(p.stage==="online"||p.stage==="expired")return;
+        if(p.stage==="online"){
+          if(p.service==="ready"){label.textContent="Connected · desktop and Windows service verified";return}
+          if(p.service==="unconfirmed")label.textContent="Desktop and service online · service access unconfirmed";
+        }
+        if(p.stage==="expired"||p.stage==="revoked"||p.stage==="failed")return;
       }catch(error){if(active())label.textContent=error.message}
       if(active())state.installProgressTimer=setTimeout(poll,3000);
     }
