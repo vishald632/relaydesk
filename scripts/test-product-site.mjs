@@ -52,3 +52,63 @@ for(const path of ['/','/pricing']){
    }
  }
 }
+
+const published=['Starter','Team','Business'].map((name,i)=>({
+ name,id:name.toLowerCase(),devices:[10,100,1000][i],technicians:[2,10,50][i],
+ currency:'INR',price:[59900,149900,599900][i],interval:'month',
+ features:{remoteView:true,remoteControl:true,screenBlank:true,localInputBlock:true,recording:i>0,recordingDownload:true,operations:i===2}
+}));
+const offer={autoPay:true,planIds:published.map(p=>p.id),plans:published.map(p=>({planId:p.id,interval:p.interval,cycles:12}))};
+for(const path of productPaths){
+ const html=productPage(path,published,undefined,offer);
+ assert.doesNotMatch(html,/free trial|start a trial|controlled rollout|Windows viewer/i);
+ if(!['/','/pricing'].includes(path))continue;
+ for(const p of published)assert.ok(html.includes('href="/signup?plan='+p.id+'"'));
+ for(const price of ['₹599','₹1,499','₹5,999'])assert.ok(html.includes(price));
+ assert.doesNotMatch(html,/nativeViewer/);
+ if(path==='/'){
+  assert.match(html,/Subscriptions open/i);
+  assert.match(html,/Six digits · Browser session/);
+  assert.match(html,/Eight characters · Windows device/);
+  assert.match(html,/Plans from <strong>₹599/);
+ }
+ if(path==='/pricing'){
+  assert.match(html,/12 monthly payments/);
+  assert.match(html,/Cancel renewal/);
+  const options=html.split('id="needs"')[1].split('<\/fieldset>')[0];
+  assert.match(options,/value="recording"/);
+  assert.match(options,/value="operations"/);
+  assert.doesNotMatch(options,/value="remoteView"/);
+  const cards=[...html.matchAll(/data-tools="([^"]*)"/g)].map(m=>m[1].split(' '));
+  assert.deepEqual(cards.map(c=>c.includes('recordingDownload')),[false,true,true]);
+  assert.deepEqual(cards.map(c=>c.includes('operations')),[false,false,true]);
+ }
+}
+const restricted=productPage('/pricing',published,undefined,{...offer,planIds:['team']});
+assert.doesNotMatch(restricted,/signup\?plan=(starter|business)/);
+assert.match(restricted,/contact\?plan=starter/);
+assert.doesNotMatch(productPage('/pricing',published,undefined,{...offer,plans:[{interval:'year',cycles:3}]}),/12 monthly payments/);
+assert.doesNotMatch(productPage('/',published),/Subscriptions open|Plans from/i);
+console.log('Public pricing, subscription eligibility, payment terms, feature selection and invitations passed.');
+
+// Exercise the finder embedded in the customer page, including simultaneous
+// capacity and feature constraints, a no-match result and invalid inputs.
+const vm=await import('node:vm');
+const finder=productPage('/pricing',published,undefined,offer).split(';(function setupFinder(){')[1].split('</script>')[0];
+const counts=[1,1].map(valueAsNumber=>({valueAsNumber,validity:{valid:true}}));
+let selected=[],message='',events={};
+const targets={needs:{addEventListener:(e,f)=>{events[e]=f}},fit:{set textContent(v){message=v},append(...items){message+=items.map(i=>i.textContent||i).join('')}},
+ differences:{parentElement:{}},same:{}};
+const cards=published.map((p,i)=>({id:'tier-'+i,dataset:{devices:p.devices,accounts:p.technicians,tools:Object.keys(p.features).filter(k=>p.features[k]).join(' ')},
+ querySelector:q=>({textContent:q==='h2'?p.name:String(p.price)}),classList:{toggle(_,value){cards[i].matched=value}}}));
+const controls={querySelectorAll:()=>counts,addEventListener:(e,f)=>{events[e]=f}};
+vm.runInNewContext('(function setupFinder(){'+finder,{document:{querySelector:()=>controls,getElementById:k=>targets[k],createElement:()=>({}),
+ querySelectorAll:q=>q==='.tiers article'?cards:q==='#needs input:checked'?selected:[]}});
+assert.match(message,/Starter/);
+counts[0].valueAsNumber=11;events.input();assert.match(message,/Team/);
+counts[0].valueAsNumber=1;counts[1].valueAsNumber=3;events.input();assert.match(message,/Team/);
+selected=[{value:'operations'}];events.change();assert.match(message,/Business/);
+counts[0].valueAsNumber=1001;events.input();assert.match(message,/No listed plan/);
+assert.ok(cards.every(c=>!c.matched));
+counts[0].validity.valid=false;events.input();assert.match(message,/whole numbers/);
+console.log('Plan finder passed device, account, tool and out-of-range checks.');
