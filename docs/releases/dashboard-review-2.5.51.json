@@ -810,7 +810,7 @@
     {
       "path": "frontend/admin/src/billing/OnlineBilling.tsx",
       "encoding": "text-lf",
-      "sha256": "7546e7193d96b90a40baaed9721c6b3c78307e361ddc875451bfce0c502f1de9"
+      "sha256": "2a596c7e088c7d4e9c38c39a095b8fb0dadfa6c05e47e34808517382f7ea98d7"
     },
     {
       "path": "frontend/admin/src/billing/PlanCatalog.tsx",
@@ -1015,7 +1015,7 @@
     {
       "path": "frontend/admin/src/viewer-workspace.css",
       "encoding": "text-lf",
-      "sha256": "3e6cca8838d1a87cd94934667801bd8d7918ef8ff6754f919387098c7ce0b07a"
+      "sha256": "399796db32b0bc2f6ba2708128e974eea43d57a9e39ef9cf45ca113d94d394dd"
     },
     {
       "path": "frontend/admin/src/vite-env.d.ts",
@@ -1645,7 +1645,7 @@
     {
       "path": "scripts/viewer-ui-browser-check.mjs",
       "encoding": "text-lf",
-      "sha256": "3f243ef8b3f4a342956473f0e591ebdb955fbb02e76fa478b83c2fc5ea3cbf22"
+      "sha256": "3885e121b2027bc4a46c766035fef77a158405e116ed17b874e2853d70635e27"
     },
     {
       "path": "scripts/webcrypto-random.js",
