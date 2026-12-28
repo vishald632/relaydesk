@@ -1635,7 +1635,7 @@
     {
       "path": "scripts/validate-worker.mjs",
       "encoding": "text-lf",
-      "sha256": "0e4bd1899a2305f5425b302fb0e31053ad29d4f203756b7101326f2b5d8ca013"
+      "sha256": "b949a74c27f163ce346980fedb22824a6bc759a98b99727c968dbaf12f90efb6"
     },
     {
       "path": "scripts/viewer-popup-browser-check.mjs",
