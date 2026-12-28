@@ -86,6 +86,23 @@ console.log('Browser retry button passed: available to a technician after termin
  assert.equal(retry.hidden,true);assert.equal(badge.textContent,'View only');
 }
 
+// A delayed report can enable the button but must never send a command.
+for(const outcome of ['ready','stale','switched']){
+ const {state,context:c,elements}=harness();
+ Object.assign(state,{controlMode:'controller',streamAction:10});
+ const caps={reported:true,commands:[],privilegedReady:true};
+ Object.assign(state.selected,{online:true,capabilities:caps,lastSeenAt:100});
+ let reads=0,sends=0,notice='';
+ c.toast=text=>{notice=text};
+ c.setTimeout=resolve=>{if(outcome==='switched')state.streamAction++;resolve()};
+ c.commandForDevice=()=>sends++;
+ c.loadViewerDevice=async()=>{reads++;if(outcome==='ready'&&reads===2)caps.commands.push('secure-attention')};
+ await c.requestSecureAttention(true);
+ assert.equal(reads,outcome==='ready'?2:outcome==='switched'?1:4);
+ assert.equal(sends,0);assert.equal(elements.get('secureAttention').disabled,outcome!=='ready');
+ if(outcome==='stale')assert.match(notice,/No newer/);
+ if(outcome==='switched')assert.equal(notice,'');
+}
 // No keyboard fallback or forced control for Windows Security. Exercise real
 // viewer state, refreshing an agent report and matching a queued command.
 {

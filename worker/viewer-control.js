@@ -12,7 +12,7 @@ export const viewerControlScript = String.raw`
     var caps=d.capabilities;
     if(!Array.isArray(caps?.commands)||caps.reported===false)return ["Waiting for the agent","Check that the installed RelayDesk agent is running, then check again.","agent"];
     if(caps.privilegedReady===false||(!caps.privilegedReady&& !caps.commands.includes("secure-attention")))return ["Service unavailable","Ask the PC administrator to check the RelayDesk service and repair the installation if necessary.","service"];
-    if(!caps.commands.includes("secure-attention"))return ["Check Windows policy","The agent is connected but has not reported permission to send Ctrl+Alt+Delete.","policy"];
+    if(!caps.commands.includes("secure-attention"))return ["Check Windows policy","The last device report did not include Ctrl+Alt+Delete permission. Check again after administrator review.","policy"];
     if(d.readiness?.desktopState==="no-user-signed-in")return ["No active desktop","The Windows service needs an active console session.","console"];
     return ["Ready","Opens Windows Security on the active console. You’ll confirm before sending."];
   }
@@ -45,8 +45,21 @@ export const viewerControlScript = String.raw`
     state.attentionPending=task;state.attentionReport=null;syncSecureAttention();
     try{
       if(refresh){
-        await loadViewerDevice();
-        if(sameAttentionSession(task))toast("Device report refreshed.");
+        var before=device.lastSeenAt;
+        for(var attempt=0;attempt<4;attempt++){
+          if(attempt){
+            task.message="Waiting for a new device report ("+attempt+"/3)…";
+            syncSecureAttention();
+            await new Promise(function(done){setTimeout(done,5000)});
+          }
+          if(!sameAttentionSession(task)||state.attentionPending!==task)return;
+          await loadViewerDevice();
+          if(!sameAttentionSession(task)||state.attentionPending!==task)return;
+          var current=attentionAvailability();
+          if(current[2]!=="policy"&&current[2]!=="agent"&&current[2]!=="service")break;
+        }
+        var newer=!!before&&state.selected.lastSeenAt>before;
+        toast(current[0]==="Ready"?"Agent reports Ctrl+Alt+Delete support.":newer?current[1]:"No newer check-in confirmed. "+current[1]);
         return;
       }
       var queued=await commandForDevice(device.id,"secure-attention",{},true);

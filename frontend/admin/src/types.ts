@@ -20,10 +20,10 @@ export type Device = {
   automaticUpdateConfigured?: boolean;
   updateRing?: "canary" | "general" | "hold";
   groups?: Array<{ id: string; name: string }>;
-  diagnostics?: Record<string, { state?: string; detail?: string } | null>;
+  diagnostics?: Record<string, { state?: string; detail?: string; version?: string; message?: string; error?: string; updatedAt?: string } | null>;
   inventory?: Record<string, unknown>;
   health?: Record<string, unknown>;
-  capabilities?: { reported?: boolean; commands: string[] | null; operations: string[] | null; networkAdapters?: Array<{name: string; address: string; mask: string; broadcast: string; macAddress: string}> };
+  capabilities?: { reported?: boolean; privilegedReady?: boolean; commands: string[] | null; operations: string[] | null; networkAdapters?: Array<{name: string; address: string; mask: string; broadcast: string; macAddress: string}> };
   permissions?: {canControl: boolean};
   accessPolicy?: { clipboardMode: "approval" | "unattended" | "disabled"; fileMode: "approval" | "unattended" | "disabled" };
   readiness?: { serviceOnline: boolean; desktopOnline: boolean; desktopState: string; privilegedReady: boolean; videoState: string; videoDetail: string; serviceVersion: string };
