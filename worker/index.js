@@ -1264,10 +1264,10 @@ async function nativeInstallerRequest(request, env, ctx) {
   const invite = await dbFirst(env, "SELECT id,workspace_id,device_name,expires_at FROM install_invites WHERE code_hash = ? AND status = 'open' AND expires_at > ?", await hashToken(code), Date.now());
   if (!invite) throw new HttpError(404, "This installation code is invalid, expired, or already used.");
   await saas(env).requireFeature(invite.workspace_id,"enrollment");
-  const msi = await activeInstaller(env,"msi");
   const full = url.searchParams.get("full") === "1";
+  const msi = full ? null : await activeInstaller(env,"msi");
   const chosen = full ? release : msi&&msi.fullSha256===release.sha256?msi:release;
-  if (request.method === "POST") return json({ companyName:(await saas(env).license(invite.workspace_id)).workspace_name,deviceName:invite.device_name,expiresAt:invite.expires_at,version: release.version, signingProfile: release.signingProfile, size: chosen.size, bootstrap: false, format:chosen.kind==='msi'?'msi':'exe', downloadUrl: "/api/install/native/download?code=" + code + (full ? "&full=1" : "") });
+  if (request.method === "POST") return json({ companyName:(await saas(env).license(invite.workspace_id)).workspace_name,deviceName:invite.device_name,expiresAt:invite.expires_at,version: release.version, signingProfile: release.signingProfile, productionEligible: releaseQualification(release).productionEligible, size: chosen.size, bootstrap: false, format:chosen.kind==='msi'?'msi':'exe', downloadUrl: "/api/install/native/download?code=" + code + (full ? "&full=1" : "") });
   // The offline MSI and EXE bypass bootstrap. Keep transfer telemetry separate
   // from token-authenticated setup reports. Never buffer or stall the stream.
   return installerDownload(env, chosen, code, request, (transfer, partial) => {
@@ -1300,10 +1300,15 @@ async function installationProgress(request, env, user = null) {
   const codeHash = await hashToken(code), key = "install-progress/" + codeHash;
   if (request.method === "GET") {
     requireRole(user, ["administrator"]);
-    const invite = await dbFirst(env, "SELECT i.id, i.status, i.expires_at, i.redeemed_at, d.last_seen_at FROM install_invites i LEFT JOIN devices d ON d.id = i.redeemed_device_id AND d.workspace_id = i.workspace_id WHERE i.code_hash = ? AND i.workspace_id = ?", codeHash, user.workspaceId);
+    const invite = await dbFirst(env, "SELECT i.id, i.status, i.expires_at, i.redeemed_at, d.last_seen_at, d.service_status_json, d.diagnostics_json, d.revoked_at FROM install_invites i LEFT JOIN devices d ON d.id = i.redeemed_device_id AND d.workspace_id = i.workspace_id WHERE i.code_hash = ? AND i.workspace_id = ?", codeHash, user.workspaceId);
     if (!invite) throw new HttpError(404, "Enrollment not found.");
     const status = (stage, message = "", updatedAt = null) => json({stage, message, updatedAt}, {headers: {"cache-control":"no-store"}});
-    if (invite.last_seen_at) return status(Date.now() - invite.last_seen_at < AGENT_ONLINE_MS ? "online" : "installed", "", invite.last_seen_at);
+    if (invite.revoked_at) return status("revoked");
+    if (invite.last_seen_at) {
+      const ready = deviceReadiness(invite);
+      const service = !ready.serviceOnline ? "waiting" : ready.privilegedReady && ready.desktopOnline ? "ready" : "unconfirmed";
+      return json({stage: ready.desktopOnline ? "online" : "installed", service, message: "", updatedAt: invite.last_seen_at}, {headers: {"cache-control":"no-store"}});
+    }
     if (invite.status === "open" && invite.expires_at <= Date.now()) return status("expired");
     const read = async name => {
       try {
