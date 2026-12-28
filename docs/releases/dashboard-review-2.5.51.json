@@ -740,7 +740,7 @@
     {
       "path": "frontend/admin/src/DeviceDrawer.tsx",
       "encoding": "text-lf",
-      "sha256": "f30dd0b9d11b4b1d965ce083a78cac4f237f7a3f4caa312ea0c14916294e3ec9"
+      "sha256": "20f19be5b1c6e76fcd0db49912d357e92ffb4addd113d47c5268ef940496edef"
     },
     {
       "path": "frontend/admin/src/DevicePreview.tsx",
@@ -765,7 +765,7 @@
     {
       "path": "frontend/admin/src/FleetWorkspace.tsx",
       "encoding": "text-lf",
-      "sha256": "6b82c778bfd5c5c022008f17e0efcc1c17f9eaf14311ca6600b5e2d4f9ce5577"
+      "sha256": "46fc8e80925333fa1d69fd51c25d2ca9c7361c6e133486a8e90c8c03e396d843"
     },
     {
       "path": "frontend/admin/src/RecordingsWorkspace.tsx",
@@ -995,7 +995,7 @@
     {
       "path": "frontend/admin/src/types.ts",
       "encoding": "text-lf",
-      "sha256": "e1c6dac1fb800faae93f671636cc6b42d76b7bf3ceaa094640c8ba2f8496d252"
+      "sha256": "6bfb8ae62433c9053f09fcc233c20ce6e47b9007c7e853c78958483201f9816b"
     },
     {
       "path": "frontend/admin/src/ui.tsx",
@@ -1395,7 +1395,7 @@
     {
       "path": "scripts/test-offline-installer.mjs",
       "encoding": "text-lf",
-      "sha256": "95e443a1794fc1c8af0f1a8e40dca0707d4427ca3383406f854b384710d7c6da"
+      "sha256": "7854eaa06035fe7e4239f400090ad9297bba91e9a4912db9803f6493f97c71c7"
     },
     {
       "path": "scripts/test-onboarding.mjs",
@@ -1590,7 +1590,7 @@
     {
       "path": "scripts/test-viewer-control.mjs",
       "encoding": "text-lf",
-      "sha256": "fe6c4083a9678ffb755b103b83edc7fdc8d5525975113d5d32ecea39234d38f2"
+      "sha256": "2d812b13577452f58648f41fdd756ed250993d121f18180d2c7fb6bf41bfd92f"
     },
     {
       "path": "scripts/test-viewer-lifecycle.mjs",
@@ -1975,7 +1975,7 @@
     {
       "path": "worker/pages.js",
       "encoding": "text-lf",
-      "sha256": "1beecf806831d33479df5007bf4411d62de4786bb6cc7c5556e72b76c55f6f9d"
+      "sha256": "50bbf24290fbd6fdc849dc1ce401c94bd2ac479e0cfb3903c74e5747bb80c677"
     },
     {
       "path": "worker/password-hash.js",
@@ -2110,7 +2110,7 @@
     {
       "path": "worker/viewer-control.js",
       "encoding": "text-lf",
-      "sha256": "c819e88f3f886398d194d1bc19973bbdf8ecdb9e08bb51bfa4c76a03bfcd8e58"
+      "sha256": "cc6d816c0688b16921be58e6493902d2c0d464cfee9d14a3daac36343bc191a8"
     },
     {
       "path": "worker/viewer-layout.js",
