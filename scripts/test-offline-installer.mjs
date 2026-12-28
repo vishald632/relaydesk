@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {env,request,owner} from './test-saas.mjs';
+import {env,request,owner,sqlite,b} from './test-saas.mjs';
 const created=await request('/api/admin/install-invites',{cookie:owner,method:'POST',body:{deviceName:'Offline installer test'}});assert.equal(created.status,201,await created.clone().text());const {code}=await created.json();
 const full={kind:'full',sha256:'a'.repeat(64),version:'2.6.15',size:100,signingProfile:'user-supplied',keys:['test-full-installer']};
 await env.BUCKET.put(full.keys[0], 'x'.repeat(full.size));
@@ -38,7 +38,7 @@ assert.equal((await info()).format,'exe','Stale MSI must not replace matching fu
 console.log('Offline distribution passed: valid install codes, no downloader by default, matching MSI selection, personalized setup downloads, and stale-MSI fallback.');
 
 import vm from 'node:vm';
-async function testPage(html, format, profile, automatic) {
+async function testPage(html, format, profile, eligible, automatic) {
   const elements = new Map(), timers = [], requests = [];
   let transfers = 0;
   function getElementById(id) {
@@ -60,7 +60,7 @@ async function testPage(html, format, profile, automatic) {
     setTimeout(fn,ms){if(ms===15000)timers.push(fn)},
     fetch:async(url,options)=>{
       requests.push([url,JSON.parse(options.body).code]);
-      return Response.json({...data,format,signingProfile:profile,size:48300000});
+      return Response.json({...shared,format,signingProfile:profile,productionEligible:eligible,size:48300000});
     }
   });
   const submit=()=>getElementById('installForm').submitHandler({preventDefault(){}});
@@ -68,20 +68,68 @@ async function testPage(html, format, profile, automatic) {
   assert.equal(requests.length,0,'Must require consent');
   getElementById('persistentConsent').checked=true;
   await Promise.all([submit(),submit()]);
-  assert.deepEqual(requests,[['/api/install/native/download',code]]);
+  assert.deepEqual(requests,[['/api/install/native/download?full=1',code]]);
   const retry=getElementById('downloadAgain');
+  if(format!=='exe'){
+    assert.equal(transfers,0);
+    assert.equal(retry.href,undefined);
+    assert.equal(getElementById('downloadInstaller').disabled,false);
+    return;
+  }
+  assert.equal(retry.href,shared.downloadUrl);
+  assert.equal(getElementById('installerDownloadName').textContent,'RelayDesk-Setup-'+code+'.exe');
   assert.equal(transfers,automatic?1:0);
   assert.match(getElementById('installerReleaseInfo').textContent,/46.1 MiB/);
-  if(format==='exe')assert.match(getElementById('installerReleaseInfo').textContent,/No matching MSI/);
-  if(profile==='development')assert.match(getElementById('installerReleaseInfo').textContent,/controlled testing only/);
+  if(!automatic)assert.match(getElementById('installerReleaseInfo').textContent,/controlled testing only/);
   retry.click(); retry.click();
   assert.equal(transfers,1);
   timers.shift()(); retry.click();
   assert.equal(transfers,2);
 }
 for(const page of [sharedPageHtml,await (await request('/install')).text()]){
-  await testPage(page,'msi','user-supplied',true);
-  await testPage(page,'exe','user-supplied',false);
-  await testPage(page,'msi','development',false);
+  await testPage(page,'exe','user-supplied',true,true);
+  await testPage(page,'exe','user-supplied',false,false);
+  await testPage(page,'exe','development',true,false);
+  await testPage(page,'msi','user-supplied',true,false);
 }
-console.log('Shared and manual enrollment: consent, format, fallback, size and duplicate clicks passed.');
+assert.equal(shared.productionEligible,false);
+console.log('Consent, EXE selection, release eligibility and duplicate download checks passed.');
+
+const progress='/api/admin/install-progress?code='+code;
+const report=async()=> (await request(progress,{cookie:owner})).json();
+assert.equal((await request(progress,{cookie:b.cookie})).status,404);
+const redeemed=await request('/api/install/native/redeem',{method:'POST',body:{code,consent:{persistentAccess:true}}});
+assert.equal(redeemed.status,200);
+const {agentId}=await redeemed.json();
+assert.equal((await report()).stage,'enrolling');
+const now=Date.now();
+const update=sqlite.prepare('UPDATE devices SET last_seen_at=?,service_status_json=?,diagnostics_json=? WHERE id=?');
+async function fixture(age,privileged,desktopAge=0){
+  update.run(now-desktopAge,JSON.stringify({updatedAt:now-age,privilegedReady:true}),JSON.stringify({capabilities:{privilegedReady:privileged}}),agentId);
+  return report();
+}
+assert.equal((await fixture(60000,true)).service,'waiting');
+assert.equal((await fixture(0,false)).service,'unconfirmed');
+assert.equal((await fixture(0,true)).service,'ready');
+assert.equal((await fixture(0,true,3600000)).stage,'installed');
+sqlite.prepare('UPDATE devices SET revoked_at=? WHERE id=?').run(now,agentId);
+assert.equal((await report()).stage,'revoked');
+console.log('Enrollment status distinguishes stale, incomplete, connected and revoked devices.');
+
+const {adminPage}=await import('../dist/server/pages.js');
+const pollSource=adminPage().match(/function watchInstallProgress\(\)[\s\S]*?(?=function downloadConfig\()/)?.[0];
+assert.ok(pollSource);
+const labels={enrollDialog:{open:true},installProgress:{}}, polls=[];
+const states=[{stage:'online',service:'waiting'},{stage:'online',service:'unconfirmed'},{stage:'online',service:'ready'}];
+vm.runInNewContext(pollSource+';watchInstallProgress();',{
+  $:id=>labels[id],state:{installInvite:{code}},clearTimeout(){},
+  api:async()=>states.shift(),setTimeout:fn=>polls.push(fn)
+});
+await new Promise(resolve=>setImmediate(resolve));
+assert.match(labels.installProgress.textContent,/waiting for the Windows service/);
+await polls.shift()();
+assert.match(labels.installProgress.textContent,/access unconfirmed/);
+await polls.shift()();
+assert.match(labels.installProgress.textContent,/desktop and Windows service verified/);
+assert.equal(polls.length,0);
+console.log('Dashboard waits for service confirmation after desktop check-in.');
