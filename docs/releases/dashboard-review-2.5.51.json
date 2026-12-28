@@ -1435,7 +1435,7 @@
     {
       "path": "scripts/test-product-site.mjs",
       "encoding": "text-lf",
-      "sha256": "9c1280276bf86c4bbe94056e790bd7639a63e2463aa4c86a2d73b442fdc52860"
+      "sha256": "ea0dce01441e8eebe19e95e2de22b9b878f25fb6d10188390258dcc2103b3b06"
     },
     {
       "path": "scripts/test-realtime-agent.mjs",
@@ -1995,7 +1995,7 @@
     {
       "path": "worker/product-site.js",
       "encoding": "text-lf",
-      "sha256": "83f4672cb7285ecfba25d7c68458af66897957a6214cd3bdf2e922d45e385681"
+      "sha256": "a1ab1b2a1022c14738ae4fa18bd4300bf72bdf75a28c39da56aca257c09addaa"
     },
     {
       "path": "worker/quick-support.js",
