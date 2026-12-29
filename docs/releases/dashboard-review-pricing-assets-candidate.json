@@ -1395,7 +1395,7 @@
     {
       "path": "scripts/test-launch-catalog.mjs",
       "encoding": "text-lf",
-      "sha256": "d4bcfbde7366e9f371efcf111cff442e640bd19ec36f9d60f71d3145bd296d43"
+      "sha256": "2060e8dddbf100184070e9c3d96a78777a85ea0352ebb4aa70cdc0c8daea26d3"
     },
     {
       "path": "scripts/test-live-input.mjs",
@@ -2030,7 +2030,7 @@
     {
       "path": "worker/product-site.js",
       "encoding": "text-lf",
-      "sha256": "ad89354eb1ab688d7258b51890bd8358eb583bb1df628faa0a7181632a7f4a03"
+      "sha256": "0a700bd94ebc68ad0b5686794ecc58ee05c55b2ca90efa2bcbe6b5a165779a0d"
     },
     {
       "path": "worker/quick-support.js",
