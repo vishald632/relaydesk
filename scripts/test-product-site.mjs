@@ -124,3 +124,16 @@ counts[0].valueAsNumber=1001;events.input();assert.match(message,/No listed plan
 assert.ok(cards.every(c=>!c.matched));
 counts[0].validity.valid=false;events.input();assert.match(message,/whole numbers/);
 console.log('Plan finder passed device, account, tool and out-of-range checks.');
+
+const branded=(host,path,method='GET')=>worker.fetch(new Request('https://'+host+path,{method}),env);
+const page=await branded('nexasremote.com','/pricing');assert.equal(page.status,200);assert.match(await page.text(),/Nexas Remote/);
+for(const [host,path,target] of [
+ ['www.nexasremote.com','/pricing','https://nexasremote.com/pricing'],
+ ['help.nexasremote.com','/','https://nexasremote.com/help'],
+ ['nexasremote.com','/signup?plan=starter','https://app.nexasremote.com/signup?plan=starter'],
+ ['app.nexasremote.com','/','https://app.nexasremote.com/admin'],
+ ['app.nexasremote.com','/pricing','https://nexasremote.com/pricing'],
+ ['nexasremote.com','//evil.example/path','https://app.nexasremote.com//evil.example/path']
+]){const result=await branded(host,path);assert.equal(result.status,302);assert.equal(result.headers.get('location'),target);}
+assert.equal((await branded('nexasremote.com','/api/admin/billing/razorpay','POST')).status,404);
+assert.equal((await branded('app.nexasremote.com','/api/admin/subscription')).status,401);

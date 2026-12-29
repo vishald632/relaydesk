@@ -59,9 +59,9 @@ const loadTurnIce = createTurnIceLoader();
 const relayDeskIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#071019"/><path d="M94 142h324v214H282v54h78v38H152v-38h78v-54H94z" fill="#63f5ce"/><path d="M140 190h232v118H140z" fill="#10283a"/><circle cx="350" cy="214" r="17" fill="#78aaff"/></svg>`;
 const relayDeskManifest = {
   id: "/console",
-  name: "RelayDesk Remote Support",
-  short_name: "RelayDesk",
-  description: "Browser-first RelayDesk technician console and adaptive HD remote viewer.",
+  name: "Nexas Remote",
+  short_name: "Nexas Remote",
+  description: "Browser-first Nexas Remote technician console and adaptive HD remote viewer.",
   start_url: "/admin",
   scope: "/",
   display: "standalone",
@@ -1429,7 +1429,7 @@ async function agentNativeUpdate(request, env, agentId, url) {
   ]) : [null,null];
   if (available) {
     const mode = installerPublicationMode(env);
-    const production = mode === 'production' || url.hostname === 'support.printnexas.com';
+    const production = mode === 'production' || productionDomain(url.hostname);
     const complete = item => item && Number.isSafeInteger(item.size) && item.size > 0 &&
       item.keys.length > 0 && item.keys.every(key => typeof key === 'string' && key.startsWith('native-installers/'));
     available = mode !== 'invalid' && Boolean(complete(rollback) && complete(target)) &&
@@ -1690,7 +1690,7 @@ async function adminUpdateRollout(request, env, user) {
       const target = await publishedNativeRelease(env);
       if (!target || (body.releaseHash && body.releaseHash !== target.sha256)) throw new HttpError(409, "Refresh and review the published release before enabling updates.");
       const mode = installerPublicationMode(env);
-      if (mode === "invalid" || (new URL(request.url).hostname === "support.printnexas.com" && mode !== "production")) throw new HttpError(409, "Production signing and publication mode are required on this server.");
+      if (mode === "invalid" || (productionDomain(new URL(request.url).hostname) && mode !== "production")) throw new HttpError(409, "Production signing and publication mode are required on this server.");
       if ((mode === "production" || rolloutPercent > 0) && !releaseQualification(target).productionEligible) throw new HttpError(409, "This build is limited to pilot devices. Choose 0% or publish a production-qualified release.");
     }
     const autoPauseFailures = Math.max(1, Math.min(25, Number(body.autoPauseFailures) || 3));
@@ -1713,7 +1713,7 @@ async function adminUpdateRollout(request, env, user) {
       {sql: "SELECT COALESCE(a.ring,'general') AS ring, COUNT(*) AS n FROM devices d LEFT JOIN agent_update_assignments a ON a.device_id=d.id WHERE d.revoked_at IS NULL GROUP BY 1", values: []},
       {sql: "SELECT a.status, COUNT(*) AS n FROM agent_update_attempts a JOIN devices d ON d.id=a.device_id WHERE d.revoked_at IS NULL AND a.target_version=? GROUP BY a.status", values: [release?.version || ""]},
     ]);
-    fleet = {rings: Object.fromEntries(rings.results.map(r => [r.ring, Number(r.n)])), attempts: Object.fromEntries(outcomes.results.map(r => [r.status, Number(r.n)])), releaseHash: release?.sha256, qualified: releaseQualification(release).productionEligible, publicationMode: installerPublicationMode(env), productionHost: new URL(request.url).hostname === "support.printnexas.com"};
+    fleet = {rings: Object.fromEntries(rings.results.map(r => [r.ring, Number(r.n)])), attempts: Object.fromEntries(outcomes.results.map(r => [r.status, Number(r.n)])), releaseHash: release?.sha256, qualified: releaseQualification(release).productionEligible, publicationMode: installerPublicationMode(env), productionHost: productionDomain(new URL(request.url).hostname)};
   }
   return json({
     fleet,
@@ -4147,9 +4147,30 @@ async function passwordLogout(request,env,ctx) {
   return json({ok:true},{headers:{'set-cookie':clearLoginCookie}});
 }
 
+const productionDomain = hostname => ["support.printnexas.com","nexasremote.com","www.nexasremote.com","app.nexasremote.com","help.nexasremote.com"].includes(hostname);
+const marketingHost = "nexasremote.com", appHost = "app.nexasremote.com";
+function brandedDomainRedirect(request, url) {
+  const {hostname, pathname} = url;
+  const navigation = ["GET","HEAD"].includes(request.method);
+  const marketing = productPaths.includes(pathname) || ["/robots.txt","/sitemap.xml"].includes(pathname);
+  let destination = null, path = pathname;
+  if (hostname === "www.nexasremote.com") destination = marketingHost;
+  if (hostname === "help.nexasremote.com") { destination = marketingHost; path = "/help"; }
+  if (hostname === marketingHost && !marketing && pathname !== "/api/public/enquiries" && !["/relaydesk-icon.svg","/relaydesk.webmanifest"].includes(pathname)) destination = appHost;
+  if (hostname === appHost && marketing) { destination = pathname === "/" ? appHost : marketingHost; path = pathname === "/" ? "/admin" : pathname; }
+  if (!destination) return null;
+  if (!navigation || request.headers.get("upgrade")) return new Response("Use the correct Nexas Remote endpoint.", {status: 404, headers: securityHeaders({"cache-control":"no-store"})});
+  // A fixed destination host prevents an untrusted path from becoming an open redirect.
+  const target = new URL("https://" + destination);
+  target.pathname = path;
+  target.search = url.search;
+  return new Response(null,{status:302,headers:securityHeaders({location:target.href,"cache-control":"no-store"})});
+}
 async function router(request, env, ctx) {
   const url = new URL(request.url);
   const { pathname } = url;
+  const domainRedirect = brandedDomainRedirect(request, url);
+  if(domainRedirect)return domainRedirect;
   if(pathname==='/api/webhooks/resend'&&request.method==='POST')return emailDelivery(env,{HttpError,json}).webhook(request);
   if (request.headers.get("x-relaydesk-view-only") === "1" && request.method !== "GET" && /^\/api\/admin\/devices\/[^/]+\/(commands|operations|repair|uninstall|revoke|restore|rotate-secret|native-launch|wake|wake-settings|files)(?:\/|$)/.test(pathname)) {
     const body = /\/commands$/.test(pathname) ? await parseBody(request.clone(),4096) : {};
@@ -4165,7 +4186,7 @@ async function router(request, env, ctx) {
   if (pathname === "/relaydesk-icon.svg") return new Response(relayDeskIcon, { headers: securityHeaders({ "content-type": "image/svg+xml; charset=utf-8", "cache-control": "public, max-age=86400" }) });
   if (pathname === "/relaydesk-sw.js") return new Response(relayDeskServiceWorker, { headers: securityHeaders({ "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache", "service-worker-allowed": "/" }) });
   if (productPaths.includes(pathname) && ["GET", "HEAD"].includes(request.method)) {
-    const plans = pathname === "/" || pathname === "/pricing" ? await publicProductPlans(env) : [];
+    const plans = pathname === "/" || pathname === "/pricing" || pathname.startsWith("/compare") || pathname.startsWith("/solutions/") ? await publicProductPlans(env) : [];
     const response = html(productPage(pathname, plans, url.origin, await publicTrialOffer(env),enquiryPublicAddress(env)));
     return request.method === "HEAD" ? new Response(null, { status: response.status, headers: response.headers }) : response;
   }

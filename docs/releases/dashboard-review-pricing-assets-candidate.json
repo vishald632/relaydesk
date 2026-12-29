@@ -720,7 +720,7 @@
     {
       "path": "frontend/admin/index.html",
       "encoding": "text-lf",
-      "sha256": "5d3aa93b7528478c3c511799daa268f0f9c26404b06e39ce13a8e8a05cab0b37"
+      "sha256": "c52923257e16f479f6de7661c4ae2d172361c384a677f7a413b7ad5090ca6ce0"
     },
     {
       "path": "frontend/admin/src/admin-foundation.css",
@@ -735,7 +735,7 @@
     {
       "path": "frontend/admin/src/App.tsx",
       "encoding": "text-lf",
-      "sha256": "15f6aa096d763d580fe2b5d442436e42a603aff8f13fa224970a3322ddba68ba"
+      "sha256": "ca806835342795ca70e5fc982c3935e61cff469607fa6b2559de86c063c545f3"
     },
     {
       "path": "frontend/admin/src/architecture.css",
@@ -1295,7 +1295,7 @@
     {
       "path": "scripts/test-account-email.mjs",
       "encoding": "text-lf",
-      "sha256": "c4e1974a9ab15a275b6fb8c4ddfac0381e2114e36a7fe6bf6283e3243e3ea7b2"
+      "sha256": "0f7e7f46b99718284708fb9f570e33c1c9fd0b6d02bf22e0ca398baf6e12b5ff"
     },
     {
       "path": "scripts/test-admin-static-assets.mjs",
@@ -1325,7 +1325,7 @@
     {
       "path": "scripts/test-company-setup.mjs",
       "encoding": "text-lf",
-      "sha256": "afc0084b03714a5dcead17345eb2c660a8ec1e29a7ebe958c70f70d82485bacd"
+      "sha256": "0e9dc74068dd1cb1c5633b5b0b1d252922dac929a2e58ca431f61d892dc1141b"
     },
     {
       "path": "scripts/test-company-users.mjs",
@@ -1440,7 +1440,7 @@
     {
       "path": "scripts/test-online-billing.mjs",
       "encoding": "text-lf",
-      "sha256": "4bb3b0dbff8f0a61cdaa1502da24dcba9e1f4b9207fb00a09759713d1e1c891e"
+      "sha256": "891b6df42fa9149c84f12a83fc1b2c5845743b43e678c6170d5fc37f0ad39cf5"
     },
     {
       "path": "scripts/test-operation-reports.mjs",
@@ -1465,12 +1465,12 @@
     {
       "path": "scripts/test-product-enquiries.mjs",
       "encoding": "text-lf",
-      "sha256": "95a311ea808637baa594e122e6a5f1718224c322420adbdcb4c5757a3666bd33"
+      "sha256": "cb8f3bf2ebb3e01f115564beeb3961d90d8804f6c7989da03a7b43e4fb8625bb"
     },
     {
       "path": "scripts/test-product-site.mjs",
       "encoding": "text-lf",
-      "sha256": "c37c27c09ddab14f1a074f028dc7945c6aca2e7a60d31723e497c12934082f33"
+      "sha256": "39c5e34ace5a74c400306f2f80afa6744d8034714e99c4fe74dde7570a13df4f"
     },
     {
       "path": "scripts/test-realtime-agent.mjs",
@@ -1570,7 +1570,7 @@
     {
       "path": "scripts/test-subscription-management.mjs",
       "encoding": "text-lf",
-      "sha256": "67e8b03147d1e80625debf8258d04cfb102091788c4918c767f937060fd4aea1"
+      "sha256": "2e107f82dcf8ab87806c1b5f09e89bb8df757a829c1c33ae5687f16c3fce6a0d"
     },
     {
       "path": "scripts/test-team-invitations-runtime.mjs",
@@ -1580,7 +1580,7 @@
     {
       "path": "scripts/test-team-invitations.mjs",
       "encoding": "text-lf",
-      "sha256": "0eef2369d11f750541f3749d5e1690f0c1e86c3897d06ecee3bd8a9c6e72d306"
+      "sha256": "dbfaa443accf695d70be50e314f4e504f1310872d379d65f550fd39e48f52850"
     },
     {
       "path": "scripts/test-test-billing.mjs",
@@ -1895,17 +1895,17 @@
     {
       "path": "worker/account-email.js",
       "encoding": "text-lf",
-      "sha256": "c4bca831215d8e34eba5301dd09f24d5573a7aa794a9c42284260e32df2f00e8"
+      "sha256": "8a1e287b9297f69ac88c5f80e936d9f2caee399313d2998b71bcada7a37857e1"
     },
     {
       "path": "worker/account-pages.js",
       "encoding": "text-lf",
-      "sha256": "778cc2bb4c91f801fe023c6e87cd63e2a62eabccfbedc9eb3c1e823f66dcfd20"
+      "sha256": "783471eec7bc95512b54ba6c0f9b55e3fb1740fc0b28dd1bccb8b9aadd8a262e"
     },
     {
       "path": "worker/auth-pages.js",
       "encoding": "text-lf",
-      "sha256": "98aa3b0d3c059ed9bcba29115a999e9ba3b692ab8564dffb033c2b320c48741e"
+      "sha256": "f904f94eaebf4cddb6c2145733e17c4e55d89f1ed068911e7baf37258ecb918b"
     },
     {
       "path": "worker/bootstrap-page.js",
@@ -1925,7 +1925,7 @@
     {
       "path": "worker/competitor-site.js",
       "encoding": "text-lf",
-      "sha256": "d7836df401e10e87b41db8b245429da7e51eb045f58c582b90ee17f01211b854"
+      "sha256": "b2853d9686338768ea8f44f48f1eb491cb055048bfab4d21ded120fcf66e5388"
     },
     {
       "path": "worker/console-routing.js",
@@ -1955,7 +1955,7 @@
     {
       "path": "worker/index.js",
       "encoding": "text-lf",
-      "sha256": "ce5a52db8d79cc48f76551eddc57da6eaa937d14362bceb63b9521ffe30600fa"
+      "sha256": "316b7c68552c5590f6960dde81a08ece8157a5510d8e7657700c83a5ce114118"
     },
     {
       "path": "worker/input-hub.js",
@@ -1970,7 +1970,7 @@
     {
       "path": "worker/invitation-page.js",
       "encoding": "text-lf",
-      "sha256": "d511ef6407f328bde59e4f5aa69b305db4e9afd63a2aa1193f2d8035c4da6c69"
+      "sha256": "7c4f705c900946692c3575fa78128b5e3383d0496107eb8f0bd9747e2a292530"
     },
     {
       "path": "worker/launch-catalog.js",
@@ -1995,7 +1995,7 @@
     {
       "path": "worker/mfa-pages.js",
       "encoding": "text-lf",
-      "sha256": "5a567333c9ab05767938e4a6c95d9400591cac571dc75364e0668b3cbf687fb2"
+      "sha256": "6b4b09363ff714256b165ddb0941e01f73cdf0f5f828f15a7c3318716c3d068c"
     },
     {
       "path": "worker/mfa.js",
@@ -2010,7 +2010,7 @@
     {
       "path": "worker/online-billing.js",
       "encoding": "text-lf",
-      "sha256": "590744c8302e0dc2e1715e04760057f86c84b2c214fc79c1287f8d73cf908eaf"
+      "sha256": "83ea8584e5cfe54146809245746f4532ee67e5a269e5ecae89e4f3e2258ea1a9"
     },
     {
       "path": "worker/operation-reports.js",
@@ -2040,12 +2040,12 @@
     {
       "path": "worker/product-enquiries.js",
       "encoding": "text-lf",
-      "sha256": "709b4e3122787db85a98ac3698a6a47d46ef8b7dffcfbe98a459d5441403c066"
+      "sha256": "c6732abdd306b3c1c106de24f075c51456a09444f8c006464be55244f989074a"
     },
     {
       "path": "worker/product-site.js",
       "encoding": "text-lf",
-      "sha256": "c55e8d7f25335da92561f49f85a205e96ab5de3e9d730a99c9c5ef4334fa1457"
+      "sha256": "925c269e74b7a8fbd96cc5d3fcdc1a2949e07863ca7f100e04cd997ab39392c5"
     },
     {
       "path": "worker/quick-support.js",
@@ -2150,7 +2150,7 @@
     {
       "path": "worker/trial-page.js",
       "encoding": "text-lf",
-      "sha256": "da9f30be095cf11e72e2169b8793e44eea9acd19b3d46b44bbfe5b4b3aa14dc4"
+      "sha256": "69e9acffd577cf0102be1b2a7cfd7896f9c59cd7f3506ea71b27e2cbc4fc5c3a"
     },
     {
       "path": "worker/turn-credentials.js",
@@ -2175,12 +2175,12 @@
     {
       "path": "worker/welcome.js",
       "encoding": "text-lf",
-      "sha256": "4b08385ea1e6547d34ee43c572192ce83f84d93ee2816522723ba60ba1146a48"
+      "sha256": "dd6ffe923347799e3a86f5625ef7159bffe647b57b8faf9b1e7a6b3775398073"
     },
     {
       "path": "wrangler.toml",
       "encoding": "text-lf",
-      "sha256": "55690bf57e0ccadaf482b7b1fbac618d991999c75f5121d65d7d4778db0c3297"
+      "sha256": "0965bfc34e93ff3c0e472c09390fcbcbea8040e3b89688927d378ea5807cf6d6"
     }
   ],
   "candidateOnly": true,

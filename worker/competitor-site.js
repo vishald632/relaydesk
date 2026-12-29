@@ -2,28 +2,28 @@
 // annual-billing rates, not converted or assumed to be Indian checkout prices.
 export const comparisonPaths=['/compare','/compare/zoho-assist','/compare/screenconnect','/solutions/it-service-providers','/solutions/printer-support','/solutions/small-business'];
 export const comparisonMeta={
- '/compare':['Compare unattended remote access | RelayDesk','Compare unattended Windows remote access plans, device allowances, billing and renewal terms.'],
- '/compare/zoho-assist':['RelayDesk and Zoho Assist | Unattended access comparison','Compare unattended access options from RelayDesk and Zoho Assist for Windows IT support.'],
- '/compare/screenconnect':['RelayDesk and ScreenConnect | Unattended access comparison','Compare unattended Windows access, device allowances and annual pricing for RelayDesk and ScreenConnect.'],
- '/solutions/it-service-providers':['Unattended remote support for IT service providers | RelayDesk','Manage approved Windows PCs remotely with unattended access and company workspaces.'],
- '/solutions/printer-support':['Unattended Windows access for printer service teams | RelayDesk','Use unattended access to support printer-connected Windows PCs with permission, without an on-site visit for every software issue.'],
- '/solutions/small-business':['Unattended remote access for small businesses | RelayDesk','Manage approved Windows workstations with unattended access, technician permissions and clear workspace pricing.']
+ '/compare':['Compare unattended remote access | Nexas Remote','Compare unattended Windows remote access plans, device allowances, billing and renewal terms.'],
+ '/compare/zoho-assist':['Nexas Remote and Zoho Assist | Unattended access comparison','Compare unattended access options from Nexas Remote and Zoho Assist for Windows IT support.'],
+ '/compare/screenconnect':['Nexas Remote and ScreenConnect | Unattended access comparison','Compare unattended Windows access, device allowances and annual pricing for Nexas Remote and ScreenConnect.'],
+ '/solutions/it-service-providers':['Unattended remote support for IT service providers | Nexas Remote','Manage approved Windows PCs remotely with unattended access and company workspaces.'],
+ '/solutions/printer-support':['Unattended Windows access for printer service teams | Nexas Remote','Use unattended access to support printer-connected Windows PCs with permission, without an on-site visit for every software issue.'],
+ '/solutions/small-business':['Unattended remote access for small businesses | Nexas Remote','Manage approved Windows workstations with unattended access, technician permissions and clear workspace pricing.']
 };
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const inr=n=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:0}).format(n/100);
 const zoho='https://www.zoho.com/assist/pricing.html',screen='https://www.screenconnect.com/pricing',access='https://www.screenconnect.com/pricing/unattended-access';
 const bullet=items=>'<ul class="compare-points">'+items.map(t=>'<li>'+esc(t)+'</li>').join('')+'</ul>';
 function card(name,plan,price,sub,items,href,label,featured=false,extra=''){
- return '<article class="compare-card'+(featured?' compare-featured':'')+'"><div class="compare-card-head"><span class="compare-tag">'+(featured?'RelayDesk workspace':'Published plan')+'</span><h3>'+esc(name)+'</h3><p>'+esc(plan)+'</p></div><div class="compare-cost"><span>Annual payment</span><strong>'+esc(price)+'</strong><p>'+esc(sub)+'</p>'+extra+'</div>'+bullet(items)+'<a class="btn'+(featured?'':' secondary')+'" href="'+esc(href)+'">'+esc(label)+'</a></article>';
+ return '<article class="compare-card'+(featured?' compare-featured':'')+'"><div class="compare-card-head"><span class="compare-tag">'+(featured?'Nexas Remote workspace':'Published plan')+'</span><h3>'+esc(name)+'</h3><p>'+esc(plan)+'</p></div><div class="compare-cost"><span>Annual payment</span><strong>'+esc(price)+'</strong><p>'+esc(sub)+'</p>'+extra+'</div>'+bullet(items)+'<a class="btn'+(featured?'':' secondary')+'" href="'+esc(href)+'">'+esc(label)+'</a></article>';
 }
 function relayPlan(plans,devices,offer){
  const r=plans.filter(p=>p.interval==='year'&&p.currency==='INR'&&Number.isSafeInteger(p.price)&&p.price>0&&p.devices>=devices&&p.id.includes('_regular_')).sort((a,b)=>a.price-b.price)[0];
- if(!r)return card('RelayDesk','Windows unattended access','Request pricing','Choose a plan for your workspace',['Enrolled Windows PCs','Role-based device access'],'/pricing','Explore plans',true);
+ if(!r)return card('Nexas Remote','Windows unattended access','Request pricing','Choose a plan for your workspace',['Enrolled Windows PCs','Role-based device access'],'/pricing','Explore plans',true);
  // Advertise launch terms only when the published catalog is eligible and signup actually works.
  const promo=offer?.freeTrial?plans.find(p=>p.id===r.id.replace('_regular_','_launch_')&&p.currency===r.currency&&p.price>0&&p.price<r.price):null;
  const sub=promo?'First annual term; regular price '+inr(r.price)+'/year':'Regular annual price per workspace';
  const extra=promo?'<p class="compare-terms">'+(offer?.linkedPlanIds?.includes(promo.id)?'Renewal requires an authorized payment method.':'New regular-price term requires separate approval.')+'</p>':'';
- return card('RelayDesk',r.name.replace(/ Annual$/,''),inr(promo?.price??r.price),sub,[r.devices+' unattended PCs',r.technicians+' technician accounts',r.concurrent+' concurrent sessions',...(offer?.freeTrial?['7 days to try, 5 devices, no payment mandate']:[]),'INR pricing'],'/pricing','Explore plans',true,extra);
+ return card('Nexas Remote',r.name.replace(/ Annual$/,''),inr(promo?.price??r.price),sub,[r.devices+' unattended PCs',r.technicians+' technician accounts',r.concurrent+' concurrent sessions',...(offer?.freeTrial?['7 days to try, 5 devices, no payment mandate']:[]),'INR pricing'],'/pricing','Explore plans',true,extra);
 }
 function panel(plans,devices,offer,which){
  const z=card('Zoho Assist','Unattended Access Standard','$120','US$10/month billed annually',['25 unattended computers','Unlimited technicians','Remote access and file transfer'],zoho,'View official pricing');
@@ -32,8 +32,8 @@ function panel(plans,devices,offer,which){
 }
 export function comparisonSection(plans,offer,which='',compact=false,standalone=false){
  if(compact&&!plans.some(p=>p.id.includes('_regular_')))return '';
- const title=which==='zoho'?'RelayDesk and Zoho Assist':which==='screen'?'RelayDesk and ScreenConnect':'Powerful remote access. A smaller bill.';
- return '<section class="wrap compare-section" aria-label="Remote access comparison"><header class="compare-header"><'+(standalone?'h1':'h2')+'>'+title+'</'+(standalone?'h1':'h2')+'><p>Compare selected annual subscription options for your Windows fleet. Choose the number of enrolled computers.</p></header><fieldset class="compare-choice"><legend>How many computers do you manage?</legend><input type="radio" name="compare-size" id="compare-10" checked><input type="radio" name="compare-size" id="compare-25"><div class="compare-toggle"><label for="compare-10">10 computers</label><label for="compare-25">25 computers</label></div>'+panel(plans,10,offer,which)+panel(plans,25,offer,which)+'</fieldset><p class="compare-footnote">Comparison checked 29 December 2026. Competitor amounts are published USD annual-billing rates, not India-specific quotations. Taxes, region, plan capabilities and licensing models may differ. RelayDesk is independent and is not affiliated with Zoho or ScreenConnect. Check official provider pages for current terms.</p><div class="compare-links"><a href="/compare/zoho-assist">Compare with Zoho Assist</a><a href="/compare/screenconnect">Compare with ScreenConnect</a><a href="/pricing">All RelayDesk plans</a></div></section>';
+ const title=which==='zoho'?'Nexas Remote and Zoho Assist':which==='screen'?'Nexas Remote and ScreenConnect':'Powerful remote access. A smaller bill.';
+ return '<section class="wrap compare-section" aria-label="Remote access comparison"><header class="compare-header"><'+(standalone?'h1':'h2')+'>'+title+'</'+(standalone?'h1':'h2')+'><p>Compare selected annual subscription options for your Windows fleet. Choose the number of enrolled computers.</p></header><fieldset class="compare-choice"><legend>How many computers do you manage?</legend><input type="radio" name="compare-size" id="compare-10" checked><input type="radio" name="compare-size" id="compare-25"><div class="compare-toggle"><label for="compare-10">10 computers</label><label for="compare-25">25 computers</label></div>'+panel(plans,10,offer,which)+panel(plans,25,offer,which)+'</fieldset><p class="compare-footnote">Comparison checked 29 December 2026. Competitor amounts are published USD annual-billing rates, not India-specific quotations. Taxes, region, plan capabilities and licensing models may differ. Nexas Remote is independent and is not affiliated with Zoho or ScreenConnect. Check official provider pages for current terms.</p><div class="compare-links"><a href="/compare/zoho-assist">Compare with Zoho Assist</a><a href="/compare/screenconnect">Compare with ScreenConnect</a><a href="/pricing">All Nexas Remote plans</a></div></section>';
 }
 const solutions={
  '/solutions/it-service-providers':['Remote access for IT service providers','Manage client Windows PCs in a workspace, check device readiness and connect with permission.','Organize enrolled devices by customer or group','Assign appropriate technician roles','Review connection and session history'],

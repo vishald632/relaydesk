@@ -5,7 +5,7 @@ account_id = "978d2a48cd9ed3c273dcec6ec04fc908"
 workers_dev = true
 preview_urls = false
 keep_vars = true
-routes = [{ pattern = "support.printnexas.com", custom_domain = true }]
+routes = [{ pattern = "support.printnexas.com", custom_domain = true }, { pattern = "nexasremote.com", custom_domain = true }, { pattern = "www.nexasremote.com", custom_domain = true }, { pattern = "app.nexasremote.com", custom_domain = true }, { pattern = "help.nexasremote.com", custom_domain = true }]
 
 [placement]
 mode = "smart"

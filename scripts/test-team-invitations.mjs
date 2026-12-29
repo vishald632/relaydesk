@@ -9,7 +9,7 @@ async function company(){const c=await call('/api/admin/saas/workspaces',{body:{
 const c=await company(),root='/api/admin/team-invitations';
 await call(root,{cookie:c.cookie,body:{name:'Blocked',email:'blocked@example.test',role:'technician'},status:402});
 sqlite.prepare("UPDATE workspace_subscriptions SET status='active',expires_at=? WHERE workspace_id=?").run(Date.now()+30*86400000,c.workspaceId);
-const tokenFor=email=>new URLSearchParams(new URL(deliveries.findLast(d=>d.to.includes(email)&&d.subject==='You are invited to RelayDesk').text.match(/https:\/\/\S+/)[0]).hash.slice(1)).get('token');
+const tokenFor=email=>new URLSearchParams(new URL(deliveries.findLast(d=>d.to.includes(email)&&d.subject==='You are invited to Nexas Remote').text.match(/https:\/\/\S+/)[0]).hash.slice(1)).get('token');
 const invite=async(email,role='technician')=>{const created=await call(root,{cookie:c.cookie,body:{name:'Invited <script>person</script>',email,role},status:201});return {...created,email,token:tokenFor(email)};};
 const preview=(token,status=200)=>call('/api/auth/invitations/preview',{cookie:'',body:{token},status});
 const accept=(item,extra={},status=200)=>call('/api/auth/invitations/accept',{cookie:'',body:{token:item.token,email:item.email,password,...extra},status});

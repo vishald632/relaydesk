@@ -7,7 +7,7 @@ const key=randomBytes(32);Object.assign(env,{RESEND_API_KEY:'re_setup_fixture',R
 globalThis.fetch=async(url,options)=>{assert.equal(url,'https://api.resend.com/emails');mails.push(JSON.parse(options.body));return Response.json(status===200?{id:'company-setup-'+mails.length}:{error:'private failure'},{status});};
 async function call(path,{body,cookie=owner,expected=200,headers={}}={}){const r=await request(path,{method:body?'POST':'GET',body,cookie,headers:{'cf-connecting-ip':'198.51.100.'+(ip++%240+1),...headers}});assert.equal(r.status,expected,path+': '+await r.clone().text());return r.json();}
 const root=id=>'/api/admin/saas/workspaces/'+id+'/setup-invitation';
-const mailToken=email=>new URLSearchParams(new URL(mails.findLast(m=>m.to.includes(email)&&m.subject==='Set up your RelayDesk company').text.match(/https:\/\/\S+/)[0]).hash.slice(1)).get('token');
+const mailToken=email=>new URLSearchParams(new URL(mails.findLast(m=>m.to.includes(email)&&m.subject==='Set up your Nexas Remote company').text.match(/https:\/\/\S+/)[0]).hash.slice(1)).get('token');
 const create=(email,extra={})=>call('/api/admin/saas/workspaces',{body:{name:'Setup <script>company</script>',adminName:'First admin',adminEmail:email,planId:'starter',setupDelivery:'email',...extra},expected:201});
 const preview=(token,expected=200)=>call('/api/auth/company-setup/preview',{cookie:'',body:{token},expected});
 const accept=(email,token,extra={},expected=200)=>call('/api/auth/company-setup/accept',{cookie:'',body:{email,token,password:'Company setup passphrase 2026!',...extra},expected});
