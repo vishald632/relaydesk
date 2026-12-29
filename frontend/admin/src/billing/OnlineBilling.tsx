@@ -118,7 +118,8 @@ export function OnlineBilling({controller,active,refreshAccess,summary}:Props){
   const options=plans.length?plans:data?.quote?[{...data.quote,devices:access.limits.devices,accounts:access.limits.technicians}]:[];
   const planName=(id:string)=>options.find(p=>p.planId===id)?.name||(id===access.planId?access.planName:title(id));
   const showPlans=!!data?.canStart||compare;
-  const status=workspace.status==="suspended"?"Company suspended":access.active?ending?"Ends this term":"Active":
+  const freeTrial=access.planId==='trial_7d_v2';
+  const status=workspace.status==="suspended"?"Company suspended":access.active?freeTrial?"Free trial":ending?"Ends this term":"Active":
     access.status==="past_due"?"Awaiting payment":title(access.status);
   const renewalLabel=ending?"Renewal stopped":renewal?"AutoPay on":order&&["pending","halted"].includes(order.status)?
     "Payment failed":order&&(!order.paidThrough||order.status!=="active")?"Awaiting confirmation":sub&&closed(sub)?title(sub.status):"No automatic renewal";
@@ -136,7 +137,7 @@ export function OnlineBilling({controller,active,refreshAccess,summary}:Props){
       <div className="bill-line"><h3 className="eyebrow">{workspace.name}</h3><Status tone={access.active&&!ending?"good":"warning"}>{status}</Status></div>
       <div className="bill-stats">
         <div><span>{access.active?"Current plan":"Assigned plan"}</span><h3>{access.planName}</h3>
-          {price!==null&&<p>{money(price,access.currency)} per {access.billingInterval}</p>}</div>
+          {freeTrial?<p>No payment or AutoPay required for the trial.</p>:price!==null&&<p>{money(price,access.currency)} per {access.billingInterval}</p>}</div>
         <div><span>{paused?"Subscription":renewal&&access.active?"Next renewal":access.active?"Access ends":cutOff?"Access ended":"Access starts"}</span>
           <strong>{paused?"Access paused":cutOff?date(cutOff):"After payment"}</strong><p>{paused?"Contact support":cutOff?"Your local time":"First payment due today"}</p></div>
         <div><span>Billing</span><strong>{!data?"Checking…":renewalLabel}</strong>
@@ -188,7 +189,7 @@ export function OnlineBilling({controller,active,refreshAccess,summary}:Props){
       })}</div>
       {choice&&<div ref={review} tabIndex={-1} className="bill-review" role="region" aria-label="Review plan">
         <h4>{choice.name} · {money(choice.amountMinor)} per {choice.interval}</h4>
-        {data?.canStart?<p>{money(choice.amountMinor)} due today. {choice.cycles===1?"One payment only.":"Renews automatically for up to "+choice.cycles+" payments including today. You can cancel renewal here."} Service starts after payment is confirmed.</p>:
+        {data?.canStart?<p>{money(choice.amountMinor)} due today. {choice.cycles===1?"One payment only.":"Renews automatically for up to "+choice.cycles+" payments including today. You can cancel renewal here."} {choice.planId.includes("_launch_")?" After the launch term ends, choose a regular plan and approve payment separately.":""} Paid service starts after payment is confirmed.</p>:
           <p>No charge today. {stop?"This will stop AutoPay for "+access.planName+". ":""}Your current term ends {date(cutOff)}. Return then to approve the new price and AutoPay. Access pauses until payment is confirmed.</p>}
         <label><input type="checkbox" checked={consent} disabled={disabled} onChange={e=>setConsent(e.target.checked)}/>
           {data?.canStart?choice.cycles===1?"I agree to pay now.":"I agree to pay now and authorize automatic renewals on these terms.":

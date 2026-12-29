@@ -1,3 +1,4 @@
+import {concurrentAdmissionSql} from './launch-catalog.js';
 import {trialPage,checkoutPage} from './trial-page.js';
 import {onlineBilling,billingMode as razorpayMode,pilotSettings,pilotAvailable} from './online-billing.js';
 import {testBilling} from "./test-billing.js";
@@ -2143,8 +2144,8 @@ async function registerRealtimeViewer(env, user, deviceId, row, requestedId, att
   // Recheck the stream at registration because control acquisition can outlive
   // the startup snapshot. Count prior viewers before inserting in the same batch.
   const registration = {
-    sql: "INSERT INTO realtime_viewer_leases (id, device_id, owner_user_id, security_session_id, generation, expires_at, updated_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE ((SELECT COUNT(*) FROM realtime_viewer_leases WHERE device_id = ? AND expires_at > ?) < MIN(100, MAX(4, (SELECT COUNT(*) FROM technicians WHERE workspace_id = ? AND status = 'active') * 2)) OR EXISTS (SELECT 1 FROM realtime_viewer_leases WHERE id = ?)) AND EXISTS (SELECT 1 FROM realtime_streams WHERE device_id = ? AND generation = ? AND desired_active = 1 AND local_paused = 0 AND lease_until > ?)" + supportGuard + " ON CONFLICT(id) DO UPDATE SET generation = excluded.generation, expires_at = excluded.expires_at, updated_at = excluded.updated_at WHERE realtime_viewer_leases.device_id = excluded.device_id AND realtime_viewer_leases.owner_user_id = excluded.owner_user_id AND realtime_viewer_leases.security_session_id = excluded.security_session_id RETURNING id",
-    values: [viewerId, deviceId, user.id, user.securitySessionId, row.generation, Math.min(now + REALTIME_LEASE_MS, user.supportAccess?.expires_at ?? Infinity), now, deviceId, now, user.workspaceId, viewerId, deviceId, row.generation, now, ...(user.supportAccess ? [user.workspaceId, user.technicianId, now] : [])],
+    sql: "INSERT INTO realtime_viewer_leases (id, device_id, owner_user_id, security_session_id, generation, expires_at, updated_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE ((SELECT COUNT(*) FROM realtime_viewer_leases WHERE device_id = ? AND expires_at > ?) < MIN(100, MAX(4, (SELECT COUNT(*) FROM technicians WHERE workspace_id = ? AND status = 'active') * 2)) OR EXISTS (SELECT 1 FROM realtime_viewer_leases WHERE id = ?)) AND EXISTS (SELECT 1 FROM realtime_streams WHERE device_id = ? AND generation = ? AND desired_active = 1 AND local_paused = 0 AND lease_until > ?)" + supportGuard + concurrentAdmissionSql + " ON CONFLICT(id) DO UPDATE SET generation = excluded.generation, expires_at = excluded.expires_at, updated_at = excluded.updated_at WHERE realtime_viewer_leases.device_id = excluded.device_id AND realtime_viewer_leases.owner_user_id = excluded.owner_user_id AND realtime_viewer_leases.security_session_id = excluded.security_session_id RETURNING id",
+    values: [viewerId, deviceId, user.id, user.securitySessionId, row.generation, Math.min(now + REALTIME_LEASE_MS, user.supportAccess?.expires_at ?? Infinity), now, deviceId, now, user.workspaceId, viewerId, deviceId, row.generation, now, ...(user.supportAccess ? [user.workspaceId, user.technicianId, now] : []),deviceId,user.workspaceId,now,viewerId],
   };
   let registered, warmResume = false;
   if (attaching && row.publisher_connected_at) {
@@ -2527,11 +2528,12 @@ async function keepRealtimeAlive(request, env, user, deviceId) {
   await requireRealtimeViewer(env, user, deviceId, body.viewerId);
   const now=Date.now(),generation=Number(body.generation),viewerId=cleanText(body.viewerId,100);
   const alive="EXISTS(SELECT 1 FROM realtime_streams r WHERE r.device_id=? AND r.generation=? AND r.desired_active=1 AND r.local_paused=0 AND r.lease_until>?)";
-  const [result]=await dbWriteBatch(env,[
+  const [result,renewal]=await dbWriteBatch(env,[
     {sql:"UPDATE realtime_streams SET lease_until = ? WHERE device_id = ? AND generation = ? AND desired_active = 1 AND local_paused = 0 AND lease_until > ?",values:[now+REALTIME_LEASE_MS,deviceId,generation,now]},
-    {sql:"UPDATE realtime_viewer_leases SET expires_at = ?, updated_at = ? WHERE id = ? AND expires_at > ? AND "+alive,values:[Math.min(now+REALTIME_LEASE_MS,user.supportAccess?.expires_at??Infinity),now,viewerId,now,deviceId,generation,now]},
+    {sql:"UPDATE realtime_viewer_leases SET expires_at = ?, updated_at = ? WHERE id = ? AND expires_at > ? AND "+alive+concurrentAdmissionSql,values:[Math.min(now+REALTIME_LEASE_MS,user.supportAccess?.expires_at??Infinity),now,viewerId,now,deviceId,generation,now,deviceId,user.workspaceId,now,viewerId]},
     {sql:"UPDATE device_control_leases SET last_seen_at = ?, expires_at = ? WHERE device_id = ? AND session_id = ? AND expires_at > ? AND "+alive,values:[now,now+CONTROL_LEASE_MS,deviceId,user.securitySessionId,now,deviceId,generation,now]},
   ]);
+  if (!renewal.meta?.changes && result.meta?.changes) throw new HttpError(409, "The workspace viewer limit was reached or the viewer expired. Close another session before reconnecting.");
   if (!result.meta?.changes) throw new HttpError(409, "Screen sharing stopped or was paused on the customer computer. Start a new view after they resume support.");
   if (body.fps != null || body.maxWidth != null) {
     await ownedDevice(env, user, deviceId, false, "control");

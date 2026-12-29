@@ -2,6 +2,11 @@ import assert from 'node:assert/strict';
 import {readFile,readdir} from 'node:fs/promises';
 import {DatabaseSync} from 'node:sqlite';
 import {resolve} from 'node:path';
+import {createHash,createHmac} from 'node:crypto';
+import {accountEmailService,publicTrialOffer} from '../worker/account-email.js';
+import {onlineBilling,trialPlans} from '../worker/online-billing.js';
+import {publicProductPlans,productPage} from '../worker/product-site.js';
+import {FREE_TRIAL,LIVE_PLAN_IDS,campaignActive,launchOfferAvailable,concurrentAdmissionSql} from '../worker/launch-catalog.js';
 const root=resolve(import.meta.dirname,'..'),db=new DatabaseSync(':memory:');
 try{
  const files=(await readdir(resolve(root,'drizzle'))).filter(n=>n.endsWith('.sql')).sort();
@@ -17,7 +22,7 @@ try{
     12
   ],
   "starter_regular_year_v2": [
-    499000,
+    499900,
     "year",
     10,
     1,
@@ -31,7 +36,7 @@ try{
     3
   ],
   "starter_launch_year_v2": [
-    299000,
+    299900,
     "year",
     10,
     1,
@@ -45,7 +50,7 @@ try{
     12
   ],
   "team_regular_year_v2": [
-    999000,
+    999900,
     "year",
     25,
     3,
@@ -59,7 +64,7 @@ try{
     3
   ],
   "team_launch_year_v2": [
-    499000,
+    499900,
     "year",
     25,
     3,
@@ -73,7 +78,7 @@ try{
     12
   ],
   "business_regular_year_v2": [
-    2499000,
+    2499900,
     "year",
     75,
     10,
@@ -87,7 +92,7 @@ try{
     3
   ],
   "business_launch_year_v2": [
-    1499000,
+    1499900,
     "year",
     75,
     10,
@@ -102,5 +107,83 @@ try{
  const trial=db.prepare("SELECT * FROM subscription_plans WHERE id='trial_7d_v2'").get();
  assert.equal(trial.public,0);assert.equal(trial.device_limit,5);assert.equal(trial.technician_limit,1);assert.equal(trial.trial_days,7);assert.equal(trial.price_minor,0);
  for(const p of before)assert.deepEqual(db.prepare('SELECT * FROM subscription_plans WHERE id=?').get(p.id),p);
+ // Exercise actual Worker modules against a real SQLite copy of the full migration history.
+ class Statement {
+  constructor(sql){this.sql=sql;this.values=[];}
+  bind(...values){this.values=values;return this;}
+  async first(){return db.prepare(this.sql).get(...this.values)||null;}
+  async all(){return {results:db.prepare(this.sql).all(...this.values)};}
+  async run(){return this.runSync();}
+  runSync(){const prepared=db.prepare(this.sql);return {meta:{changes:Number(prepared.run(...this.values).changes)}};}
+ }
+ const DB={prepare:sql=>new Statement(sql),async batch(statements){db.exec('BEGIN');try{const result=statements.map(s=>s.runSync());db.exec('COMMIT');return result}catch(err){db.exec('ROLLBACK');throw err}}};
+ const origin='https://relaydesk.example.test';
+ const env={DB,PUBLIC_APP_URL:origin,RESEND_FROM:'test@example.test',RESEND_API_KEY:'fake',RELAYDESK_SECURITY_KEY:Buffer.alloc(32,1).toString('base64'),PUBLIC_SIGNUP_ENABLED:'true',
+  RAZORPAY_MODE:'test',RAZORPAY_KEY_ID:'rzp_test_fixture',RAZORPAY_KEY_SECRET:'fake',RAZORPAY_WEBHOOK_SECRET:'fake',RAZORPAY_ACCOUNT_ID:'acc_fixture',RAZORPAY_CHECKOUT_ENABLED:'true',
+  RAZORPAY_PLANS:JSON.stringify(Object.fromEntries(Object.keys(LIVE_PLAN_IDS).map((id,i)=>[id,'plan_fixture'+i]))),RELAYDESK_FREE_TRIAL_ENABLED:'true',RELAYDESK_NEW_CATALOG_ENABLED:'true',RELAYDESK_LAUNCH_START:new Date(Date.now()-1000).toISOString()};
+ const offer=await publicTrialOffer(env);assert.equal(offer.freeTrial,true);assert.equal(offer.paymentRequired,false);assert.equal(offer.devices,5);
+ assert.equal((await publicProductPlans(env)).length,12);
+ const page=productPage('/pricing',await publicProductPlans(env),origin,offer);
+ for(const amount of ['4,999','9,999','24,999','2,999','14,999'])assert.ok(page.includes(amount),amount);
+ assert.match(page,/No card or automatic payment required/);
+ assert.equal(campaignActive({...env,RELAYDESK_LAUNCH_START:new Date(Date.now()-61*86400000).toISOString()}),false);
+ assert.equal(await launchOfferAvailable(env),true);
+ let sent=[],seq=0;
+ const originalFetch=globalThis.fetch;
+ globalThis.fetch=async(url,opts)=>{assert.equal(url,'https://api.resend.com/emails');sent.push(JSON.parse(opts.body));return Response.json({id:'mail'+sent.length})};
+ const hashToken=async value=>createHash('sha256').update(value).digest('hex');
+ class HttpError extends Error{constructor(status,message){super(message);this.status=status}}
+ const json=(body,options)=>Response.json(body,options);
+ const services=accountEmailService(env,{HttpError,json,parseBody:r=>r.json(),cleanText:(v,n)=>String(v||'').slice(0,n),randomToken:(prefix,n)=>prefix+'_'+(++seq).toString(16).padStart(n*2,'0'),
+  hashToken,encrypt:async x=>x,decrypt:async x=>x,validPassword:()=>true,hashPassword:async()=> 'fixture_hash',requestIp:()=> '198.51.100.1',passwordAttempt:async()=>{},startCheckout:()=>{throw Error('free trial must never call checkout')}});
+ const req=body=>new Request(origin,{method:'POST',body:JSON.stringify(body)});
+ try{
+  const response=await services.signup(req({email:'trial@example.test',name:'Test Trial',company:'Trial Co'}));assert.equal(response.status,202);
+  const token=new URLSearchParams(new URL(sent[0].text.split('\n\n')[1]).hash.slice(1)).get('token');
+  const result=await services.verify(req({token,password:'Fixture passphrase'}));assert.equal(result.status,200);
+  const workspace=db.prepare("SELECT workspace_id FROM technicians WHERE email='trial@example.test'").get().workspace_id;
+  const license=()=>db.prepare("SELECT s.*,p.name AS plan_name,p.price_minor,p.currency,p.billing_interval,'active' AS workspace_status FROM workspace_subscriptions s JOIN subscription_plans p ON p.id=s.plan_id WHERE s.workspace_id=?").get(workspace);
+  const l=license();assert.equal(l.plan_id,FREE_TRIAL);assert.equal(l.status,'active');assert.equal(l.updated_by,'free_trial');assert.ok(Math.abs(l.expires_at-Date.now()-7*86400000)<5000);
+  await assert.rejects(services.verify(req({token,password:'Fixture passphrase'})),e=>e.status===400);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM razorpay_subscriptions').get().n,0);
+  const device=(id)=>db.prepare("INSERT INTO devices(id,owner_user_id,name,secret_hash,status,created_at,workspace_id) VALUES(?,? ,?,?, 'online',?,?)").run(id,'fixture_user',id,id,Date.now(),workspace);
+  for(let i=1;i<=5;i++)device('trial-device-'+i);
+  assert.throws(()=>device('trial-device-6'));
+  const now=Date.now();
+  const admission=(device,viewer)=>db.prepare('SELECT 1 WHERE 1=1'+concurrentAdmissionSql).get(device,workspace,now,viewer);
+  assert.ok(admission('trial-device-1','viewer-a'));
+  db.prepare('INSERT INTO realtime_viewer_leases(id,device_id,owner_user_id,security_session_id,generation,expires_at,updated_at) VALUES(?,?,?,?,?,?,?)').run('viewer-a','trial-device-1','fixture_user','fixture_session',1,now+60000,now);
+  assert.equal(admission('trial-device-2','viewer-b'),undefined);
+  assert.ok(admission('trial-device-1','viewer-a'));
+  db.prepare("UPDATE realtime_viewer_leases SET expires_at=0 WHERE id='viewer-a'").run();
+  assert.ok(admission('trial-device-2','viewer-b'));
+  const billing=onlineBilling(env,{HttpError,json,license:async()=>license(),origin,fetcher:async()=>{throw Error('No provider calls expected from status')}});
+  const status=await (await billing.status({workspaceId:workspace,id:'fixture_user'})).json();
+  assert.equal(status.available,true);assert.equal(status.canStart,true);assert.equal(status.plans.length,12);
+  assert.equal(status.plans.find(p=>p.planId==='starter_launch_month_v2').cycles,3);
+  assert.equal(status.plans.find(p=>p.planId==='business_launch_year_v2').cycles,1);
+  assert.equal(status.plans.find(p=>p.planId==='starter_regular_year_v2').amountMinor,499900);
+  const target=status.plans.find(p=>p.planId==='starter_launch_month_v2');
+  const pid=JSON.parse(env.RAZORPAY_PLANS)[target.planId];let providerCreates=0;
+  const paid=onlineBilling(env,{HttpError,json,license:async()=>license(),origin,fetcher:async(url,options)=>{
+   if(url.endsWith('/plans/'+pid))return Response.json({id:pid,period:'monthly',interval:1,item:{currency:'INR',amount:29900}});
+   assert.match(url,/\/subscriptions$/);const payload=JSON.parse(options.body);assert.equal(payload.plan_id,pid);assert.equal(payload.total_count,3);assert.equal(payload.start_at,undefined);providerCreates++;
+   return Response.json({id:'sub_fixturetrial',plan_id:pid,quantity:1,total_count:3,short_url:'https://rzp.io/rzp/fixturetrial'});
+  }});
+  const customer={workspaceId:workspace,id:'fixture_user'};
+  await assert.rejects(paid.start(customer,{...target,autoPay:false,payNow:true}),e=>e.status===409);
+  await paid.start(customer,{...target,autoPay:true,payNow:true});assert.equal(providerCreates,1);assert.equal(license().plan_id,FREE_TRIAL);
+  const started=Math.floor(Date.now()/1000),end=started+30*86400;
+  const sub={id:'sub_fixturetrial',plan_id:pid,status:'active',quantity:1,current_start:started,current_end:end};
+  const payment={id:'pay_fixturetrial',amount:29900,currency:'INR',status:'captured',amount_refunded:0};
+  const event=(id,payment)=>{const body=JSON.stringify({account_id:'acc_fixture',created_at:started,event:'subscription.charged',payload:{subscription:{entity:sub},payment:{entity:payment}}});return paid.webhook(new Request(origin,{method:'POST',body,headers:{'x-razorpay-event-id':id,'x-razorpay-signature':createHmac('sha256',env.RAZORPAY_WEBHOOK_SECRET).update(body).digest('hex')}}))};
+  await event('wrongprice',{...payment,amount:1});assert.equal(license().plan_id,FREE_TRIAL);
+  await event('correctprice',payment);assert.equal(license().plan_id,target.planId);assert.equal(license().expires_at,end*1000);
+  const revision=license().revision;await event('duplicate',payment);assert.equal(license().revision,revision);
+  await assert.rejects(paid.start(customer,{...target,autoPay:true,payNow:true}),e=>e.status===409);
+  env.RELAYDESK_LAUNCH_START=new Date(Date.now()-61*86400000).toISOString();
+  assert.equal((await trialPlans(env)).length,6);
+  assert.equal((await publicProductPlans(env)).length,6);
+ }finally{globalThis.fetch=originalFetch}
  console.log('Unpublished launch catalog: all 12 prices, free trial capacity and unchanged legacy plans verified.');
 }finally{db.close()}

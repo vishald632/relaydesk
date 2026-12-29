@@ -41,7 +41,7 @@ export function saasService(env, dependencies) {
     return { devices: Number(devices.n), technicians: Number(technicians.n) };
   }
   function subscription(row) {
-    return { planId: row.plan_id, planName: row.plan_name, status: row.status === 'trialing' ? 'past_due' : Number(row.expires_at) <= Date.now() && row.status === 'active' ? 'expired' : row.status,
+    return { planId: row.plan_id, planName: row.plan_name, status: row.status === 'trialing' ? 'past_due' : Number(row.expires_at) <= Date.now() && row.status === 'active' ? 'expired' : row.plan_id==='trial_7d_v2'&&row.status==='active'?'trialing':row.status,
       storedStatus: row.status, expiresAt: row.status === 'trialing' ? 0 : Number(row.expires_at), revision: Number(row.revision), billingMode: 'manual', active: entitled(row),
       features:planFeatures(row.features_json), priceMinor:row.price_minor ?? null, currency:row.currency, billingInterval:row.billing_interval, limits: { devices: Number(row.device_limit), technicians: Number(row.technician_limit) } };
   }

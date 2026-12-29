@@ -1,3 +1,4 @@
+import {FREE_TRIAL,LIVE_PLAN_IDS,isNewPlan,isLaunch,catalogEnabled,catalogSql,launchOfferAvailable,campaignActive,launchReservationSql,allNewPlansSql} from './launch-catalog.js';
 import {readBoundedBody} from "./request-body.js";
 import {billingTestOrigin, razorpayIds as ids, razorpayCheckoutUrl, requestRazorpay, verifyRazorpaySignature} from "./razorpay.js";
 
@@ -50,7 +51,7 @@ function quoteFor(env, license) {
   if (!period) return null;
   try {
     const plans = JSON.parse(env.RAZORPAY_PLANS || "{}");
-    const providerId = Object.hasOwn(plans, license.plan_id) ? plans[license.plan_id] : null;
+    const providerId = !env._pilot && env.RAZORPAY_MODE==='live' && isNewPlan(license.plan_id) ? LIVE_PLAN_IDS[license.plan_id] : Object.hasOwn(plans, license.plan_id) ? plans[license.plan_id] : null;
     if (typeof providerId !== "string" || !ids.plan.test(providerId)) return null;
     if(env._pilot || license.plan_id===pilotId || providerId===pilotProvider){
       if(!env._pilot || license.plan_id!==pilotId || providerId!==pilotProvider || license.price_minor!==100 || license.billing_interval!=='month')return null;
@@ -87,7 +88,7 @@ async function verifiedOffer(env,quote){
 export async function trialPlans(env) {
   const mode=billingMode(env,env.PUBLIC_APP_URL);
   if(env.RAZORPAY_CHECKOUT_ENABLED!=="true" || !mode) return [];
-  const rows=await env.DB.prepare("SELECT * FROM subscription_plans WHERE "+(env._pilot?"public=0 AND id='pilot_inr1'":"public=1")+" AND id<>'internal' AND device_limit>0 AND technician_limit>0 ORDER BY price_minor,id").all();
+  const rows=await env.DB.prepare("SELECT * FROM subscription_plans WHERE "+(env._pilot?"public=0 AND id='pilot_inr1'":catalogSql(env,await launchOfferAvailable(env)))+" AND id<>'internal' AND device_limit>0 AND technician_limit>0 ORDER BY price_minor,id").all();
   const options=await Promise.all(rows.results.map(async p=>{
     const quote=quoteFor(env,{...p,plan_id:p.id,plan_name:p.name,workspace_status:"active"});
     if(!quote || (mode==="live" && !await verifiedOffer(env,quote)))return null;
@@ -115,7 +116,7 @@ export function onlineBilling(env,{HttpError,json,license,origin,fetcher=(url,op
   const current = workspace => statement(`SELECT * FROM razorpay_subscriptions WHERE mode=? AND workspace_id=?
     ORDER BY (${open}) DESC,created_at DESC,id DESC LIMIT 1`,mode,workspace).first();
   const canPay = license => ["trialing","active","past_due"].includes(license.status) &&
-    !(license.status === "active" && Number(license.expires_at) > Date.now());
+    (license.plan_id===FREE_TRIAL || !(license.status === "active" && Number(license.expires_at) > Date.now()));
   const checkoutEnabled = env.RAZORPAY_CHECKOUT_ENABLED === "true";
   async function provider(path,body) {
     try { return await requestRazorpay(env,fetcher,path,body); }
@@ -142,16 +143,19 @@ export function onlineBilling(env,{HttpError,json,license,origin,fetcher=(url,op
   const sameTerms=(p,b)=>p && p.planId===b.planId && p.amountMinor===b.amountMinor &&
     p.interval===b.interval && p.cycles===b.cycles;
   const changeable=access=>checkoutEnabled && !env._pilot && !['internal',pilotId].includes(access.plan_id)
-    && access.workspace_status==='active' && !!quoteFor(env,access);
-  const maySelect=(access,row)=>changeable(access) && access.status==='active' && access.expires_at>Date.now() &&
+    && access.workspace_status==='active' && (!!quoteFor(env,access)||(catalogEnabled(env)&&access.plan_id===FREE_TRIAL));
+  const maySelect=(access,row)=>changeable(access) && access.plan_id!==FREE_TRIAL && access.status==='active' && access.expires_at>Date.now() &&
     (!row || terminal.has(row.status) || (row.status==='active' && row.cancel_scheduled!==2 &&
       row.license_revision===access.revision && row.plan_id===access.plan_id && row.paid_through===access.expires_at));
   const capacity=`p.device_limit >= (SELECT COUNT(*) FROM devices WHERE workspace_id=? AND revoked_at IS NULL)
     AND p.technician_limit >= (SELECT COUNT(*) FROM technicians WHERE workspace_id=? AND status='active')`;
+  const promotionEligible=async(access,workspace)=>access.plan_id===FREE_TRIAL && await launchOfferAvailable(env) &&
+    !await statement("SELECT 1 FROM razorpay_subscriptions WHERE mode=? AND workspace_id=? AND paid_through>0 LIMIT 1",mode,workspace).first();
   async function target(access,body,workspace){
+    if(isLaunch(body.planId)&&!await promotionEligible(access,workspace))throw new HttpError(409,"Launch pricing is no longer available. Choose a regular plan.");
     if(body.planId===access.plan_id)return quoteFor(env,access);
     if(!changeable(access)||typeof body.planId!=='string'||body.planId.length>40)return null;
-    const plan=await statement(`SELECT p.* FROM subscription_plans p WHERE p.id=? AND public=1
+    const plan=await statement(`SELECT p.* FROM subscription_plans p WHERE p.id=? AND (${catalogSql(env,isLaunch(body.planId),'p')})
       AND p.device_limit>0 AND p.technician_limit>0 AND ${capacity}`,body.planId,workspace,workspace).first();
     if(!plan)throw new HttpError(409,"Choose an available plan with room for all current devices and accounts.");
     return quoteFor(env,{...plan,workspace_status:access.workspace_status,plan_id:plan.id,plan_name:plan.name});
@@ -160,21 +164,22 @@ export function onlineBilling(env,{HttpError,json,license,origin,fetcher=(url,op
     if (!mode || user.workspaceId === "global") return json({available:false});
     const [access,row] = await Promise.all([license(user.workspaceId),current(user.workspaceId)]);
     const quote = quoteFor(env,access);
-    const [plans,preference]=changeable(access)?await Promise.all([trialPlans(env),
+    const [allPlans,preference]=changeable(access)?await Promise.all([trialPlans(env),
       statement(`SELECT detail_json FROM subscription_events WHERE workspace_id=? AND action='subscription.plan_selected'
         ORDER BY created_at DESC,rowid DESC LIMIT 1`,user.workspaceId).first()]):[[],null];
+    const plans=allPlans.filter(p=>!isLaunch(p.planId)||access.plan_id===FREE_TRIAL);
     const saved=preference&&JSON.parse(preference.detail_json);
     const nextPlan=saved?.revision===access.revision && saved.mode===mode && plans.find(p=>sameTerms(p,saved));
     const canResume=row && !row.cancel_scheduled && canPay(access) && Date.now()<row.created_at+2*dayMs &&
-      (row.plan_id===access.plan_id || plans.some(p=>p.planId===row.plan_id && p.amountMinor===row.amount_minor && p.interval===row.billing_interval));
+      (row.plan_id===access.plan_id || plans.some(p=>p.planId===row.plan_id && p.amountMinor===row.amount_minor && p.interval===row.billing_interval) || (access.plan_id===FREE_TRIAL&&isLaunch(row.plan_id)&&catalogEnabled(env)));
     const activity = row ? (await statement(`SELECT p.id,p.amount_minor,p.cycle_end,p.access_applied,
       COALESCE((SELECT SUM(r.amount_minor) FROM razorpay_refunds r WHERE r.mode=p.mode AND r.payment_id=p.id),0) AS refunded
       FROM razorpay_payments p JOIN razorpay_subscriptions r ON r.id=p.checkout_id
       WHERE p.mode=? AND r.mode=p.mode AND r.workspace_id=? ORDER BY p.cycle_end DESC,p.id DESC LIMIT 100`,mode,user.workspaceId).all()).results : [];
     const invalidCharge = row ? await statement("SELECT id FROM razorpay_events WHERE checkout_id=? AND event_type='subscription.charge_review' LIMIT 1",row.id).first() : null;
-    return json({available:Boolean(row || quote), mode, plans,selectedPlan:nextPlan?.planId||null,
+    return json({available:Boolean(row || quote || plans.length), mode, plans,selectedPlan:nextPlan?.planId||null,
       canSelect:maySelect(access,row),quote:quote ? {planId:quote.planId,name:quote.name,amountMinor:quote.amountMinor,interval:quote.interval,cycles:quote.cycles} : null,
-      canStart:Boolean(checkoutEnabled && quote && canPay(access) && (!row || terminal.has(row.status))),
+      canStart:Boolean(checkoutEnabled && (quote&&!isLaunch(quote.planId)||plans.length) && canPay(access) && (!row || terminal.has(row.status))),
       subscription:row ? {id:row.id,reference:row.provider_id,planId:row.plan_id,status:row.status,paidThrough:row.paid_through,
         amountMinor:row.amount_minor,interval:row.billing_interval,cycles:row.billing_cycles,
         trialEnd:row.trial_end||null,
@@ -250,15 +255,17 @@ export function onlineBilling(env,{HttpError,json,license,origin,fetcher=(url,op
     if (!matchesQuote(plan,quote))
       throw new HttpError(409,"The Razorpay plan price or billing interval differs from the RelayDesk plan.");
     const id = crypto.randomUUID(), now = Date.now();
+    if(isLaunch(quote.planId)&&!campaignActive(env,now))throw new HttpError(409,'The launch offer ended. Choose a regular plan.');
     const claimed = await statement(`INSERT OR IGNORE INTO razorpay_subscriptions
       (id,mode,workspace_id,plan_id,provider_plan_id,amount_minor,billing_interval,billing_cycles,license_revision,status,created_at,trial_end)
       SELECT ?,?,w.id,p.id,?,?,?,?,s.revision,'creating',?,?
       FROM workspaces w JOIN workspace_subscriptions s ON s.workspace_id=w.id
       JOIN subscription_plans p ON p.id=?
       WHERE w.id=? AND w.status='active' AND s.plan_id=? AND s.revision=? AND p.price_minor=? AND p.currency='INR' AND p.billing_interval=?
-      AND (s.plan_id=p.id OR (p.public=1 AND ${capacity}))`,
+      AND (s.plan_id=p.id OR ((${catalogSql(env,isLaunch(quote.planId),'p')}) AND ${capacity}))
+      ${isLaunch(quote.planId)?`AND s.plan_id='${FREE_TRIAL}' AND NOT EXISTS (SELECT 1 FROM razorpay_subscriptions WHERE mode=? AND workspace_id=w.id AND paid_through>0) AND (SELECT COUNT(DISTINCT workspace_id) FROM razorpay_subscriptions WHERE mode=? AND ${launchReservationSql})<100`:''}`,
       id,mode,quote.providerId,quote.amountMinor,quote.interval,quote.cycles,now,null,quote.planId,user.workspaceId,
-      access.plan_id,Number(access.revision),quote.amountMinor,quote.interval,user.workspaceId,user.workspaceId).run();
+      access.plan_id,Number(access.revision),quote.amountMinor,quote.interval,user.workspaceId,user.workspaceId,...(isLaunch(quote.planId)?[mode,mode]:[])).run();
     if (!claimed.meta?.changes) return status(user);
 
     // Keep an ambiguous creation reserved. A signed event can reconcile the checkout via its note.
@@ -458,11 +465,11 @@ export function onlineBilling(env,{HttpError,json,license,origin,fetcher=(url,op
         mode,paymentId,checkout.id,payment.amount,cycleEnd,receipt,checkout.id,sub.id),
       // Link a paid period and the access change in one D1 transaction. Owner edits advance
       // the workspace revision and cause the payment to be reported for manual review.
-      statement(`UPDATE workspace_subscriptions SET plan_id=?,status='active',expires_at=MAX(CASE WHEN status='active' THEN expires_at ELSE 0 END,?),revision=revision+1,
+      statement(`UPDATE workspace_subscriptions SET plan_id=?,status='active',expires_at=MAX(CASE WHEN status='active' AND plan_id<>'${FREE_TRIAL}' THEN expires_at ELSE 0 END,?),revision=revision+1,
         updated_at=?,updated_by='razorpay',change_id=?
         WHERE workspace_id=? AND status IN ('trialing','active','past_due') AND ?>?
-        AND (plan_id=? OR ((status<>'active' OR expires_at<=?) AND EXISTS (
-          SELECT 1 FROM subscription_plans p WHERE p.id=? AND p.public=1 AND p.price_minor=? AND p.currency='INR'
+        AND (plan_id=? OR ((status<>'active' OR plan_id='${FREE_TRIAL}' OR expires_at<=?) AND EXISTS (
+          SELECT 1 FROM subscription_plans p WHERE p.id=? AND (p.public=1 OR p.id IN (${allNewPlansSql})) AND p.price_minor=? AND p.currency='INR'
             AND p.billing_interval=? AND ${capacity})))
         AND EXISTS (SELECT 1 FROM workspaces WHERE id=? AND status='active')
         AND EXISTS (SELECT 1 FROM razorpay_subscriptions r WHERE r.id=? AND (r.plan_id=workspace_subscriptions.plan_id AND r.trial_end IS NULL OR r.status<>'cancelled') AND r.license_revision=workspace_subscriptions.revision AND r.paid_through<?)

@@ -1,4 +1,5 @@
 import {trialPlans} from './online-billing.js';
+import {FREE_TRIAL,FREE_TRIAL_FILTER,freeTrialEnabled} from './launch-catalog.js';
 import {reminderIsCurrent} from './subscription-reminder-state.js';
 const EMAIL=/^[^\s@<>\r\n]+@[^\s@<>\r\n]+\.[^\s@<>\r\n]+$/;
 const GENERIC='If this address is eligible, an email will arrive shortly. Check your inbox and spam folder.';
@@ -16,6 +17,12 @@ export function accountEmailConfig(env){
 const SIGNUP_PLAN = "public=1 AND id<>'internal' AND typeof(device_limit)='integer' AND device_limit BETWEEN 1 AND 1000000 AND typeof(technician_limit)='integer' AND technician_limit BETWEEN 1 AND 1000000";
 export async function trialSignupReadiness(env) {
   const requested=env.PUBLIC_SIGNUP_ENABLED==='true',emailConfigured=Boolean(accountEmailConfig(env));
+  if(freeTrialEnabled(env)){
+    let plan=null;try{plan=await env.DB.prepare('SELECT id,name FROM subscription_plans WHERE '+FREE_TRIAL_FILTER).first()}catch{}
+    const offer=plan?{planId:FREE_TRIAL,planName:plan.name,freeTrial:true,paymentRequired:false,devices:5,technicians:1,trialDays:7}:null;
+    const ready=emailConfigured&&Boolean(offer);
+    return {requested,emailConfigured,plan:offer,ready,enabled:requested&&ready};
+  }
   if(env.RAZORPAY_CHECKOUT_ENABLED==='true'){
     const plans=await trialPlans(env);
     const offer=plans.length?{autoPay:true,plans,planIds:plans.map(p=>p.planId),planName:'Paid subscriptions',paymentRequired:true}:null;
@@ -51,9 +58,9 @@ export function accountEmailService(env,dep){
     if(!result.meta?.changes)throw new HttpError(429,'Too many account email requests. Try again later.');
   }
   function address(body){const email=cleanText(body.email,200).trim().toLowerCase();if(!EMAIL.test(email))throw new HttpError(400,'Enter a valid email address.');return email}
-  async function prepare({kind,to,link,code,expiresAt,tokenHash=null,tokenKind=null,company='',role='',subscriptionStatus='',subscriptionExpiresAt=null,reminderStage=null,automatic=false,enquiry=null,when=null}){
+  async function prepare({kind,to,link,code,expiresAt,tokenHash=null,tokenKind=null,company='',role='',subscriptionStatus='',subscriptionExpiresAt=null,reminderStage=null,automatic=false,enquiry=null,when=null,freeTrial=false}){
     requireMail();const id=randomToken('mail',16),subject=kind==='product-enquiry'?'New RelayDesk enquiry · '+enquiry.topic:kind==='subscription-reminder'?'Your RelayDesk subscription'+(reminderStage===0?' has expired':' expires soon'):kind==='company-setup'?'Set up your RelayDesk company':kind==='invite'?'You are invited to RelayDesk':kind==='verify'?'Verify your RelayDesk email':kind==='reset'?'Reset your RelayDesk password':kind==='welcome'?'Welcome to RelayDesk':kind==='mfa-changed'?'Your RelayDesk MFA settings changed':'Your RelayDesk password changed';
-    const lead=kind==='product-enquiry'?enquiry.brief:kind==='subscription-reminder'&&automatic?`${company}: your current access period ends at ${new Date(subscriptionExpiresAt).toISOString()}. Review your scheduled payments and cancellation options in Company & billing. Continued access depends on successful payment.`:kind==='subscription-reminder'?`${company}: your subscription ${reminderStage===0?'expired':'expires'} on ${new Date(subscriptionExpiresAt).toISOString()} (UTC). ${reminderStage===0?'Remote access is paused.':'Remote access pauses at expiry.'} Sign in to review your plan and contact your provider to arrange renewal. No automatic payment is collected.`:kind==='company-setup'?`Your company ${company} is ready for administrator password setup. Use this one-use link with the receiving email address. If you did not expect it, ignore this email.`:kind==='invite'?`You are invited to join ${company} as a ${role}. Use this one-use link to choose your password. If you did not expect this invitation, ignore it.`:kind==='verify'?`A request was made to create a RelayDesk account for ${company}. Verify your email and choose a password to continue.`:kind==='reset'?'Use this one-use link to reset your password. Your authenticator code is still required if two-factor authentication is enabled.':kind==='welcome'?'Your email is verified. Sign in and open Company & billing to arrange payment. Device access starts after payment is confirmed.':kind==='mfa-changed'?'Your RelayDesk authenticator or recovery codes were changed. If you did not do this, contact your administrator immediately.':'Your RelayDesk password was changed. If you did not make this change, contact your administrator immediately.';
+    const lead=kind==='product-enquiry'?enquiry.brief:kind==='subscription-reminder'&&automatic?`${company}: your current access period ends at ${new Date(subscriptionExpiresAt).toISOString()}. Review your scheduled payments and cancellation options in Company & billing. Continued access depends on successful payment.`:kind==='subscription-reminder'?`${company}: your subscription ${reminderStage===0?'expired':'expires'} on ${new Date(subscriptionExpiresAt).toISOString()} (UTC). ${reminderStage===0?'Remote access is paused.':'Remote access pauses at expiry.'} Sign in to review your plan and contact your provider to arrange renewal. No automatic payment is collected.`:kind==='company-setup'?`Your company ${company} is ready for administrator password setup. Use this one-use link with the receiving email address. If you did not expect it, ignore this email.`:kind==='invite'?`You are invited to join ${company} as a ${role}. Use this one-use link to choose your password. If you did not expect this invitation, ignore it.`:kind==='verify'?`A request was made to create a RelayDesk account for ${company}. Verify your email and choose a password to continue.`:kind==='reset'?'Use this one-use link to reset your password. Your authenticator code is still required if two-factor authentication is enabled.':kind==='welcome'?(freeTrial?'Your seven-day free trial is active. Sign in to enroll up to five devices. No automatic payment has been authorized.':'Your email is verified. Sign in and open Company & billing to arrange payment. Device access starts after payment is confirmed.'):kind==='mfa-changed'?'Your RelayDesk authenticator or recovery codes were changed. If you did not do this, contact your administrator immediately.':'Your RelayDesk password was changed. If you did not make this change, contact your administrator immediately.';
     const text=lead+(link?'\n\n'+link:'')+(tokenHash?'\n\nThis link expires shortly and can be used once. If you did not request it, ignore this email.':'');
     const payload={from:cfg.from,to:[to],subject,text,html:'<div style="font:16px/1.6 system-ui;color:#172033;max-width:560px;margin:auto;padding:28px"><h1 style="font-size:24px">'+subject+'</h1><p>'+escape(lead)+'</p>'+(link?'<p><a href="'+escape(link)+'">'+(kind==='company-setup'?'Set up company administrator':kind==='invite'?'Accept company invitation':kind==='verify'?'Verify email and create account':kind==='reset'?'Reset password':'Sign in to RelayDesk')+'</a></p>':'')+(tokenHash?'<p>This link expires shortly and can be used once. If you did not request it, ignore this email.</p>':'')+'</div>',...(cfg.reply_to?{reply_to:cfg.reply_to}:{})};
     if(code){
@@ -101,7 +108,7 @@ export function accountEmailService(env,dep){
     const body=await parseBody(request,4096);
     if(!body||typeof body!=='object'||Array.isArray(body))throw new HttpError(400,'Enter your company details.');
     if(body.website)return response();
-    if(env.RAZORPAY_CHECKOUT_ENABLED==='true'){
+    if(env.RAZORPAY_CHECKOUT_ENABLED==='true'&&!freeTrialEnabled(env)){
       const email=address(body);
       if(!(await trialPlans(env)).length)throw new HttpError(503,'Online plans are unavailable. Contact support.');
       await reserve(request,email);
@@ -120,7 +127,7 @@ export function accountEmailService(env,dep){
     const email=address(body),name=cleanText(body.name,100).trim(),company=cleanText(body.company,120).trim();
     if(!name||!company)throw new HttpError(400,'Enter your name and company name.');await reserve(request,email);
     if(await first('SELECT id FROM technicians WHERE lower(email)=?',email))return response();
-    const plan=await first('SELECT * FROM subscription_plans WHERE id=? AND '+SIGNUP_PLAN,env.PUBLIC_SIGNUP_PLAN_ID||'starter');if(!plan)throw new HttpError(503,'Signup is temporarily unavailable.');
+    const plan=freeTrialEnabled(env)?await first('SELECT * FROM subscription_plans WHERE '+FREE_TRIAL_FILTER):await first('SELECT * FROM subscription_plans WHERE id=? AND '+SIGNUP_PLAN,env.PUBLIC_SIGNUP_PLAN_ID||'starter');if(!plan)throw new HttpError(503,'Signup is temporarily unavailable.');
     if(await first('SELECT token_hash FROM account_signup_requests WHERE email=? AND created_at>? AND used_by IS NULL',email,Date.now()-60000))return response();
     const token=randomToken('verify',32),tokenHash=await hashToken(token),now=Date.now(),expiry=now+1800000;
     const mail=await prepare({kind:'verify',to:email,link:cfg.origin+'/signup/verify#token='+encodeURIComponent(token),expiresAt:expiry,tokenHash,tokenKind:'signup',company});
@@ -128,7 +135,7 @@ export function accountEmailService(env,dep){
     await kick(ctx);return response();
   }
   async function verifyCode(request){
-    if(!signupEnabled||env.RAZORPAY_CHECKOUT_ENABLED!=='true')throw new HttpError(403,'Subscription signup is closed.');
+    if(!signupEnabled||freeTrialEnabled(env)||env.RAZORPAY_CHECKOUT_ENABLED!=='true')throw new HttpError(403,'Subscription signup is closed.');
     const {challenge,code}=(await parseBody(request,4096))||{};
     const invalid=()=>new HttpError(400,'Incorrect or expired code. Request a new code if needed.');
     if(typeof code!=="string"||typeof challenge!=="string"||!/^otp_[a-f0-9]{48}$/.test(challenge)||!/^\d{6}$/.test(code))throw invalid();
@@ -150,7 +157,8 @@ export function accountEmailService(env,dep){
     if(!validPassword(body.password))throw new HttpError(400,'Use at least 15 characters and no more than 72 UTF-8 bytes.');
     const tokenHash=await hashToken(String(body.token||'').slice(0,200)),row=await first('SELECT * FROM account_signup_requests WHERE token_hash=? AND used_by IS NULL AND expires_at>?',tokenHash,Date.now());
     const invalid=()=>new HttpError(400,'This verification link is invalid, expired or already used. Request a new signup email.');
-    const recurring=env.RAZORPAY_CHECKOUT_ENABLED==='true';
+    const freeTrial=freeTrialEnabled(env)&&row?.plan_id===FREE_TRIAL&&row?.phase==='link';
+    const recurring=!freeTrial&&env.RAZORPAY_CHECKOUT_ENABLED==='true';
     if(!row||row.phase!==(recurring?'verified':'link'))throw invalid();
     if(!await eligiblePilot(row.email))throw invalid();
     if(recurring){
@@ -160,7 +168,7 @@ export function accountEmailService(env,dep){
         throw new HttpError(409,'Review the price and confirm the first payment is due now.');
       row.company_name=cleanText(body.company,120).trim();row.name=cleanText(body.name,100).trim();row.plan_id=plan.planId;
       if(!row.name||!row.company_name)throw new HttpError(400,'Enter your name and company.');
-    }else if(row.plan_id!==(env.PUBLIC_SIGNUP_PLAN_ID||'starter'))throw invalid();
+    }else if(!freeTrial&&row.plan_id!==(env.PUBLIC_SIGNUP_PLAN_ID||'starter'))throw invalid();
     const id=randomToken('company',12),techId=randomToken('tech',16),userId=randomToken('local',16),operation=randomToken('verified',12),hash=await hashPassword(body.password),now=Date.now();
     const guard='EXISTS(SELECT 1 FROM account_signup_requests WHERE token_hash=? AND used_by=?)';
     const statements=[
@@ -168,10 +176,10 @@ export function accountEmailService(env,dep){
         AND NOT EXISTS(SELECT 1 FROM technicians WHERE lower(email)=account_signup_requests.email)
         AND EXISTS(SELECT 1 FROM subscription_plans WHERE id=? AND public=${env._pilot?0:1} AND currency='INR' AND price_minor=? AND billing_interval=?)`,
         operation,row.plan_id,tokenHash,now,row.plan_id,body.amountMinor,body.interval):
-      stmt(`UPDATE account_signup_requests SET used_by=? WHERE token_hash=? AND used_by IS NULL AND expires_at>? AND NOT EXISTS(SELECT 1 FROM technicians WHERE lower(email)=account_signup_requests.email) AND EXISTS(SELECT 1 FROM subscription_plans WHERE id=account_signup_requests.plan_id AND ${SIGNUP_PLAN})`,operation,tokenHash,now),
+      stmt(`UPDATE account_signup_requests SET used_by=? WHERE token_hash=? AND used_by IS NULL AND expires_at>? AND NOT EXISTS(SELECT 1 FROM technicians WHERE lower(email)=account_signup_requests.email) AND EXISTS(SELECT 1 FROM subscription_plans WHERE id=account_signup_requests.plan_id AND ${freeTrial?FREE_TRIAL_FILTER:SIGNUP_PLAN})`,operation,tokenHash,now),
       stmt(`INSERT INTO workspaces(id,name,status,created_at,updated_at) SELECT ?,?,'active',?,? WHERE ${guard}`,id,row.company_name,now,now,tokenHash,operation),
       stmt(`INSERT INTO workspace_subscriptions(workspace_id,plan_id,status,expires_at,updated_at,updated_by)
-        SELECT ?,?,'active',?,?,'paid_checkout' WHERE ${guard}`,id,row.plan_id,now+60000,now,tokenHash,operation),
+        SELECT ?,?,'active',?,?,? WHERE ${guard}`,id,row.plan_id,now+(freeTrial?7*86400000:60000),now,freeTrial?'free_trial':'paid_checkout',tokenHash,operation),
       stmt(`INSERT INTO technicians(id,user_id,email,name,role,status,created_at,workspace_id,platform_admin,password_hash,password_updated_at,email_verified_at) SELECT ?,?,?,?,'administrator','active',?,?,0,?,?,? WHERE ${guard}`,techId,userId,row.email,row.name,now,id,hash,now,now,tokenHash,operation),
       // The seat trigger requires an active term to insert the first administrator.
       // Lock the pending workspace before the atomic D1 batch commits.
@@ -189,7 +197,7 @@ export function accountEmailService(env,dep){
       try{return await dep.startCheckout(id,body,request)}
       catch(error){throw new HttpError(error.status||502,'Account created. Sign in and open Company & billing to continue. '+(error instanceof HttpError?error.message:''))}
     }
-    await notify('welcome',row.email,ctx);return json({ok:true,message:'Email verified. Sign in and open Company & billing to arrange payment.'});
+    await notify('welcome',row.email,ctx,freeTrial);return json({ok:true,message:freeTrial?'Email verified. Your seven-day free trial is active. Sign in to enroll up to five devices.':'Email verified. Sign in and open Company & billing to arrange payment.'});
   }
   async function forgot(request,ctx){
     requireMail();const body=await parseBody(request,4096),email=address(body);await reserve(request,email);
@@ -200,8 +208,8 @@ export function accountEmailService(env,dep){
     const mail=await prepare({kind:'reset',to:email,link:cfg.origin+'/password/reset#token='+encodeURIComponent(token),expiresAt:expiry,tokenHash,tokenKind:'password'});
     await db.batch([stmt('INSERT INTO password_tokens(token_hash,technician_id,expires_at,created_at) VALUES(?,?,?,?)',tokenHash,target.id,expiry,now),mail.statement]);await kick(ctx);return response();
   }
-  async function notify(kind,email,ctx){
-    if(!cfg)return;try{const mail=await prepare({kind,to:email,link:kind==='welcome'?cfg.origin+'/login':null,expiresAt:Date.now()+3600000});await mail.statement.run();await kick(ctx)}catch{console.warn('Account notification could not be queued');}
+  async function notify(kind,email,ctx,freeTrial=false){
+    if(!cfg)return;try{const mail=await prepare({kind,to:email,freeTrial,link:kind==='welcome'?cfg.origin+'/login':null,expiresAt:Date.now()+3600000});await mail.statement.run();await kick(ctx)}catch{console.warn('Account notification could not be queued');}
   }
   async function status(){const trialSignup=await trialSignupReadiness(env);const rows=(await stmt('SELECT status,COUNT(*) AS count FROM account_email_outbox GROUP BY status').all()).results||[];return {provider:'resend',configured:Boolean(cfg),signupEnabled:trialSignup.enabled,trialSignup,signupPlanId:env.PUBLIC_SIGNUP_PLAN_ID||'starter',queue:Object.fromEntries(rows.map(row=>[row.status,Number(row.count)])),sentMeaning:'Accepted by email provider; inbox delivery is not confirmed.'};}
   async function cleanup(){
