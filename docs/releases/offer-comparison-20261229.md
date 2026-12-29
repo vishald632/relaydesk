@@ -1,0 +1,8 @@
+# Offer and comparison release candidate — 29 December 2026
+
+- Adds public comparison pages, device-count selector, use-case pages and links from marketing pages. Published US-dollar competitor rates are clearly labeled rather than represented as regional quotations. No performance or feature-parity guarantee.
+- Adds an opt-in linked offer checkout using regular Razorpay plan IDs, method-specific offers, explicit renewal consent and cycle-aware payment validation. Existing subscriptions and legacy checkout paths remain supported.
+- Keep RELAYDESK_LINKED_OFFERS_ENABLED disabled until provider checkout and signed webhook behavior are proven with a controlled test. In particular, verify offer eligibility, expiry, method selection, discount duration and paid_count / offer_id on each cycle, invoice recovery and renewal. Business annual linked checkout remains disabled because the regular renewal exceeds the default UPI mandate limit.
+- Existing seven-day trial policy and entitlement limits remain unchanged. No migration, production signing, real customer payment or subscription mutation is required by this candidate.
+- Local launch catalog and linked-offer mock SQLite regression tests passed, including first three introductory payments, rejected incorrect fourth payment, accepted correct fourth payment and replay protection. Full build, legacy regression suite, browser tests and deployment verification are required before release.
+- Rollback: keep the new offer flag disabled and revert the release commit; do not alter existing subscriptions or plan IDs. Once linked customers exist, preserve cycle-aware webhook handling even if new linked enrollment is disabled.

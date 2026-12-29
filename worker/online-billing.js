@@ -1,3 +1,4 @@
+import {linkedQuote,linkedCheckout,expectedCharge,checkoutTerms,offerIds} from './linked-offers.js';
 import {FREE_TRIAL,LIVE_PLAN_IDS,isNewPlan,isLaunch,catalogEnabled,catalogSql,launchOfferAvailable,campaignActive,launchReservationSql,allNewPlansSql} from './launch-catalog.js';
 import {readBoundedBody} from "./request-body.js";
 import {billingTestOrigin, razorpayIds as ids, razorpayCheckoutUrl, requestRazorpay, verifyRazorpaySignature} from "./razorpay.js";
@@ -51,29 +52,31 @@ function quoteFor(env, license) {
   if (!period) return null;
   try {
     const plans = JSON.parse(env.RAZORPAY_PLANS || "{}");
-    const providerId = !env._pilot && env.RAZORPAY_MODE==='live' && isNewPlan(license.plan_id) ? LIVE_PLAN_IDS[license.plan_id] : Object.hasOwn(plans, license.plan_id) ? plans[license.plan_id] : null;
+    const promotion=linkedQuote(env,license.plan_id,license.price_minor);
+    const providerPlan=promotion?.regularId||license.plan_id;
+    const providerId = !env._pilot && env.RAZORPAY_MODE==='live' && isNewPlan(license.plan_id) ? LIVE_PLAN_IDS[providerPlan] : Object.hasOwn(plans, providerPlan) ? plans[providerPlan] : null;
     if (typeof providerId !== "string" || !ids.plan.test(providerId)) return null;
     if(env._pilot || license.plan_id===pilotId || providerId===pilotProvider){
       if(!env._pilot || license.plan_id!==pilotId || providerId!==pilotProvider || license.price_minor!==100 || license.billing_interval!=='month')return null;
       return {planId:pilotId,name:license.plan_name,providerId,amountMinor:100,interval:'month',cycles:1};
     }
     const launch=/^(starter|team|business)_launch_(month|year)_v2$/.test(license.plan_id);
-    const cycles=launch?(license.billing_interval==='month'?3:1):period.cycles;
+    const cycles=promotion?.cycles ?? (launch?(license.billing_interval==='month'?3:1):period.cycles);
     return {planId:license.plan_id, name:license.plan_name, providerId,
-      amountMinor:license.price_minor, interval:license.billing_interval, cycles};
+      amountMinor:license.price_minor, interval:license.billing_interval, cycles,...(promotion?{regularAmountMinor:promotion.regularAmountMinor,introCycles:promotion.introCycles,paymentMethods:["upi","card"]}:{})};
   } catch { return null; }
 }
 
 function matchesQuote(plan,quote) {
   return plan?.id === quote.providerId && plan.period === periods[quote.interval].provider &&
-    plan.interval === 1 && plan.item?.amount === quote.amountMinor && plan.item?.currency === "INR";
+    plan.interval === 1 && plan.item?.amount === (quote.regularAmountMinor??quote.amountMinor) && plan.item?.currency === "INR";
 }
 
 // Keep the public catalog fast and hide misconfigured offers. Always recheck
 // against Razorpay at checkout, even if the display check was successful.
 const publishedPlans = new Map();
 async function verifiedOffer(env,quote){
-  const key = JSON.stringify([env.RAZORPAY_KEY_ID,quote.providerId,quote.interval,quote.amountMinor]);
+  const key = JSON.stringify([env.RAZORPAY_KEY_ID,quote.providerId,quote.interval,quote.amountMinor,quote.regularAmountMinor]);
   const item=publishedPlans.get(key);
   if(item && item.until>Date.now())return item.valid;
   let valid=false;
@@ -98,9 +101,9 @@ export async function trialPlans(env) {
   return options.filter(Boolean);
 }
 
-function chargePeriod(sub, payment, checkout) {
+function chargePeriod(env, sub, payment, checkout) {
   if (!ids.payment.test(payment?.id || "") || payment.status !== "captured" || payment.captured===false || payment.currency !== "INR" ||
-      payment.amount !== checkout.amount_minor || sub.quantity !== 1 || sub.plan_id !== checkout.provider_plan_id) return null;
+      payment.amount !== expectedCharge(env,checkout,sub) || sub.quantity !== 1 || sub.plan_id !== checkout.provider_plan_id) return null;
   const {current_start:start,current_end:end} = sub;
   if(checkout.trial_end && (start<checkout.trial_end || Date.now()<checkout.trial_end*1000))return null;
   const maximum = periods[checkout.billing_interval].maximumDays * day;
@@ -141,7 +144,7 @@ export function onlineBilling(env,{HttpError,json,license,origin,fetcher=(url,op
     }
   }
   const sameTerms=(p,b)=>p && p.planId===b.planId && p.amountMinor===b.amountMinor &&
-    p.interval===b.interval && p.cycles===b.cycles;
+    p.interval===b.interval && p.cycles===b.cycles && (p.regularAmountMinor===undefined || (p.regularAmountMinor===b.regularAmountMinor && p.introCycles===b.introCycles && p.paymentMethods.includes(b.paymentMethod)));
   const changeable=access=>checkoutEnabled && !env._pilot && !['internal',pilotId].includes(access.plan_id)
     && access.workspace_status==='active' && (!!quoteFor(env,access)||(catalogEnabled(env)&&access.plan_id===FREE_TRIAL));
   const maySelect=(access,row)=>changeable(access) && access.plan_id!==FREE_TRIAL && access.status==='active' && access.expires_at>Date.now() &&
@@ -181,7 +184,7 @@ export function onlineBilling(env,{HttpError,json,license,origin,fetcher=(url,op
       canSelect:maySelect(access,row),quote:quote ? {planId:quote.planId,name:quote.name,amountMinor:quote.amountMinor,interval:quote.interval,cycles:quote.cycles} : null,
       canStart:Boolean(checkoutEnabled && (quote&&!isLaunch(quote.planId)||plans.length) && canPay(access) && (!row || terminal.has(row.status))),
       subscription:row ? {id:row.id,reference:row.provider_id,planId:row.plan_id,status:row.status,paidThrough:row.paid_through,
-        amountMinor:row.amount_minor,interval:row.billing_interval,cycles:row.billing_cycles,
+        amountMinor:row.amount_minor,interval:row.billing_interval,cycles:row.billing_cycles,...checkoutTerms(row),
         trialEnd:row.trial_end||null,
         canCancel:["active","authenticated","created","pending","halted"].includes(row.status) && !row.cancel_scheduled,
         cancellationScheduled:row.cancel_scheduled === 1,
@@ -197,7 +200,7 @@ export function onlineBilling(env,{HttpError,json,license,origin,fetcher=(url,op
     if(!sub?.checkoutUrl || !ids.subscription.test(sub.reference||''))
       throw new HttpError(409,"Check your payment status in Billing before continuing.");
     return json({keyId:env.RAZORPAY_KEY_ID,id:sub.id,subscriptionId:sub.reference,
-      planId:sub.planId,amountMinor:sub.amountMinor,interval:sub.interval,cycles:sub.cycles});
+      planId:sub.planId,amountMinor:sub.amountMinor,interval:sub.interval,cycles:sub.cycles,...(sub.introCycles?{introCycles:sub.introCycles,regularAmountMinor:sub.regularAmountMinor}:{})});
   }
   async function confirm(user,body){
     enabled();
@@ -271,10 +274,12 @@ export function onlineBilling(env,{HttpError,json,license,origin,fetcher=(url,op
     // Keep an ambiguous creation reserved. A signed event can reconcile the checkout via its note.
     try {
       // No start_at or trial period. The first billing cycle is due at checkout.
-      const created = await provider("subscriptions",{plan_id:quote.providerId,total_count:quote.cycles,quantity:1,
-        expire_by:Math.floor(now/1000)+2*day,customer_notify:true,notes:{relaydesk_checkout_id:id}});
+      const offerId=quote.introCycles?offerIds(env,quote.planId)?.[accepted.paymentMethod]:null;
+      if(quote.introCycles&&!offerId)throw new HttpError(409,"Choose an eligible payment method.");
+      const created = await provider("subscriptions",{plan_id:quote.providerId,total_count:quote.cycles,quantity:1,...(offerId?{offer_id:offerId}:{}),
+        expire_by:Math.floor(now/1000)+2*day,customer_notify:true,notes:{relaydesk_checkout_id:id,...(offerId?{relaydesk_offer_id:offerId,relaydesk_payment_method:accepted.paymentMethod}:{})}});
       const link = razorpayCheckoutUrl(created.short_url);
-      if (!ids.subscription.test(created.id || "") || created.plan_id !== quote.providerId ||
+      if (!ids.subscription.test(created.id || "") || created.plan_id !== quote.providerId || (offerId&&created.offer_id!==offerId) ||
           (created.quantity!=null && created.quantity!==1) || (created.total_count!=null && created.total_count!==quote.cycles) || (env._pilot && (created.total_count!==1 || created.quantity!==1)) || !link)
         throw new HttpError(502,"Razorpay returned an invalid checkout.");
       await statement(`UPDATE razorpay_subscriptions SET provider_id=?,checkout_url=?,
@@ -389,13 +394,15 @@ export function onlineBilling(env,{HttpError,json,license,origin,fetcher=(url,op
     const canRecover=page===0 && !row.cancel_scheduled && ["pending","halted"].includes(row.status)
       && access.workspace_status==="active" && ["active","trialing","past_due"].includes(access.status)
       && row.plan_id===access.plan_id && Number(access.revision)===row.license_revision;
+    const linked=linkedCheckout(row);
+    const providerSub=linked?await provider("subscriptions/"+row.provider_id):null;
     const invoices=[];
     for(const inv of collection.items.slice(0,100)){
       if(inv?.subscription_id!==row.provider_id || !/^inv_[a-zA-Z0-9]+$/.test(inv.id) ||
         !["issued","paid","partially_paid","cancelled","expired"].includes(inv.status) ||
         inv.currency!=="INR" || !Number.isSafeInteger(inv.amount) || inv.amount<=0)continue;
       const due=Number.isSafeInteger(inv.amount_due)&&inv.amount_due>=0&&inv.amount_due<=inv.amount?inv.amount_due:null;
-      const recoverable=canRecover && inv.status==="issued" && inv.amount===row.amount_minor && due===inv.amount &&
+      const recoverable=canRecover && inv.status==="issued" && (linked?providerSub?.id===row.provider_id&&providerSub.plan_id===row.provider_plan_id&&providerSub.current_start===inv.billing_start&&providerSub.current_end===inv.billing_end&&inv.amount===expectedCharge(env,row,providerSub):inv.amount===row.amount_minor) && due===inv.amount &&
         !inv.payment_id && !inv.amount_paid && (inv.expire_by==null || time(inv.expire_by)>Date.now());
       invoices.push({id:inv.id,number:typeof inv.invoice_number==="string"&&inv.invoice_number.trim()?inv.invoice_number.slice(0,80):inv.id,
         subscription:row.provider_id,plan:row.plan_id,company:access.workspace_name,status:inv.status,amount:inv.amount,due,
@@ -415,14 +422,15 @@ export function onlineBilling(env,{HttpError,json,license,origin,fetcher=(url,op
         !ids.subscription.test(inv.subscription_id||"")||!ids.payment.test(inv.payment_id||"")||
         !/^inv_[A-Za-z0-9]+$/.test(inv.id)||!Number.isSafeInteger(inv.billing_start)||!Number.isSafeInteger(inv.billing_end))return false;
     const row=await statement("SELECT * FROM razorpay_subscriptions WHERE mode=? AND provider_id=?",mode,inv.subscription_id).first();
-    if(!row || (workspace && row.workspace_id!==workspace) || row.plan_id===pilotId || row.amount_minor!==inv.amount ||
+    if(!row || (workspace && row.workspace_id!==workspace) || row.plan_id===pilotId || (!linkedCheckout(row)&&row.amount_minor!==inv.amount) ||
        ["cancelled","expired","review"].includes(row.status) || inv.billing_start>Math.floor(Date.now()/1000) ||
        inv.billing_end*1000<=Math.max(Date.now(),row.paid_through))return false;
     const [sub,payment]=await Promise.all([provider("subscriptions/"+row.provider_id),provider("payments/"+inv.payment_id)]);
     if(sub.id!==row.provider_id||!["active","completed","pending","halted"].includes(sub.status)||
        sub.plan_id!==row.provider_plan_id||payment.id!==inv.payment_id||payment.invoice_id!==inv.id||
        payment.captured!==true||payment.amount_refunded||payment.status!=="captured")return false;
-    const cycleEnd=chargePeriod({...sub,current_start:inv.billing_start,current_end:inv.billing_end},payment,row);
+    if(linkedCheckout(row)&&(sub.current_start!==inv.billing_start||sub.current_end!==inv.billing_end))return false;
+    const cycleEnd=chargePeriod(env,{...sub,current_start:inv.billing_start,current_end:inv.billing_end},payment,row);
     if(!cycleEnd)return false;
     const statements=[
       statement("INSERT OR IGNORE INTO razorpay_events (mode,id,event_type,checkout_id,payment_id,event_at) VALUES (?,?,'invoice.paid',?,?,?)",
@@ -450,7 +458,7 @@ export function onlineBilling(env,{HttpError,json,license,origin,fetcher=(url,op
     }
     const list=await provider("invoices?subscription_id="+row.provider_id+"&count=100");
     if(!Array.isArray(list.items))throw new HttpError(502,"Could not verify payments.");
-    const latest=list.items.filter(i=>i?.subscription_id===row.provider_id && i.status==="paid" && i.amount===row.amount_minor &&
+    const latest=list.items.filter(i=>i?.subscription_id===row.provider_id && i.status==="paid" && (linkedCheckout(row)||i.amount===row.amount_minor) &&
       Number.isSafeInteger(i.billing_end) && i.billing_end*1000>Math.max(Date.now(),row.paid_through)).sort((a,b)=>b.billing_end-a.billing_end)[0];
     if(latest)await settledInvoice(latest,"check:"+latest.id,Math.floor(Date.now()/1000),user.workspaceId);
     return status(user);
@@ -477,7 +485,7 @@ export function onlineBilling(env,{HttpError,json,license,origin,fetcher=(url,op
         AND MAX(?,COALESCE((SELECT SUM(amount_minor) FROM razorpay_refunds WHERE mode=? AND payment_id=?),0))<?`,
         checkout.plan_id,cycleEnd,now,receipt,checkout.workspace_id,cycleEnd,now,checkout.plan_id,now,checkout.plan_id,
         checkout.amount_minor,checkout.billing_interval,checkout.workspace_id,checkout.workspace_id,checkout.workspace_id,
-        checkout.id,cycleEnd,mode,paymentId,receipt,Number(payment.amount_refunded || 0),mode,paymentId,checkout.amount_minor),
+        checkout.id,cycleEnd,mode,paymentId,receipt,Number(payment.amount_refunded || 0),mode,paymentId,payment.amount),
       statement(`UPDATE razorpay_subscriptions SET license_revision=license_revision+1,paid_through=?
         WHERE id=? AND EXISTS (SELECT 1 FROM workspace_subscriptions WHERE workspace_id=? AND change_id=?)`,
         cycleEnd,checkout.id,checkout.workspace_id,receipt),
@@ -525,7 +533,7 @@ export function onlineBilling(env,{HttpError,json,license,origin,fetcher=(url,op
     if(checkout.trial_end && !terminal.has(sub.status) &&
        (sub.start_at!==checkout.trial_end || sub.quantity!==1))return json({received:true});
     const isCharge = event.event === "subscription.charged";
-    const cycleEnd = isCharge ? chargePeriod(sub,payment,checkout) : null;
+    const cycleEnd = isCharge ? chargePeriod(env,sub,payment,checkout) : null;
     const paymentId = ids.payment.test(payment?.id || "") ? payment.id : null;
     const eventType = isCharge && !cycleEnd ? "subscription.charge_review" : event.event;
     const statements = [

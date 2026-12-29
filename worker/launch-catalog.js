@@ -33,7 +33,7 @@ export const catalogSql = (env,launch=false,alias='') => {
 export const launchReservationSql = "plan_id IN ("+launchPlansSql+") AND (paid_through>0 OR status NOT IN ('cancelled','completed','expired'))";
 export function campaignActive(env,now=Date.now()) {
  const start=Date.parse(env.RELAYDESK_LAUNCH_START||'');
- return catalogEnabled(env)&&Number.isFinite(start)&&now>=start&&now<start+60*86400000;
+ return catalogEnabled(env)&&Number.isFinite(start)&&now>=start&&now<(env.RELAYDESK_LINKED_OFFERS_ENABLED==='true'?Date.parse('2027-03-31T23:59:00+05:30'):start+60*86400000);
 }
 export async function launchOfferAvailable(env) {
  if(!campaignActive(env))return false;
