@@ -7,6 +7,16 @@ preview_urls = false
 keep_vars = true
 routes = [{ pattern = "support.printnexas.com", custom_domain = true }]
 
+[placement]
+mode = "smart"
+
+[assets]
+directory = "./dist/public-assets"
+binding = "ASSETS"
+run_worker_first = false
+html_handling = "none"
+not_found_handling = "none"
+
 [vars]
 AUTH_MODE = "password"
 REALTIME_WARM_IDLE_SECONDS = "60"

@@ -56,8 +56,10 @@ function quoteFor(env, license) {
       if(!env._pilot || license.plan_id!==pilotId || providerId!==pilotProvider || license.price_minor!==100 || license.billing_interval!=='month')return null;
       return {planId:pilotId,name:license.plan_name,providerId,amountMinor:100,interval:'month',cycles:1};
     }
+    const launch=/^(starter|team|business)_launch_(month|year)_v2$/.test(license.plan_id);
+    const cycles=launch?(license.billing_interval==='month'?3:1):period.cycles;
     return {planId:license.plan_id, name:license.plan_name, providerId,
-      amountMinor:license.price_minor, interval:license.billing_interval, cycles:period.cycles};
+      amountMinor:license.price_minor, interval:license.billing_interval, cycles};
   } catch { return null; }
 }
 

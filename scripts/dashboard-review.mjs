@@ -6,12 +6,13 @@ import {resolve,dirname,isAbsolute} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {validatePreviewResources,validatePreviewSecrets,validatePreviewBuildBranch,executePreview} from './preview-environment.mjs';
 import {inspectRelease} from './release-audit.mjs';
+import {readAdminStaticAssets} from './admin-static-assets.mjs';
 const projectRoot=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 export const previewWorker='relaydesk-preview-3c7bd3fb';
 export const reviewBaseCommit='141db10c779e9ac913051af5b0a78488960d9225';
 export const normalizedHash=value=>createHash('sha256').update(value.replace(/\r\n/g,'\n')).digest('hex');
 export async function checkReviewSource(root=projectRoot){
- const manifest=JSON.parse(await readFile(resolve(root,'docs/releases/dashboard-review-2.5.51.json'),'utf8'));
+ const manifest=JSON.parse(await readFile(resolve(root,'docs/releases/dashboard-review-pricing-assets-candidate.json'),'utf8'));
  assert.equal(manifest.schemaVersion,2,'Unsupported review manifest');assert.equal(manifest.baseCommit,reviewBaseCommit,'Unexpected review base');
  assert.equal(manifest.dashboard,'2.5.51');assert.equal(manifest.agent,'2.6.21');assert.ok(Array.isArray(manifest.files)&&manifest.files.length>100,'Incomplete review source manifest');
  const paths=new Set();for(const file of manifest.files){assert.ok(typeof file.path==='string'&&!isAbsolute(file.path)&&!file.path.split(/[\\/]/).includes('..')&&!paths.has(file.path),'Invalid source path');assert.match(file.sha256,/^[a-f0-9]{64}$/);paths.add(file.path);assert.ok(['text-lf','bytes'].includes(file.encoding),'Unknown source encoding');const data=await readFile(resolve(root,file.path));assert.equal(file.encoding==='bytes'?createHash('sha256').update(data).digest('hex'):normalizedHash(data.toString('utf8')),file.sha256,'Review source differs: '+file.path+'. Use a fresh copy of the reviewed release baseline.');}
@@ -42,7 +43,7 @@ export async function deployReview({root=projectRoot,stateDirectory,run,fetcher=
  const productionConfig=await readFile(resolve(root,'wrangler.toml'));
  const origin=await executePreview(resources,secrets,{root,run});
  assert.ok(productionConfig.equals(await readFile(resolve(root,'wrangler.toml'))),'The production configuration changed unexpectedly');
- assets=assets||(await import(pathToFileURL(resolve(root,'dist/server/admin-ui-assets.js')).href+'?review='+Date.now())).adminUiAssets;
+ assets=assets||await readAdminStaticAssets(resolve(root,'dist/public-assets'));
  let verifiedAssets;try{verifiedAssets=await verifyPreviewAssets(origin,assets,fetcher)}catch(error){throw Error('Staging upload completed at '+origin+', but served-asset verification failed: '+error.message+'. Preserve the saved setup and keys; do not regenerate them. Production was not targeted.')}
  const report={schemaVersion:1,checkedAt:new Date().toISOString(),dashboard:'2.5.51',agent:'2.6.21',applicationCommit:audit.checkout.head,applicationTree:audit.checkout.tree,baseCommit:reviewBaseCommit,origin,workerName:resources.workerName,resourceName:resources.resourceName,databaseId:resources.databaseId,migrationCount:audit.migrations.count,verifiedAssets,scope:'Staging upload and served console assets verified. Production was not targeted. No owner, device, password, migration or key was created or changed by this runner.'};
  await mkdir(resolve(root,'.relaydesk-preview'),{recursive:true,mode:0o700});await writeFile(resolve(root,'.relaydesk-preview/review-report.json'),JSON.stringify(report,null,2)+'\n',{mode:0o600});return report;

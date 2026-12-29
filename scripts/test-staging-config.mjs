@@ -11,6 +11,7 @@ for(const alter of [
  c=>c.vars.PUBLIC_SIGNUP_ENABLED='true',
  c=>c.vars.RESEND_API_KEY='unexpected-key',
  c=>c.account_id='unexpected-account',
+ c=>c.assets.directory='dist/server',
  c=>c.env={production:{}}
 ]){const changed=structuredClone(valid);alter(changed);assert.throws(()=>assertStagingConfig(changed));}
 assert.doesNotThrow(()=>assertStagingConfig(valid));

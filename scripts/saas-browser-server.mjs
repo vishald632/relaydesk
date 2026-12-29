@@ -2,6 +2,9 @@ import {createHmac} from 'node:crypto';
 import {createServer} from 'node:http';
 import {env,owner,b,sqlite,request as fixtureRequest} from './test-saas.mjs';
 import worker from '../dist/server/index.js';
+import {fixtureAdminAssetBinding} from './admin-static-assets.mjs';
+import {resolve} from 'node:path';
+env.ASSETS=fixtureAdminAssetBinding(resolve(import.meta.dirname,'../dist/public-assets'));
 // Explicit local-only trial exercise. No real provider requests leave this fixture.
 const fixtureWebhookKey=Buffer.alloc(32,71);let fixtureEvent=0,fixtureMail=0;
 const trialEmails=[];const nativeFetch=globalThis.fetch;

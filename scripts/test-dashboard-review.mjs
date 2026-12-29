@@ -10,7 +10,7 @@ const assets={'/console-assets/a.js':{body:'console.log("review")'},'/console-as
 const fetcher=async url=>new Response(url===resources.origin+'/'?'home':assets[new URL(url).pathname]?.body||'missing',{status:url===resources.origin+'/'||assets[new URL(url).pathname]?200:404});
 try{
  for(const file of manifest.files){await mkdir(resolve(workspace,file.path,'..'),{recursive:true});await cp(resolve(root,file.path),resolve(workspace,file.path))}
- await cp(resolve(root,'docs/releases'),resolve(workspace,'docs/releases'),{recursive:true});await cp(resolve(root,'dist/server'),resolve(workspace,'dist/server'),{recursive:true});
+ await cp(resolve(root,'docs/releases'),resolve(workspace,'docs/releases'),{recursive:true});await cp(resolve(root,'dist/server'),resolve(workspace,'dist/server'),{recursive:true});await cp(resolve(root,'dist/public-assets'),resolve(workspace,'dist/public-assets'),{recursive:true});
  await cp(resolve(root,'agent/windows-native/release-gates.json'),resolve(workspace,'agent/windows-native/release-gates.json'));
  assert.equal((await checkReviewSource(workspace)).dashboard,'2.5.51');const pkg=await readFile(resolve(workspace,'package.json'),'utf8');await writeFile(resolve(workspace,'package.json'),pkg.replace(/\n/g,'\r\n'));await checkReviewSource(workspace);assert.equal(normalizedHash('a\r\nb'),normalizedHash('a\nb'));await writeFile(resolve(workspace,'package.json'),pkg);
  const directory=resolve(workspace,'saved/.relaydesk-preview');await mkdir(directory,{recursive:true});await writeFile(resolve(directory,'resources.json'),JSON.stringify(resources));await writeFile(resolve(directory,'secrets.json'),JSON.stringify(secrets));const before=await readFile(resolve(directory,'secrets.json'));

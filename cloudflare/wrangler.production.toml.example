@@ -2,6 +2,16 @@ name = "relaydesk-control-plane"
 main = "dist/server/index.js"
 compatibility_date = "2026-10-05"
 
+[placement]
+mode = "smart"
+
+[assets]
+directory = "./dist/public-assets"
+binding = "ASSETS"
+run_worker_first = false
+html_handling = "none"
+not_found_handling = "none"
+
 # Configure these as Worker secrets/variables rather than committing values:
 # REALTIME_SFU_APP_ID, REALTIME_SFU_BEARER_TOKEN
 # REALTIME_TURN_KEY_ID, REALTIME_TURN_API_TOKEN

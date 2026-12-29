@@ -1,5 +1,6 @@
 import { build as viteBuild } from "vite";
-import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { stageAdminStaticAssets } from "./admin-static-assets.mjs";
+import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
@@ -58,25 +59,4 @@ await writeFile(
     .join("\n") + "\n",
 );
 
-const adminAssets = {};
-async function embedDirectory(directory, prefix = "") {
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
-    const absolute = resolve(directory, entry.name);
-    if (entry.isDirectory()) await embedDirectory(absolute, relative);
-    else if (!entry.name.endsWith(".map")) {
-      const extension = entry.name.split(".").pop();
-      const contentType = extension === "js" ? "text/javascript; charset=utf-8"
-        : extension === "css" ? "text/css; charset=utf-8"
-          : extension === "svg" ? "image/svg+xml"
-            : "application/octet-stream";
-      adminAssets[`/console-assets/${relative}`] = { contentType, body: await readFile(absolute, "utf8") };
-    }
-  }
-}
-await embedDirectory(adminUi);
-const adminIndex = await readFile(resolve(adminUi, "index.html"), "utf8");
-adminAssets["/console"] = { contentType: "text/html; charset=utf-8", body: adminIndex };
-adminAssets["/console/"] = adminAssets["/console"];
-adminAssets["/admin"] = adminAssets["/console"];
-await writeFile(resolve(output, "admin-ui-assets.js"), `export const adminUiAssets = ${JSON.stringify(adminAssets)};\n`);
+await stageAdminStaticAssets({adminUi,output,publicDir:resolve(root,"dist/public-assets")});

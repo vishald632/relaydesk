@@ -4332,7 +4332,12 @@ async function router(request, env, ctx) {
   if (pathname === "/api/admin/security/password-link" && request.method === "POST") return createPasswordLink(request,env,await requireAdmin(request,env));
   if (pathname === "/api/admin/security/password" && request.method === "GET") { const user=await requireAdmin(request,env);return json({email:user.email,configured:!!user.technician?.password_hash,role:user.role}); }
   if (pathname === "/console" || pathname === "/console/") return redirect(`/admin${url.search}`);
-  if (pathname.startsWith("/console-assets/")) {const asset=adminUiAsset(pathname);if(asset)return asset;}
+  if (pathname.startsWith("/console-assets/")) {
+    // Cloudflare normally serves matching public assets before invoking us.
+    // Keep the binding fallback scoped to GET/HEAD and never serve the HTML shell here.
+    if (["GET","HEAD"].includes(request.method) && pathname.startsWith("/console-assets/assets/") && env.ASSETS) return env.ASSETS.fetch(request);
+    throw new HttpError(404,"Console asset not found.");
+  }
   if (pathname === "/admin") {
     const local=await localPasswordSession(request,env);
     if(local){if(env.ADMIN_MFA_REQUIRED==='true'&&(local.platformAdmin||local.role==='administrator')&&!local.totpEnabled)return redirect('/account/mfa');return adminUiAsset("/admin");}

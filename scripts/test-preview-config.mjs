@@ -29,7 +29,7 @@ assert.equal(config.vars,undefined);assert.equal(config.d1_databases,undefined);
 const workspace=await mkdtemp(resolve(tmpdir(),'relaydesk-preview-test-'));
 try{
  // A disposable copy exercises real build/migration inspection and key-file cleanup.
- for(const directory of ['worker','dist/server','drizzle','docs/releases'])await cp(resolve(root,directory),resolve(workspace,directory),{recursive:true});
+ for(const directory of ['worker','dist/server','dist/public-assets','drizzle','docs/releases'])await cp(resolve(root,directory),resolve(workspace,directory),{recursive:true});
  for(const file of ['package.json','package-lock.json','wrangler.toml','agent/windows-native/Directory.Build.props','agent/windows-native/release-gates.json']){await mkdir(resolve(workspace,file,'..'),{recursive:true});await cp(resolve(root,file),resolve(workspace,file));}
  const names=(await inspectRelease(workspace)).migrations.migrations.map(row=>row.file);
  let commands=[],secretPaths=[],fail=false,migrations=names,dbId=state.databaseId;

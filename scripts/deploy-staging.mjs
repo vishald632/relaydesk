@@ -14,6 +14,7 @@ const placeholderDatabase='00000000-0000-4000-8000-000000000035';
 
 export function stagingConfig(state){
   const config={name:state.name,main:'dist/server/index.js',compatibility_date:'2026-10-05',account_id:account,workers_dev:true,preview_urls:false,routes:[],
+    assets:{directory:'dist/public-assets',binding:'ASSETS',run_worker_first:false,html_handling:'none',not_found_handling:'none'},
     vars:{AUTH_MODE:'password',REALTIME_WARM_IDLE_SECONDS:'60',PUBLIC_SIGNUP_ENABLED:'false',ADMIN_MFA_REQUIRED:'false',PUBLIC_SIGNUP_PLAN_ID:'starter',...(state.url?{PUBLIC_APP_URL:state.url}:{})},
     d1_databases:[{binding:'DB',database_name:state.name,database_id:state.databaseId||placeholderDatabase,migrations_dir:'drizzle'}],
     r2_buckets:[{binding:'BUCKET',bucket_name:state.name}],
@@ -26,6 +27,7 @@ export function stagingConfig(state){
 export function assertStagingConfig(c){
   const fail=()=>{throw Error('Staging isolation check failed. No deployment is allowed.');};
   if(!/^relaydesk-staging-2535-[a-f0-9]{8}$/.test(c.name)||c.account_id!==account||c.routes?.length!==0||!c.workers_dev||c.preview_urls!==false||c.env)fail();
+  if(c.assets?.directory!=='dist/public-assets'||c.assets?.binding!=='ASSETS'||c.assets?.run_worker_first!==false||c.assets?.html_handling!=='none'||c.assets?.not_found_handling!=='none')fail();
   const db=c.d1_databases?.[0],bucket=c.r2_buckets?.[0];
   if(c.d1_databases?.length!==1||db.binding!=='DB'||db.database_name!==c.name||db.database_id===productionDatabase||!/^[a-f0-9-]{36}$/.test(db.database_id)||db.migrations_dir!=='drizzle')fail();
   if(c.r2_buckets?.length!==1||bucket.binding!=='BUCKET'||bucket.bucket_name!==c.name)fail();
