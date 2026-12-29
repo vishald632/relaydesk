@@ -259,6 +259,49 @@ body{font-family:system-ui,sans-serif}
 @media(prefers-reduced-motion:reduce){.land svg,.tiers article{transition:none}.tiers article:hover .land svg{transform:none}}
 `;
 
+const billingStyle=`
+.billing-page{padding:56px 0 48px;max-width:1140px}
+.billing-hero{text-align:center;margin:0 auto 26px;max-width:760px}
+.billing-hero h1{font-size:clamp(35px,4.6vw,59px);letter-spacing:-.055em;line-height:1.07}
+.billing-hero h1 em{color:var(--accent)}
+.billing-hero p{font-size:15px;margin:16px 0 0}
+.billing-switch{margin:0;min-width:0;border:0;padding:0}
+.billing-toggle{display:flex;width:max-content;max-width:100%;margin:0 auto 30px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:4px;gap:4px}
+.billing-toggle label{display:block;text-align:center;min-width:118px;padding:10px 18px;border-radius:8px;font-weight:650;font-size:14px;cursor:pointer;color:var(--muted)}
+#billing-month:checked~.billing-toggle label[for=billing-month],#billing-year:checked~.billing-toggle label[for=billing-year]{background:var(--surface);color:var(--accent);box-shadow:0 2px 7px #25204414}
+#billing-month:focus-visible~.billing-toggle label[for=billing-month],#billing-year:focus-visible~.billing-toggle label[for=billing-year]{outline:2px solid var(--accent);outline-offset:2px}
+.billing-panel{display:none}
+#billing-month:checked~#billing-panel-month,#billing-year:checked~#billing-panel-year{display:block}
+.billing-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.billing-card{padding:24px;min-width:0;box-shadow:0 8px 28px #28214c08;overflow:visible}
+.billing-card.featured{border:2px solid var(--accent);padding:23px;background:linear-gradient(180deg,var(--soft),var(--surface) 155px);box-shadow:0 12px 30px #5040bd20}
+.billing-card-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.billing-card-top h3{font-size:24px;letter-spacing:-.04em}
+.billing-recommended,.billing-discount{display:inline-block;border-radius:30px;background:var(--soft);color:var(--accent);padding:3px 8px;font-size:11px;font-weight:700;white-space:nowrap}
+.billing-description{font-size:13px;margin:6px 0 0}
+.billing-price-block{min-height:142px;margin:12px 0 10px}
+.billing-card .plan-price{font-size:clamp(28px,3vw,40px);letter-spacing:-.055em;margin:0 0 3px}
+.billing-card .plan-price small{font-size:13px;color:var(--muted)}
+.billing-regular{font-size:13px;color:var(--muted);display:flex;align-items:center;flex-wrap:wrap;gap:4px}
+.billing-regular small{font-size:inherit}
+.billing-card .plan-sub{font-size:12px;line-height:1.5;margin:8px 0 0}
+.billing-card .btn{margin:0;justify-content:center;width:100%;min-height:45px}
+.billing-limits{margin:22px 0 0;padding:16px 0;border-block:1px solid var(--line);display:grid;gap:10px}
+.billing-limits div{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13px}
+.billing-limits dt{color:var(--muted)}
+.billing-limits dd{margin:0;font-weight:700;font-variant-numeric:tabular-nums}
+.billing-card .bullet-list{margin:17px 0 0;gap:9px}
+.billing-card .bullet-list li{font-size:13px}
+.billing-card .bullet-list svg{width:17px;height:17px}
+.billing-comparison{margin:22px 0 0;border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:16px 20px}
+.billing-comparison summary{color:var(--accent);cursor:pointer;font-size:14px;font-weight:650}
+.billing-comparison .table-wrap{margin:14px 0 0}
+.billing-offer{margin:22px 0 0;font-size:13px}
+.billing-page .pricing-note{font-size:13px;margin:18px auto 0}
+@media(max-width:900px){.billing-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:650px){.billing-page{padding-top:36px}.billing-grid{grid-template-columns:1fr}.billing-card{padding:22px}.billing-card.featured{padding:21px}.billing-price-block{min-height:0;margin-bottom:16px}.billing-toggle label{min-width:108px}.billing-card .plan-price{font-size:36px}}
+`;
+
 const finderScript=String.raw`;(function setupFinder(){
  const controls=document.querySelector('.sizing');
  if(!controls)return;
@@ -313,8 +356,32 @@ function sizingField(id,name,iconName){
 function pricingPage(plans,offer){
  if(plans.some(p=>isNewPlan(p.id))){
   const tiers=['starter','team','business'];
-  const cards=interval=>'<div class="pricing-grid">'+tiers.map((tier,i)=>{const regular=plans.find(p=>p.id===tier+'_regular_'+interval+'_v2'),promo=plans.find(p=>p.id===tier+'_launch_'+interval+'_v2');if(!regular)return '';return '<article class="plan'+(i===1?' featured':'')+'"><h3>'+escape(tier[0].toUpperCase()+tier.slice(1))+'</h3><div class="plan-price">'+priceText(promo||regular)+'</div><p class="plan-sub">'+(promo?escape(offerTerms(offer,promo))+' · Regular '+priceText(regular):'Regular price')+'</p>'+limits(regular)+'<p>'+regular.concurrent+' concurrent session'+(regular.concurrent===1?'':'s')+'</p><ul class="bullet-list">'+highlights(regular,plans,false).map(k=>'<li>'+icon('check')+escape(labels[k])+'</li>').join('')+'</ul>'+planAction(regular,offer,i!==1)+'</article>'}).join('')+'</div>';
-  return intro('PLANS &amp; PRICING','Remote support for <em>every team.</em>',offer?.freeTrial?'Start with seven days free, up to five devices. No card or automatic payment required.':'Choose a workspace subscription.')+'<section class="wrap page-section"><h2>Monthly plans</h2>'+cards('month')+'<br><h2>Annual plans</h2>'+cards('year')+(plans.some(p=>isLaunch(p.id))?'<p class="notice">Launch offer: first 100 paying businesses or 60 days, whichever comes first. Subject to availability at checkout. No automatic switch to a higher price; approve a new regular-price term separately.</p>':'')+billingSummary(offer)+'</section>'+closing();
+  const descriptions=['For independent IT professionals','For small IT support teams','For growing service desks'];
+  const selectPlans=interval=>tiers.map(tier=>{
+   const regular=plans.find(p=>p.id===tier+'_regular_'+interval+'_v2');
+   const promo=plans.find(p=>p.id===tier+'_launch_'+interval+'_v2');
+   return regular?{tier,regular,promo}:null;
+  }).filter(Boolean);
+  const available=['month','year'].filter(interval=>selectPlans(interval).length);
+  const card=({tier,regular,promo})=>{
+   const i=tiers.indexOf(tier),featured=tier==='team',period=regular.interval==='year'?'year':'month';
+   const discount=promo&&regular.price>0&&promo.currency===regular.currency&&promo.price>=0&&promo.price<regular.price?Math.floor((regular.price-promo.price)*100/regular.price):0;
+   return `<article class="plan billing-card${featured?' featured':''}">
+    <div class="billing-card-top"><h3>${escape(tier[0].toUpperCase()+tier.slice(1))}</h3>${featured?'<span class="billing-recommended">Recommended</span>':''}</div>
+    <p class="billing-description">${descriptions[i]}</p>
+    <div class="billing-price-block"><div class="plan-price">${priceText(promo||regular)}</div>
+    ${promo?'<div class="billing-regular">Regular '+priceText(regular)+(discount?' <span class="billing-discount">'+discount+'% off</span>':'')+'</div><p class="plan-sub">'+(period==='year'?'First year only':'First 3 monthly payments')+'; fresh consent for regular pricing.</p>':'<p class="plan-sub">Billed '+(period==='year'?'annually':'monthly')+' per workspace.</p>'}</div>
+    ${planAction(regular,offer,!featured)}
+    <dl class="billing-limits"><div><dt>Unattended devices</dt><dd>${escape(regular.devices.toLocaleString('en-IN'))}</dd></div><div><dt>Technician accounts</dt><dd>${escape(regular.technicians.toLocaleString('en-IN'))}</dd></div><div><dt>Concurrent sessions</dt><dd>${escape(regular.concurrent)}</dd></div></dl>
+    <ul class="bullet-list">${highlights(regular,plans,false).slice(0,6).map(k=>'<li>'+icon('check')+escape(labels[k])+'</li>').join('')}</ul>
+   </article>`;
+  };
+  const panel=interval=>{
+   const choices=selectPlans(interval),period=interval==='year'?'Annual':'Monthly';
+   const rows=publicFeatures.map(k=>'<tr><th scope="row">'+escape(labels[k])+'</th>'+choices.map(({regular:p})=>'<td>'+escape(includesFeature(p,k)?'Included':p.features?.[k]&&k==='recordingDownload'?'Existing recordings only, if permitted':'Not included')+'</td>').join('')+'</tr>').join('');
+   return '<section class="billing-panel" id="billing-panel-'+interval+'" aria-label="'+period+' plans"><div class="pricing-grid billing-grid">'+choices.map(card).join('')+'</div><details class="billing-comparison"><summary>Compare all '+period.toLowerCase()+' plan features</summary><div class="table-wrap" tabindex="0" role="region" aria-label="'+period+' feature comparison"><table class="comparison"><thead><tr><th scope="col">Workspace feature</th>'+choices.map(({tier})=>'<th scope="col">'+escape(tier[0].toUpperCase()+tier.slice(1))+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table></div></details></section>';
+  };
+  return '<section class="wrap billing-page"><header class="billing-hero"><h1>Remote support for <em>every team.</em></h1><p>'+(offer?.freeTrial?'Try RelayDesk for seven days on up to five devices. No card or automatic payment required.':'Choose a workspace subscription.')+'</p></header><fieldset class="billing-switch"><legend class="sr-only">Billing period</legend>'+available.map((interval,i)=>'<input class="sr-only billing-radio" type="radio" name="billing-period" id="billing-'+interval+'"'+(i===0?' checked':'')+'>').join('')+'<div class="billing-toggle">'+available.map(interval=>'<label for="billing-'+interval+'">'+(interval==='month'?'Monthly':'Annually')+'</label>').join('')+'</div>'+available.map(panel).join('')+'</fieldset>'+(plans.some(p=>isLaunch(p.id))?'<p class="notice billing-offer"><strong>Limited-time launch offer.</strong> First 100 paying businesses or 60 days, whichever comes first. Subject to availability at checkout. No automatic switch to a higher price; approve a new regular-price term separately.</p>':'')+billingSummary(offer)+'</section>'+closing();
  }
  const filters=publicFeatures.filter(k=>plans.some(p=>includesFeature(p,k))&&plans.some(p=>!includesFeature(p,k)));
  const cards=plans.map((p,i)=>{
@@ -388,7 +455,7 @@ export function productPage(path='/',plans=[],origin='https://support.printnexas
  const content=path==='/features'?featuresPage():path==='/pricing'?pricingPage(plans,offer):path==='/requirements'?requirementsPage():path==='/help'?helpPage():path==='/contact'?contactPage(contactEmail):home(plans,offer);
  const canonical=new URL(path,origin).href;
  const structured=JSON.stringify({'@context':'https://schema.org','@type':'SoftwareApplication',name:'RelayDesk',applicationCategory:'BusinessApplication',operatingSystem:'Windows 10/11 x64; web browser',url:new URL('/',origin).href,description:meta['/'][1]}).replace(/</g,'\\u003c');
- return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f5f7fb"><title>'+title+'</title><meta name="description" content="'+description+'"><link rel="canonical" href="'+escape(canonical)+'"><meta property="og:type" content="website"><meta property="og:site_name" content="RelayDesk"><meta property="og:title" content="'+title+'"><meta property="og:description" content="'+description+'"><meta property="og:url" content="'+escape(canonical)+'"><meta name="twitter:card" content="summary"><link rel="icon" href="/relaydesk-icon.svg" type="image/svg+xml"><script>'+themeScript+'</script><style>'+css+(path==='/pricing'?priceStyle:'')+launchStyle+'\n.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}</style><script type="application/ld+json">'+structured+'</script></head><body>'+nav(path,offer)+'<main id="main">'+content+'</main>'+footer(contactEmail)+'<script>'+productScript+(path==='/pricing'?'\n'+finderScript:'')+'</script></body></html>';
+ return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f5f7fb"><title>'+title+'</title><meta name="description" content="'+description+'"><link rel="canonical" href="'+escape(canonical)+'"><meta property="og:type" content="website"><meta property="og:site_name" content="RelayDesk"><meta property="og:title" content="'+title+'"><meta property="og:description" content="'+description+'"><meta property="og:url" content="'+escape(canonical)+'"><meta name="twitter:card" content="summary"><link rel="icon" href="/relaydesk-icon.svg" type="image/svg+xml"><script>'+themeScript+'</script><style>'+css+(path==='/pricing'?priceStyle:'')+launchStyle+(path==='/pricing'?billingStyle:'')+'\n.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}</style><script type="application/ld+json">'+structured+'</script></head><body>'+nav(path,offer)+'<main id="main">'+content+'</main>'+footer(contactEmail)+'<script>'+productScript+(path==='/pricing'?'\n'+finderScript:'')+'</script></body></html>';
 }
 
 export function productSitemap(origin){return '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+productPaths.map(path=>'<url><loc>'+escape(new URL(path,origin).href)+'</loc></url>').join('')+'</urlset>';}
