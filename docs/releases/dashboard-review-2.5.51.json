@@ -1270,7 +1270,7 @@
     {
       "path": "scripts/test-account-email-runtime.mjs",
       "encoding": "text-lf",
-      "sha256": "be681d62060c340bf9a17a0ee92e082c55fcec74505b4ee433dbe9763f41480a"
+      "sha256": "afbad4d240eb87b3f1a28cd862c5741986eb3e2c6990b04d1daea5c8715494a3"
     },
     {
       "path": "scripts/test-account-email.mjs",
