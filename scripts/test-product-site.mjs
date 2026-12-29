@@ -62,6 +62,18 @@ const offer={autoPay:true,planIds:published.map(p=>p.id),plans:published.map(p=>
 for(const path of productPaths){
  const html=productPage(path,published,undefined,offer);
  assert.doesNotMatch(html,/free trial|start a trial|controlled rollout|Windows viewer/i);
+ const main=html.split('<main id="main">')[1].split('</main>')[0];
+ assert.match(main,/unattended/i,path);
+ assert.match(html,/<meta name="description" content="[^"]*unattended/i,path);
+ if(path==='/'){
+  assert.match(main,/<h1>Unattended <em>remote support[.]<\/em><\/h1>/);
+  assert.match(main,/href="#unattended"/);
+  assert.match(main,/id="unattended"/);
+  assert.ok(main.indexOf('Eight characters · Windows device')<main.indexOf('Six digits · Browser session'));
+  assert.match(main,/signed-in session/);
+  assert.match(main,/pause support/);
+  assert.match(main,/approve installation and ongoing access separately/);
+ }
  if(!['/','/pricing'].includes(path))continue;
  for(const p of published)assert.ok(html.includes('href="/signup?plan='+p.id+'"'));
  for(const price of ['₹599','₹1,499','₹5,999'])assert.ok(html.includes(price));
