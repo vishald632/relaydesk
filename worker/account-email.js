@@ -37,7 +37,13 @@ export async function trialSignupReadiness(env) {
 // The browser may suggest a catalog plan. Only this server offer authorizes a price.
 export async function publicTrialOffer(env) {
   const readiness=await trialSignupReadiness(env);
-  return readiness.enabled?readiness.plan:null;
+  if(!readiness.enabled)return null;
+  // Marketing consumes only actual verified checkout options, not a flag alone.
+  if(readiness.plan?.freeTrial&&env.RELAYDESK_LINKED_OFFERS_ENABLED==='true'){
+    const plans=await trialPlans(env).catch(()=>[]);
+    return {...readiness.plan,linkedPlanIds:plans.filter(p=>p.introCycles).map(p=>p.planId)};
+  }
+  return readiness.plan;
 }
 // Workers supports manual redirects. Never forward the API key to a redirect target.
 export function requestAccountEmail(env,payload,id){

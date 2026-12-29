@@ -113,10 +113,10 @@ async function init(){
  const order=await res.json();
  if(!expected||order.id!==expected){dashboard('review');return}
  const amount=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(order.amountMinor/100);
- const label=order.planId.charAt(0).toUpperCase()+order.planId.slice(1);
+ const label=order.planId.replace(/_v2$/,'').replaceAll('_',' ').replace(/^./,c=>c.toUpperCase());
  $('plan').textContent=label+' subscription';
  $('amount').textContent=amount+' due today';
- $('message').textContent=order.cycles===1?'One payment only.':'Renews at '+amount+' per '+order.interval+' for up to '+order.cycles+' payments including today. Manage renewal in Billing.';
+ $('message').textContent=order.introCycles?'First '+order.introCycles+' payment(s) at '+amount+', then '+new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(order.regularAmountMinor/100)+' per '+order.interval+' for the remaining authorized cycles. Cancel renewal in Billing.':order.cycles===1?'One payment only.':'Renews at '+amount+' per '+order.interval+' for up to '+order.cycles+' payments including today. Manage renewal in Billing.';
  const sdk=document.createElement('script');
  sdk.src='https://checkout.razorpay.com/v1/checkout.js';
  await new Promise((resolve,reject)=>{sdk.onload=resolve;sdk.onerror=reject;document.head.append(sdk)});
@@ -139,3 +139,4 @@ function unavailable(){
 init().catch(unavailable);
 </script></body></html>`;
 }
+

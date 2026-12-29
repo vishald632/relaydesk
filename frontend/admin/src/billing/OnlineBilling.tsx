@@ -9,7 +9,7 @@ const money=(minor:number,currency="INR")=>new Intl.NumberFormat("en-IN",{style:
 const date=(ms:number)=>new Intl.DateTimeFormat(undefined,{dateStyle:"medium",timeStyle:"short"}).format(ms);
 const checkout=(id:string)=>"/billing/checkout#"+encodeURIComponent(id);
 const title=(s:string)=>s.charAt(0).toUpperCase()+s.slice(1).replaceAll("_"," ");
-type Terms={planId:string;amountMinor:number;interval:string;cycles:number};
+type Terms={planId:string;amountMinor:number;interval:string;cycles:number;regularAmountMinor?:number;introCycles?:number;paymentMethods?:string[]};
 type Offer=Terms & {name:string;devices:number;accounts:number};
 type Order=Terms & {id:string;reference:string;status:string;paidThrough:number;checkoutUrl:string|null;canCancel:boolean;cancellationScheduled:boolean};
 type Payment={id:string;amount_minor:number;cycle_end:number;access_applied:number;refunded:number};
@@ -32,11 +32,12 @@ export function OnlineBilling({controller,active,refreshAccess,summary}:Props){
   const [compare,setCompare]=useState(false);
   const [choice,setChoice]=useState<Offer>();
   const [consent,setConsent]=useState(false);
+  const [paymentMethod,setPaymentMethod]=useState("");
   const [cancel,setCancel]=useState(false);
   const [bills,setBills]=useState<(InvoicePage & {page:number})|null>(null);
   const review=useRef<HTMLDivElement>(null);
   const {subscription:access,workspace,usage}=summary;
-  const reset=useCallback(()=>{setCancel(false);setChoice(undefined);setConsent(false);},[]);
+  const reset=useCallback(()=>{setCancel(false);setChoice(undefined);setConsent(false);setPaymentMethod("");},[]);
   useEffect(()=>{if(choice||cancel)review.current?.focus();},[choice,cancel]);
   useEffect(()=>{
     if(!controller||!active)return;
@@ -152,8 +153,8 @@ export function OnlineBilling({controller,active,refreshAccess,summary}:Props){
       {order&&!access.active&&<p><b>{planName(order.planId)} · {money(order.amountMinor)}</b> {order.status==="created"?
         "Checkout is open. To choose another plan, cancel this unpaid checkout first.":order.status==="pending"||order.status==="halted"?
         "Open invoices to check for a payment due.":"Waiting for payment confirmation. If you already paid, refresh the status before trying again."}</p>}
-      {renewal&&order&&<p>AutoPay renews at {money(order.amountMinor)} per {order.interval} for up to {order.cycles} payments including your first payment. You can stop renewal before the next charge.</p>}
-      {order&&order.status==="created"&&<p>{order.cycles===1?"One payment only.":"Due today, then "+money(order.amountMinor)+" per "+order.interval+" for up to "+order.cycles+" payments including today."}</p>}
+      {renewal&&order&&<p>AutoPay {order.introCycles&&order.regularAmountMinor?"includes "+order.introCycles+" introductory payments at "+money(order.amountMinor)+", then "+money(order.regularAmountMinor)+" per "+order.interval:"renews at "+money(order.amountMinor)+" per "+order.interval} for up to {order.cycles} payments including your first payment. You can stop renewal before the next charge.</p>}
+      {order&&order.status==="created"&&<p>{order.introCycles&&order.regularAmountMinor?"First "+order.introCycles+" payments at "+money(order.amountMinor)+", then "+money(order.regularAmountMinor)+" per "+order.interval+".":order.cycles===1?"One payment only.":"Due today, then "+money(order.amountMinor)+" per "+order.interval+" for up to "+order.cycles+" payments including today."}</p>}
       <div className="bill-actions">
         {access.active&&<a className="button primary" href="/app/devices">Go to devices</a>}
         {order?.checkoutUrl&&!disabled&&!data?.needsReview&&<a className="button primary" href={checkout(order.id)}>Continue to Razorpay</a>}
@@ -181,6 +182,7 @@ export function OnlineBilling({controller,active,refreshAccess,summary}:Props){
         return <div className={"bill-option"+(selected?" selected":"")} key={p.planId}>
           <div className="bill-line"><h4>{p.name}</h4>{saved?<Status tone="good">Saved</Status>:current&&<Status>{access.active?"Current":"Assigned"}</Status>}</div>
           <div><strong>{money(p.amountMinor)}</strong> / {p.interval}</div>
+          {p.introCycles&&p.regularAmountMinor&&<p>First {p.introCycles} payment(s); then {money(p.regularAmountMinor)} / {p.interval}</p>}
           <p>{p.devices.toLocaleString()} devices · {p.accounts} accounts</p>
           {!fits?<p>Reduce usage to fit this plan.</p>:(data?.canStart||canSwitch&&!current&&!saved)&&
             <Button className={selected?"primary":""} disabled={disabled} aria-pressed={selected} onClick={()=>{reset();setChoice(p);}}>
@@ -189,13 +191,14 @@ export function OnlineBilling({controller,active,refreshAccess,summary}:Props){
       })}</div>
       {choice&&<div ref={review} tabIndex={-1} className="bill-review" role="region" aria-label="Review plan">
         <h4>{choice.name} · {money(choice.amountMinor)} per {choice.interval}</h4>
-        {data?.canStart?<p>{money(choice.amountMinor)} due today. {choice.cycles===1?"One payment only.":"Renews automatically for up to "+choice.cycles+" payments including today. You can cancel renewal here."} {choice.planId.includes("_launch_")?" After the launch term ends, choose a regular plan and approve payment separately.":""} Paid service starts after payment is confirmed.</p>:
+        {data?.canStart?<p>{money(choice.amountMinor)} due today. {choice.introCycles&&choice.regularAmountMinor?"First "+choice.introCycles+" payments at this price, then "+money(choice.regularAmountMinor)+" per "+choice.interval+" for the remaining authorized cycles.":choice.cycles===1?"One payment only.":"Renews automatically for up to "+choice.cycles+" payments including today. You can cancel renewal here."} {choice.planId.includes("_launch_")&&!choice.introCycles?" After the launch term ends, choose a regular plan and approve payment separately.":""} Paid service starts after payment is confirmed.</p>:
           <p>No charge today. {stop?"This will stop AutoPay for "+access.planName+". ":""}Your current term ends {date(cutOff)}. Return then to approve the new price and AutoPay. Access pauses until payment is confirmed.</p>}
+        {data?.canStart&&choice.paymentMethods&&<label>Payment method<select value={paymentMethod} disabled={disabled} onChange={e=>{setPaymentMethod(e.target.value);setConsent(false)}}><option value="">Choose UPI or card</option>{choice.paymentMethods.map(m=><option key={m} value={m}>{m==="upi"?"UPI AutoPay":"Credit or debit card"}</option>)}</select></label>}
         <label><input type="checkbox" checked={consent} disabled={disabled} onChange={e=>setConsent(e.target.checked)}/>
           {data?.canStart?choice.cycles===1?"I agree to pay now.":"I agree to pay now and authorize automatic renewals on these terms.":
            stop?"Stop my current renewal and save "+choice.name+" for my next payment.":"Save "+choice.name+" for my next payment."}</label>
-        <div className="bill-actions"><Button className="primary" disabled={disabled||!consent} onClick={()=>void (data?.canStart?
-          submit("",{...choice,payNow:true,autoPay:true}):submit("/change",{...choice,id:sub?.id||null,revision:access.revision,paidThrough:cutOff,stopRenewal:stop,confirmChange:true}))}>
+        <div className="bill-actions"><Button className="primary" disabled={disabled||!consent||!!choice.paymentMethods&&!paymentMethod} onClick={()=>void (data?.canStart?
+          submit("",{...choice,paymentMethod,payNow:true,autoPay:true}):submit("/change",{...choice,id:sub?.id||null,revision:access.revision,paidThrough:cutOff,stopRenewal:stop,confirmChange:true}))}>
           {data?.canStart?"Subscribe with Razorpay":stop?"Stop renewal and save plan":"Save next plan"}</Button>
           <Button disabled={disabled} onClick={reset}>Go back</Button></div>
       </div>}
