@@ -1085,7 +1085,7 @@
     {
       "path": "scripts/build.mjs",
       "encoding": "text-lf",
-      "sha256": "990f4b61a66e399e0c145f1f2ebf26d836bda23a8f64341a93af100d996f96d8"
+      "sha256": "9f3848f964f261e920bd5959e6d3aa80810a7ac16f3fa6a746e5c0f01e74d5ce"
     },
     {
       "path": "scripts/check-native-release-gates.mjs",
