@@ -1925,7 +1925,7 @@
     {
       "path": "worker/competitor-site.js",
       "encoding": "text-lf",
-      "sha256": "d79b5d3ed1f95a1bc19e75a8c4faf437a965c018b2c7c8323b465d82c4ba3557"
+      "sha256": "d7836df401e10e87b41db8b245429da7e51eb045f58c582b90ee17f01211b854"
     },
     {
       "path": "worker/console-routing.js",

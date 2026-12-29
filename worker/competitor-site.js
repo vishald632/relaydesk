@@ -6,7 +6,7 @@ export const comparisonMeta={
  '/compare/zoho-assist':['RelayDesk and Zoho Assist | Unattended access comparison','Compare unattended access options from RelayDesk and Zoho Assist for Windows IT support.'],
  '/compare/screenconnect':['RelayDesk and ScreenConnect | Unattended access comparison','Compare unattended Windows access, device allowances and annual pricing for RelayDesk and ScreenConnect.'],
  '/solutions/it-service-providers':['Unattended remote support for IT service providers | RelayDesk','Manage approved Windows PCs remotely with unattended access and company workspaces.'],
- '/solutions/printer-support':['Unattended Windows access for printer service teams | RelayDesk','Support printer-connected Windows PCs remotely with permission, without an on-site visit for every software issue.'],
+ '/solutions/printer-support':['Unattended Windows access for printer service teams | RelayDesk','Use unattended access to support printer-connected Windows PCs with permission, without an on-site visit for every software issue.'],
  '/solutions/small-business':['Unattended remote access for small businesses | RelayDesk','Manage approved Windows workstations with unattended access, technician permissions and clear workspace pricing.']
 };
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
