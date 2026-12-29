@@ -126,6 +126,25 @@ try{
  const page=productPage('/pricing',await publicProductPlans(env),origin,offer);
  for(const amount of ['4,999','9,999','24,999','2,999','14,999'])assert.ok(page.includes(amount),amount);
  assert.match(page,/No card or automatic payment required/);
+ // Billing periods use native radio controls and CSS, so the three-card layout
+ // remains functional without JavaScript and never changes the published prices.
+ assert.match(page,/id="billing-month" checked/);
+ assert.match(page,/id="billing-year">/);
+ assert.match(page,/label for="billing-month">Monthly/);
+ assert.match(page,/label for="billing-year">Annually/);
+ assert.match(page,/#billing-month:checked~#billing-panel-month,#billing-year:checked~#billing-panel-year\{display:block\}/);
+ for(const [interval,prices] of [['month',['₹299','₹499','₹1,499']],['year',['₹2,999','₹4,999','₹14,999']]]){
+  const panel=page.split('id="billing-panel-'+interval+'"')[1].split('</section>')[0];
+  assert.equal((panel.match(/class="plan billing-card/g)||[]).length,3);
+  assert.equal((panel.match(/href="\/signup"/g)||[]).length,3);
+  for(const value of prices)assert.ok(panel.includes(value),value);
+  assert.match(panel,/Compare all .* plan features/);
+ }
+ const regularPage=productPage('/pricing',(await publicProductPlans(env)).filter(p=>p.id.includes('_regular_')),origin,offer);
+ assert.doesNotMatch(regularPage,/class="billing-discount"/);
+ assert.doesNotMatch(regularPage,/Limited-time launch offer/);
+ assert.match(regularPage,/₹499/);
+
  assert.equal(campaignActive({...env,RELAYDESK_LAUNCH_START:new Date(Date.now()-61*86400000).toISOString()}),false);
  assert.equal(await launchOfferAvailable(env),true);
  let sent=[],seq=0;
