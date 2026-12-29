@@ -21,7 +21,7 @@ export async function checkTrialOnboarding(browser,browserName){
    if(browserName==='chromium'&&width===390&&theme==='light')await reviewPreview(page,'signup-390-light');
   }
   await page.getByLabel('Your name',{exact:true}).fill('Trial reviewer');await page.getByLabel('Company name',{exact:true}).fill('Trial '+browserName);await page.getByLabel('Email address',{exact:true}).fill(email);await page.getByRole('button',{name:'Send verification email',exact:true}).click();await page.locator('#message').filter({hasText:'If this address is eligible'}).waitFor();
-  const mail=await (await context.request.get(base+'/__test/trial/mail')).json();const verification=mail.emails.find(item=>item.to.includes(email)&&item.subject==='Verify your RelayDesk email');assert.ok(verification);
+  const mail=await (await context.request.get(base+'/__test/trial/mail')).json();const verification=mail.emails.find(item=>item.to.includes(email)&&item.subject==='Verify your Nexas Remote email');assert.ok(verification);
   const link=new URL(verification.text.match(/https:\/\/\S+/)[0]);
   await page.goto(base+link.pathname+link.hash);assert.equal(new URL(page.url()).hash,'','Token retained in address bar');
   await page.locator('#password').fill(password);await page.getByLabel('Confirm new password',{exact:true}).fill(password);await page.getByRole('button',{name:'Verify email and create account',exact:true}).click();await page.waitForURL('**/login');

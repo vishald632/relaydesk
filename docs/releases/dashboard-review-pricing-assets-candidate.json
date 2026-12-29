@@ -1100,7 +1100,7 @@
     {
       "path": "scripts/company-setup-browser-check.mjs",
       "encoding": "text-lf",
-      "sha256": "d859534cc6e90d5312fb118828a8f5cc0618deb2cba487c9891c3cf9ec195b6c"
+      "sha256": "01a2a156bc620ce435b7410d1d43fae05c5eb61e78276a58ab741fe02084cd47"
     },
     {
       "path": "scripts/company-users-browser-check.mjs",
@@ -1190,7 +1190,7 @@
     {
       "path": "scripts/enquiries-browser-check.mjs",
       "encoding": "text-lf",
-      "sha256": "f22d1e827a55a3171c785f1baa1a44be98e86176d63114f6421e5071ecaf75dd"
+      "sha256": "3ae59e57557ff8ce649fc1a7fcbe880fa71ca295a7d9eb1068dc2c0cce474a89"
     },
     {
       "path": "scripts/event-history-browser-check.mjs",
@@ -1205,7 +1205,7 @@
     {
       "path": "scripts/mfa-browser-check.mjs",
       "encoding": "text-lf",
-      "sha256": "dadca929a2f717fb337c4f5f1e3574305b85bf3dc90b22fb989aa568b563558d"
+      "sha256": "db864d3e0e39828d920b786b5c9bb724b5cdd7d247061726ef61e5207c57a935"
     },
     {
       "path": "scripts/owner-console-browser-check.mjs",
@@ -1260,7 +1260,7 @@
     {
       "path": "scripts/saas-browser-server.mjs",
       "encoding": "text-lf",
-      "sha256": "fda35da43052969d65e7e109bae156b2e40319502484d90b67f96ec5ccf4f6e9"
+      "sha256": "bccbd512afe4eee98afbd093bfc55f93ca8a3695f8cc21b3eead1808c1d5033d"
     },
     {
       "path": "scripts/saas-browser-test.mjs",
@@ -1280,12 +1280,12 @@
     {
       "path": "scripts/subscription-management-browser-check.mjs",
       "encoding": "text-lf",
-      "sha256": "8a1687b8ab17529cef7ed9b5d1e647ce3fe059cadd5ce0f5acde6c10c380c629"
+      "sha256": "3d6af7abb6295dcddc0b34cf5d7344f2adce5eecb14204adefe93a860c16d798"
     },
     {
       "path": "scripts/team-invitations-browser-check.mjs",
       "encoding": "text-lf",
-      "sha256": "2bd92ffe8a65f81af3e1f89d335709fdad60f9fc75aa0a426ab842fe3b5742cf"
+      "sha256": "0d2977cd8515173fb9b0886b520b5c65b64ee8fb2294eb69ee26990c6f693a69"
     },
     {
       "path": "scripts/test-account-email-runtime.mjs",
@@ -1320,7 +1320,7 @@
     {
       "path": "scripts/test-company-setup-runtime.mjs",
       "encoding": "text-lf",
-      "sha256": "fa76ddf43efe6315269cc50c2c5d1615dce9e96e975a65b1a1c07dd8941c7da3"
+      "sha256": "337c924d3b515665e8246e3e010cd077a28be6c5e5721eafea59beef92d5fc77"
     },
     {
       "path": "scripts/test-company-setup.mjs",
@@ -1565,7 +1565,7 @@
     {
       "path": "scripts/test-subscription-management-runtime.mjs",
       "encoding": "text-lf",
-      "sha256": "40cc0132b7f0501016ae72dae35fc266e1943cab1ea5461b97674fff57ee41b9"
+      "sha256": "8b753928bbe182176180dba5592560a29e072c966e4b76fe31e00dff33303964"
     },
     {
       "path": "scripts/test-subscription-management.mjs",
@@ -1575,7 +1575,7 @@
     {
       "path": "scripts/test-team-invitations-runtime.mjs",
       "encoding": "text-lf",
-      "sha256": "92d057afa09138969968d76b336dd8ac19d886ae81d62b88e1653cc5edcdf498"
+      "sha256": "91998ccfa4a4312e58710740bb910085bab1bb50cf6839f9d4fbdb095ea3ceac"
     },
     {
       "path": "scripts/test-team-invitations.mjs",
@@ -1660,7 +1660,7 @@
     {
       "path": "scripts/trial-onboarding-browser-check.mjs",
       "encoding": "text-lf",
-      "sha256": "a01a5a85d899b81c07719b73b2f8037814b1f9e5c545968462b15051cf461c9a"
+      "sha256": "f53f39e7693fc564fcd3fbbf413039c945bd4800b9eb651928b55f99fbad7705"
     },
     {
       "path": "scripts/validate-native-agent.mjs",
