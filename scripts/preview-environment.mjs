@@ -74,7 +74,7 @@ export function previewConfigs(resources,{root=projectRoot,directory=resolve(roo
   return {
     worker:{name:resources.workerName,account_id:previewAccount,main:pathTo('dist/server/index.js'),compatibility_date:'2026-10-05',routes:[],workers_dev:true,preview_urls:true,
       migrations:[{tag:'v1-device-signal-hub',new_sqlite_classes:['DeviceSignalHub']}],
-      previews:{vars:{AUTH_MODE:'password',REALTIME_WARM_IDLE_SECONDS:'60',PUBLIC_APP_URL:resources.origin||'',PUBLIC_SIGNUP_ENABLED:'false',ADMIN_MFA_REQUIRED:'false',PUBLIC_SIGNUP_PLAN_ID:'starter',INSTALLER_PUBLICATION_MODE:'controlled-test'},
+      previews:{placement:{mode:'smart'},vars:{AUTH_MODE:'password',REALTIME_WARM_IDLE_SECONDS:'60',PUBLIC_APP_URL:resources.origin||'',PUBLIC_SIGNUP_ENABLED:'false',ADMIN_MFA_REQUIRED:'false',PUBLIC_SIGNUP_PLAN_ID:'starter',INSTALLER_PUBLICATION_MODE:'controlled-test'},
         d1_databases:[{binding:'DB',database_name:resources.resourceName,database_id:resources.databaseId}],
         r2_buckets:[{binding:'BUCKET',bucket_name:resources.resourceName}],
         durable_objects:{bindings:[{name:'SIGNAL_HUB',class_name:'DeviceSignalHub'}]}}},
