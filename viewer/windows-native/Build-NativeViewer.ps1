@@ -1,5 +1,5 @@
 param(
-  [string]$Server = 'https://support.printnexas.com',
+  [string]$Server = 'https://app.nexasremote.com',
   [string]$CertificateThumbprint,
   [switch]$SkipMsi
 )
@@ -84,7 +84,7 @@ if (-not $SkipMsi) {
   $files=DirectoryXml $out
   $refs=($components|ForEach-Object{'<ComponentRef Id="'+$_+'"/>'})-join ''
   $xml=@"
-<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"><Package Name="RelayDesk Native Viewer Preview" Manufacturer="RelayDesk" Version="0.1.2" UpgradeCode="61B396B5-F183-4C3E-AE4F-78B57F8AEBB9" Scope="perUser" Compressed="yes">
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"><Package Name="Nexas Remote Native Viewer Preview" Manufacturer="RelayDesk" Version="0.1.2" UpgradeCode="61B396B5-F183-4C3E-AE4F-78B57F8AEBB9" Scope="perUser" Compressed="yes">
 <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer viewer is installed."/><MediaTemplate EmbedCab="yes"/>
 <StandardDirectory Id="LocalAppDataFolder"><Directory Id="Programs" Name="Programs"><Directory Id="INSTALLFOLDER" Name="RelayDeskNativeViewer">$files
 <Component Id="Protocol" Guid="F57962CB-3B9A-4438-9495-6E6A2E0262A1"><RemoveFolder Id="RemovePrograms" Directory="Programs" On="uninstall"/><RegistryValue Root="HKCU" Key="Software\Classes\relaydesk-native" Value="URL:RelayDesk Native Viewer" Type="string" KeyPath="yes"/><RegistryValue Root="HKCU" Key="Software\Classes\relaydesk-native" Name="URL Protocol" Value="" Type="string"/><RegistryValue Root="HKCU" Key="Software\Classes\relaydesk-native\shell\open\command" Value="&quot;[INSTALLFOLDER]RelayDesk.Viewer.exe&quot; &quot;%1&quot;" Type="string"/></Component>

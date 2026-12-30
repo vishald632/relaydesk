@@ -32,7 +32,7 @@ internal static class Program
         catch (Exception error)
         {
             TryDelete(Installer.UpdateLockPath);
-            MessageBox.Show(error.Message, "RelayDesk setup could not continue", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(error.Message, "Nexas Remote setup could not continue", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
     }
@@ -70,7 +70,7 @@ internal static class Program
     public static string ServerUrl => Assembly.GetExecutingAssembly()
         .GetCustomAttributes<AssemblyMetadataAttribute>()
         .FirstOrDefault(item => item.Key == "RelayDeskServerUrl")?.Value?.TrimEnd('/')
-        ?? throw new InvalidOperationException("This RelayDesk installer is missing its server address.");
+        ?? throw new InvalidOperationException("This Nexas Remote installer is missing its server address.");
 
     internal static void TryDelete(string path)
     {
@@ -85,12 +85,12 @@ internal sealed class SetupForm : Form
     private string? _enrollmentConfig;
     private readonly TextBox _code = new() { CharacterCasing = CharacterCasing.Upper, MaxLength = 8, Width = 270, Font = new Font("Consolas", 18, FontStyle.Bold), TextAlign = HorizontalAlignment.Center };
     private readonly CheckBox _consent = new() { AutoSize = true, Text = "I approve persistent remote-support access on this computer." };
-    private readonly Button _install = new() { Text = "Install RelayDesk", Width = 160, Height = 38 };
+    private readonly Button _install = new() { Text = "Install Nexas Remote", Width = 160, Height = 38 };
     private readonly Label _status = new() { AutoSize = false, Height = 42, Width = 430, ForeColor = Color.DimGray };
 
     public SetupForm()
     {
-        Text = "RelayDesk Remote Support Setup";
+        Text = "Nexas Remote Setup";
         var fileCode = System.Text.RegularExpressions.Regex.Match(Path.GetFileNameWithoutExtension(Environment.ProcessPath ?? ""), @"^RelayDesk-Setup-([A-Z0-9]{8})(?: \(\d+\))?$");
         if (fileCode.Success) _code.Text = fileCode.Groups[1].Value;
 
@@ -100,7 +100,7 @@ internal sealed class SetupForm : Form
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
-        var title = new Label { Text = "Install RelayDesk", AutoSize = true, Font = new Font("Segoe UI", 20, FontStyle.Bold) };
+        var title = new Label { Text = "Install Nexas Remote", AutoSize = true, Font = new Font("Segoe UI", 20, FontStyle.Bold) };
         var explanation = new Label
         {
             Text = "Enter the eight-character code from your technician. All required files are included. Setup installs the background service and enrolls this computer.",
@@ -136,12 +136,12 @@ internal sealed class SetupForm : Form
         var code = new string(_code.Text.Where(char.IsLetterOrDigit).Select(char.ToUpperInvariant).ToArray());
         if (code.Length != 8)
         {
-            MessageBox.Show("Enter the complete eight-character installation code.", "RelayDesk setup", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show("Enter the complete eight-character installation code.", "Nexas Remote setup", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
         if (!_consent.Checked)
         {
-            MessageBox.Show("Approve persistent access before installing RelayDesk.", "RelayDesk setup", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show("Approve persistent access before installing Nexas Remote.", "Nexas Remote setup", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
         _install.Enabled = false;
@@ -163,14 +163,14 @@ internal sealed class SetupForm : Form
             }
             _status.Text = "Installing the native background agent…";
             await Installer.InstallAsync(_enrollmentConfig);
-            MessageBox.Show("RelayDesk is installed. The agent will appear online in your technician’s dashboard." + (Installer.RestartRequired ? "\r\n\r\nWindows requires a restart to finish replacing files." : ""), "RelayDesk setup complete", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show("Nexas Remote is installed. The agent will appear online in your technician’s dashboard." + (Installer.RestartRequired ? "\r\n\r\nWindows requires a restart to finish replacing files." : ""), "Nexas Remote setup complete", MessageBoxButtons.OK, MessageBoxIcon.Information);
             Close();
         }
         catch (Exception error)
         {
             _install.Enabled = true;
             _status.Text = "Setup stopped.";
-            MessageBox.Show(error.Message, "RelayDesk setup could not continue", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(error.Message, "Nexas Remote setup could not continue", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 }
@@ -192,7 +192,7 @@ internal static class Installer
     {
         if (IsServicePackage) { await InstallServiceAsync(enrollmentConfig, serviceUpdate); return; }
         if (enrollmentConfig is null && !File.Exists(Path.Combine(DataDirectory, "config.dpapi")))
-            throw new InvalidOperationException("RelayDesk cannot upgrade because its protected enrollment is missing. Run a new installation instead.");
+            throw new InvalidOperationException("Nexas Remote cannot upgrade because its protected enrollment is missing. Run a new installation instead.");
         Directory.CreateDirectory(DataDirectory);
         File.WriteAllText(UpdateLockPath, DateTimeOffset.UtcNow.ToString("O"));
         var staging = InstallDirectory + ".new-" + Guid.NewGuid().ToString("N");
@@ -222,7 +222,7 @@ internal static class Installer
                         WorkingDirectory = InstallDirectory,
                     }) ?? throw new InvalidOperationException("Windows did not start the enrollment importer.");
                     await import.WaitForExitAsync();
-                    if (import.ExitCode != 0) throw new InvalidOperationException("RelayDesk could not protect the enrollment configuration.");
+                    if (import.ExitCode != 0) throw new InvalidOperationException("Nexas Remote could not protect the enrollment configuration.");
                 }
                 finally
                 {
@@ -311,7 +311,7 @@ internal static class Installer
 
     public static bool Uninstall()
     {
-        if (MessageBox.Show("Remove RelayDesk and its protected enrollment from this Windows account?", "Uninstall RelayDesk", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+        if (MessageBox.Show("Remove Nexas Remote and its protected enrollment from this Windows account?", "Uninstall Nexas Remote", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
             return true;
         StopProcesses();
         using (var run = Registry.CurrentUser.OpenSubKey(RunKeyPath, true)) run?.DeleteValue("RelayDesk Agent", false);
@@ -324,7 +324,7 @@ internal static class Installer
     private static async Task ExtractPayloadAsync(string destination)
     {
         await using var payload = Assembly.GetExecutingAssembly().GetManifestResourceStream("RelayDesk.Setup.payload.zip")
-            ?? throw new InvalidOperationException("This installer does not contain the RelayDesk native-agent payload.");
+            ?? throw new InvalidOperationException("This installer does not contain the Nexas Remote native-agent payload.");
         using var archive = new ZipArchive(payload, ZipArchiveMode.Read);
         foreach (var entry in archive.Entries)
         {
@@ -352,7 +352,7 @@ internal static class Installer
         using (var run = Registry.CurrentUser.CreateSubKey(RunKeyPath))
             run.SetValue("RelayDesk Agent", $"\"{Path.Combine(InstallDirectory, "RelayDesk.Agent.Watchdog.exe")}\"");
         using var uninstall = Registry.CurrentUser.CreateSubKey(UninstallKeyPath);
-        uninstall.SetValue("DisplayName", "RelayDesk Remote Support");
+        uninstall.SetValue("DisplayName", "Nexas Remote");
         uninstall.SetValue("DisplayVersion", Program.ProductVersion);
         uninstall.SetValue("Publisher", "RelayDesk");
         uninstall.SetValue("InstallLocation", InstallDirectory);

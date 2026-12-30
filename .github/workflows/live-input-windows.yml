@@ -2,9 +2,9 @@ name: Live input Windows build
 on:
   push:
     branches: [main, "release/**", "fix/**", "feature/**", "upgrade/**"]
-    paths: ['agent/windows-native/**', 'viewer/windows-native/**', 'worker/installer-package.js', 'worker/release-*.js', 'worker/live-input*.js', 'worker/input-hub.js', 'worker/signal-hub.js', 'worker/index.js', 'scripts/prepare-release-metadata.mjs', 'scripts/check-native-release-gates.mjs', 'scripts/review-dashboard.ps1', 'Deploy-Staging.cmd', 'Review-Local.cmd', '.github/workflows/live-input-windows.yml']
+    paths: ['agent/windows-native/**', 'viewer/windows-native/**', 'worker/installer-package.js', 'worker/release-*.js', 'worker/live-input*.js', 'worker/input-hub.js', 'worker/signal-hub.js', 'worker/index.js', 'scripts/test-nexas-agent-migration.mjs', 'scripts/prepare-release-metadata.mjs', 'scripts/check-native-release-gates.mjs', 'scripts/review-dashboard.ps1', 'Deploy-Staging.cmd', 'Review-Local.cmd', '.github/workflows/live-input-windows.yml']
   pull_request:
-    paths: ['agent/windows-native/**', 'viewer/windows-native/**', 'worker/installer-package.js', 'worker/release-*.js', 'worker/live-input*.js', 'worker/input-hub.js', 'worker/signal-hub.js', 'worker/index.js', 'scripts/prepare-release-metadata.mjs', 'scripts/check-native-release-gates.mjs', 'scripts/review-dashboard.ps1', 'Deploy-Staging.cmd', 'Review-Local.cmd', '.github/workflows/live-input-windows.yml']
+    paths: ['agent/windows-native/**', 'viewer/windows-native/**', 'worker/installer-package.js', 'worker/release-*.js', 'worker/live-input*.js', 'worker/input-hub.js', 'worker/signal-hub.js', 'worker/index.js', 'scripts/test-nexas-agent-migration.mjs', 'scripts/prepare-release-metadata.mjs', 'scripts/check-native-release-gates.mjs', 'scripts/review-dashboard.ps1', 'Deploy-Staging.cmd', 'Review-Local.cmd', '.github/workflows/live-input-windows.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,6 +19,11 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate Nexas Remote migration source compatibility
+        run: node scripts/test-nexas-agent-migration.mjs
       - name: Validate dashboard review launcher syntax
         shell: pwsh
         run: |

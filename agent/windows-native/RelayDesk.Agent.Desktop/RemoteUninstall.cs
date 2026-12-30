@@ -61,7 +61,7 @@ internal static class RemoteUninstall
             string? product = null;
             foreach (var name in uninstall?.GetSubKeyNames() ?? []) {
                 using var key = uninstall!.OpenSubKey(name);
-                if (key is not null && key.GetValue("DisplayName") as string == "RelayDesk Remote Support" && key.GetValue("Publisher") as string == "RelayDesk" && Guid.TryParse(name, out _)) { product = name; break; }
+                if (key is not null && (key.GetValue("DisplayName") as string is "RelayDesk Remote Support" or "Nexas Remote") && key.GetValue("Publisher") as string == "RelayDesk" && Guid.TryParse(name, out _)) { product = name; break; }
             }
             if (product is not null) {
                 var start = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "msiexec.exe")) { UseShellExecute = false, CreateNoWindow = true };

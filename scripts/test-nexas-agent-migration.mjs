@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const read = path => readFileSync(new URL('../'+path, import.meta.url),'utf8');
+const a = 'agent/windows-native/';
+const v = 'viewer/windows-native/';
+const canonical = 'https://app.nexasremote.com';
+for (const p of [a+'build-release.ps1',a+'Build-RelayDeskTestMsi.ps1',v+'Build-NativeViewer.ps1']) {
+  assert.ok(read(p).includes(canonical), p);
+  assert.doesNotMatch(read(p), /support\.printnexas\.com/i);
+}
+assert.equal(JSON.parse(read(v+'RelayDesk.Viewer/viewer-settings.json')).server, canonical);
+const msi = read(a+'installer/RelayDesk.wxs');
+assert.match(msi, /<Package Name="Nexas Remote" Manufacturer="RelayDesk"/);
+assert.ok(msi.includes('UpgradeCode="52A791B7-71F6-4D4A-A326-542729A670C2"'));
+assert.ok(msi.includes('Name="RelayDeskAgent"'));
+assert.ok(msi.includes('Name="RelayDesk"'));
+const viewer = read(v+'Build-NativeViewer.ps1');
+assert.ok(viewer.includes('UpgradeCode="61B396B5-F183-4C3E-AE4F-78B57F8AEBB9"'));
+assert.ok(viewer.includes('Software\\Classes\\relaydesk-native'));
+const removal = read(a+'RelayDesk.Agent.Desktop/RemoteUninstall.cs');
+assert.ok(removal.includes('is "RelayDesk Remote Support" or "Nexas Remote"'));
+assert.ok(removal.includes('key.GetValue("Publisher") as string == "RelayDesk"'));
+const setup = read(a+'RelayDesk.Setup/Program.cs');
+assert.ok(setup.includes('uninstall.SetValue("DisplayName", "Nexas Remote")'));
+assert.ok(setup.includes('Uninstall\\RelayDesk'));
+assert.ok(setup.includes('run.SetValue("RelayDesk Agent"'));
+const install = read(a+'Install-RelayDeskMsi.ps1');
+assert.ok(install.includes('RelayDesk\\config.dpapi'));
+assert.ok(install.includes('Upgrade preserved the existing device identity and enrollment.'));
+assert.ok(read(a+'RelayDesk.Agent.Desktop/TrayApplicationContext.cs').includes('Nexas Remote Agent'));
+assert.ok(read(a+'RelayDesk.Agent.Desktop/ConsentUi.cs').includes('Nexas Remote Privacy Screen'));
+assert.ok(read(a+'RelayDesk.Agent.Desktop/SecureUpdateInstaller.cs').includes('VerifyAuthenticode(path)'));
+assert.ok(read(a+'RelayDesk.Agent.Service/ServiceUpdateInstaller.cs').includes('HasValidSignature(temporary, expectedPublisher!)'));
+assert.ok(read(v+'RelayDesk.Viewer/LaunchRequest.cs').includes('server.GetLeftPart(UriPartial.Authority)!=trustedServer.GetLeftPart(UriPartial.Authority)'));
+console.log('Nexas Remote migration source assertions passed (not a Windows runtime test).');

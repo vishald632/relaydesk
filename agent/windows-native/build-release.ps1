@@ -6,7 +6,7 @@ param(
   [ValidateSet("CurrentUser", "LocalMachine")]
   [string]$DevelopmentTrustScope = "CurrentUser",
   [switch]$BuildMsi,
-  [string]$ServerUrl = "https://support.printnexas.com",
+  [string]$ServerUrl = "https://app.nexasremote.com",
   [string]$OutputDirectory = "$PSScriptRoot\artifacts",
   [string]$BaselineMsiPath = ""
 )

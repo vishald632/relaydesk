@@ -30,10 +30,10 @@ internal sealed class EnrollmentForm : Form
 
     private EnrollmentForm()
     {
-        Text = "RelayDesk · Connect this computer"; AutoScaleMode = AutoScaleMode.Dpi;
+        Text = "Nexas Remote · Connect this computer"; AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(510, 300); MinimumSize = new Size(490, 330); StartPosition = FormStartPosition.CenterScreen;
         var layout = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(24), FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true };
-        layout.Controls.Add(new Label { Text = "RelayDesk is installed", Font = new Font("Segoe UI", 17, FontStyle.Bold), AutoSize = true });
+        layout.Controls.Add(new Label { Text = "Nexas Remote is installed", Font = new Font("Segoe UI", 17, FontStyle.Bold), AutoSize = true });
         layout.Controls.Add(_status); _code.Width = 440; layout.Controls.Add(_code); layout.Controls.Add(_consent); layout.Controls.Add(_finish); Controls.Add(layout);
         AcceptButton = _finish;
         if (File.Exists(SecureConfigStore.DefaultPath))
@@ -83,8 +83,8 @@ internal sealed class EnrollmentForm : Form
             foreach (var argument in new[] { "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-ConfigureOnly", "-ConfigPath", temporary, "-EnrollmentProcessId", Environment.ProcessId.ToString() }) start.ArgumentList.Add(argument);
             using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start installed enrollment setup.");
             await process.WaitForExitAsync();
-            if (process.ExitCode != 0) throw new InvalidOperationException("Service setup stopped. You can retry without redeeming another code. Review the RelayDesk setup logs.");
-            MessageBox.Show("This computer is enrolled. Confirm it appears online in your company dashboard.", "RelayDesk", MessageBoxButtons.OK, MessageBoxIcon.Information); Close();
+            if (process.ExitCode != 0) throw new InvalidOperationException("Service setup stopped. You can retry without redeeming another code. Review the Nexas Remote setup logs.");
+            MessageBox.Show("This computer is enrolled. Confirm it appears online in your company dashboard.", "Nexas Remote", MessageBoxButtons.OK, MessageBoxIcon.Information); Close();
         }
         catch (Exception error) { _status.Text = error.Message; _finish.Enabled = true; _code.Enabled = _config is null; _consent.Enabled = true; }
         finally { if (temporary is not null) { try { File.Delete(temporary); } catch (IOException) { } } }
