@@ -29,8 +29,8 @@ const DB={prepare:sql=>new Statement(sql),async batch(statements){sqlite.exec('B
 const objects=new Map();
 const BUCKET={async get(key){const bytes=objects.get(key);return bytes?{body:bytes}:null;},async put(key,body){objects.set(key,await new Response(body).text());},async delete(key){objects.delete(key);}};
 const env={AUTH_MODE:'password',BOOTSTRAP_TOKEN:'a'.repeat(64),RELAYDESK_SECURITY_KEY:Buffer.alloc(32,7).toString('base64url'),DB,BUCKET};
-async function request(path,{cookie='',method='GET',body,headers={}}={}){
- return worker.fetch(new Request('https://support.example.test'+path,{method,headers:{...(cookie?{cookie}:{}),...(body!==undefined?{'content-type':'application/json'}:{}),...headers},...(body!==undefined?{body:JSON.stringify(body)}:{})}),env);
+async function request(path,{cookie='',method='GET',body,headers={},origin='https://support.example.test'}={}){
+ return worker.fetch(new Request(origin+path,{method,headers:{...(cookie?{cookie}:{}),...(body!==undefined?{'content-type':'application/json'}:{}),...headers},...(body!==undefined?{body:JSON.stringify(body)}:{})}),env);
 }
 async function ok(path,options={},status=200){const response=await request(path,options);assert.equal(response.status,status,`${path}: ${await response.clone().text()}`);return response.json();}
 const password='Beta-test-password-2026!';
@@ -232,3 +232,4 @@ console.log('SaaS beta integration passed: atomic limits, company isolation acro
 
 // Reused by the temporary browser verification server, never by the production Worker.
 export {sqlite,env,request,owner,a,b,alphaDevice,bravoDevice};
+

@@ -15,6 +15,7 @@ import {publicTrialOffer} from './account-email.js';
 import {workspaceOnboarding} from './onboarding.js';
 import {ownerConsole} from "./owner-console.js";
 import {consoleLanding,consoleView} from "./console-routing.js";
+import {adminHost,appHost,adminOrigin,isAdminHost,isAppHost,isOwner,browserHostAllowed,ownerMfaRequired,ownerPageRedirect,adminPathAllowed} from "./admin-domain.js";
 import {createTurnIceLoader} from "./turn-credentials.js";
 import {cleanupExpiredPayloads} from "./retention-cleanup.js";
 import {csvCell} from "./csv-export.js";
@@ -524,7 +525,8 @@ async function requireAdmin(request, env) {
   user.workspaceId = tech.workspace_id;
   user.platformAdmin = Boolean(tech.platform_admin) && !user.nativeLaunchId;
   env._workspaceId = user.workspaceId;
-  if(env.ADMIN_MFA_REQUIRED==='true'&&(user.platformAdmin||user.role==='administrator')&&!user.totpEnabled){
+  if(!browserHostAllowed(request,user))throw new HttpError(403,"Use the appropriate Nexas Remote sign-in portal.");
+  if((ownerMfaRequired(request,user)||env.ADMIN_MFA_REQUIRED==='true'&&(user.platformAdmin||user.role==='administrator'))&&!user.totpEnabled){
     const path=new URL(request.url).pathname;
     let release=request.method==='POST'&&(/\/realtime\/(stop|close)$|\/control\/release$/.test(path)||path==='/api/native/session/close');
     if(request.method==='POST'&&/\/devices\/[^/]+\/commands$/.test(path)){const body=await parseBody(request.clone(),4096);release=['privacy-screen','local-input'].includes(body.type)&&body.payload?.enabled===false;}
@@ -1173,7 +1175,7 @@ async function createInstallInvite(request, env, user) {
     targetId: inviteId,
     detail: { deviceName, expiresAt },
   });
-  const origin = new URL(request.url).origin;
+  const origin = isAdminHost(request)?"https://"+appHost:new URL(request.url).origin;
   return json({ code, expiresAt, deviceName, customerUrl: `${origin}/install?code=${code}` }, { status: 201 });
 }
 
@@ -1528,7 +1530,7 @@ async function createEnrollment(request, env, user) {
     detail: { name },
   });
   const origin = new URL(request.url).origin;
-  const config = agentConfig(origin, agentId, secret);
+  const config = agentConfig(isAdminHost(request)?"https://"+appHost:origin, agentId, secret);
   return json({ agentId, name, config, downloads: { agent: `${origin}/downloads/relaydesk-agent.mjs`, installer: `${origin}/downloads/install-relaydesk.ps1` } }, { status: 201 });
 }
 
@@ -1740,10 +1742,11 @@ function recordSecurityFailure(key) { const recent = securityAttempts.get(key) |
 
 async function createSecuritySession(request, env) {
   const local = await localPasswordSession(request, env);
-  if (local) return json({ok:true,role:local.role,twoFactorEnabled:local.totpEnabled,sessionId:local.securitySessionId});
+  if (local) {if(!browserHostAllowed(request,local))throw new HttpError(403,"Use the appropriate Nexas Remote sign-in portal.");return json({ok:true,role:local.role,twoFactorEnabled:local.totpEnabled,sessionId:local.securitySessionId});}
   const access = await identityAccess(request, env);
   if (access.user?.technician?.password_hash) throw new HttpError(401,"Sign in with your RelayDesk email and password.");
   if (!access.user) throw new HttpError(401,"Sign in with your RelayDesk email and password.");
+  if(access.allowed&&!browserHostAllowed(request,access.user))throw new HttpError(403,"Use the appropriate Nexas Remote sign-in portal.");
   if (!access.allowed) { await securityEvent(env, access.user, request, "login.denied"); throw new HttpError(403, "This account has not been invited to RelayDesk."); }
   const settings = await securitySettings(env, access.user.workspaceId);
   if (!ipAllowed(requestIp(request), settings.ip_allowlist)) { await securityEvent(env, access.user, request, "ip.blocked"); throw new HttpError(403, "This network address is not allowed by the RelayDesk IP policy."); }
@@ -1960,7 +1963,7 @@ async function createNativeLaunch(request, env, user, deviceId) {
   await dbRun(env, "DELETE FROM native_launch_sessions WHERE session_expires_at <= ? OR revoked_at IS NOT NULL", now);
   await dbRun(env, "INSERT INTO native_launch_sessions (id, ticket_hash, device_id, user_id, technician_id, role, ip_hash, created_at, ticket_expires_at, session_expires_at, parent_session_id, view_only, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", randomToken("nls", 12), await hashToken(ticket), deviceId, user.id, user.technicianId, user.role, await hashToken(requestIp(request)), now, now + 60000, expiresAt, user.securitySessionId, viewOnly ? 1 : 0, now);
   await writeAudit(env, { actorType: "admin", actorId: user.id, action: "native_viewer.ticket_created", targetType: "device", targetId: deviceId, detail: {viewOnly} });
-  const origin = new URL(request.url).origin;
+  const origin = isAdminHost(request)?"https://"+appHost:new URL(request.url).origin;
   return json({ uri: `relaydesk-native://connect?server=${encodeURIComponent(origin)}&ticket=${encodeURIComponent(ticket)}`, expiresAt: now + 60000 });
 }
 
@@ -3814,7 +3817,7 @@ async function createSupportSession(request, env, user) {
   }
   if (!code) throw new HttpError(503, "Unable to allocate a support code. Please try again.");
   await writeAudit(env, { actorType: "admin", actorId: user.id, action: "session.created", targetType: "session", targetId: sessionId, detail: { expiresAt } });
-  const origin = new URL(request.url).origin;
+  const origin = isAdminHost(request)?"https://"+appHost:new URL(request.url).origin;
   return json({ sessionId, code, token, expiresAt, customerUrl: `${origin}/join?code=${code}` }, { status: 201 });
 }
 
@@ -4097,7 +4100,7 @@ async function createPasswordLink(request,env,user) {
     database(env).prepare('INSERT INTO password_tokens (token_hash,technician_id,expires_at,created_at) VALUES (?,?,?,?)').bind(await hashToken(token),target.id,now+900_000,now),
   ]);
   await securityEvent(env,user,request,'password.link_created',{technicianId:target.id});
-  return json({url:new URL('/password/reset',request.url).origin+'/password/reset#token='+token,expiresAt:now+900_000});
+  return json({url:(isAdminHost(request)&&!isOwner(target)?'https://'+appHost:new URL('/password/reset',request.url).origin)+'/password/reset#token='+token,expiresAt:now+900_000});
 }
 async function redeemPasswordLink(request,env,ctx) {
   const body=await parseBody(request);await passwordAttempt(request,env,'reset:'+await hashToken(String(body.token||'').slice(0,100)),'reset');
@@ -4147,12 +4150,16 @@ async function passwordLogout(request,env,ctx) {
   return json({ok:true},{headers:{'set-cookie':clearLoginCookie}});
 }
 
-const productionDomain = hostname => ["support.printnexas.com","nexasremote.com","www.nexasremote.com","app.nexasremote.com","help.nexasremote.com"].includes(hostname);
-const marketingHost = "nexasremote.com", appHost = "app.nexasremote.com";
+const productionDomain = hostname => ["support.printnexas.com","nexasremote.com","www.nexasremote.com","app.nexasremote.com","help.nexasremote.com",adminHost].includes(hostname);
+const marketingHost = "nexasremote.com";
 function brandedDomainRedirect(request, url) {
   const {hostname, pathname} = url;
   const navigation = ["GET","HEAD"].includes(request.method);
   const marketing = productPaths.includes(pathname) || ["/robots.txt","/sitemap.xml"].includes(pathname);
+  const ownerRedirect = ownerPageRedirect(hostname,pathname);
+  if(ownerRedirect && navigation && !request.headers.get("upgrade")) {const target=new URL(ownerRedirect);target.search=url.search;return new Response(null,{status:302,headers:securityHeaders({location:target.href,"cache-control":"no-store"})});}
+  if(hostname===adminHost&&!adminPathAllowed(pathname)) return new Response("Not found.",{status:404,headers:securityHeaders({"cache-control":"no-store","x-robots-tag":"noindex, nofollow"})});
+  if(hostname===appHost&&pathname.startsWith("/api/owner/")) return new Response("Use the owner portal.",{status:404,headers:securityHeaders({"cache-control":"no-store"})});
   let destination = null, path = pathname;
   if (hostname === "www.nexasremote.com") destination = marketingHost;
   if (hostname === "help.nexasremote.com") { destination = marketingHost; path = "/help"; }
@@ -4177,7 +4184,7 @@ async function router(request, env, ctx) {
     const safeRelease = ["privacy-screen","local-input"].includes(body.type) && body.payload?.enabled === false;
     if(!safeRelease)throw new HttpError(403, "This viewer is view only. Acquire control before changing the remote computer.");
   }
-  if ((pathname.startsWith("/api/admin/") || pathname === "/api/security/session" || pathname.startsWith("/api/auth/")) && request.method !== "GET") {
+  if ((pathname.startsWith("/api/admin/") || pathname.startsWith("/api/owner/") || pathname === "/api/security/session" || pathname.startsWith("/api/auth/")) && request.method !== "GET") {
     const origin = request.headers.get("origin");
     if ((origin && origin !== url.origin) || request.headers.get("sec-fetch-site") === "cross-site") throw new HttpError(403, "Cross-origin administration requests are not allowed.");
   }
@@ -4191,6 +4198,7 @@ async function router(request, env, ctx) {
     return request.method === "HEAD" ? new Response(null, { status: response.status, headers: response.headers }) : response;
   }
   if (pathname === "/sitemap.xml" && request.method === "GET") return new Response(productSitemap(url.origin), { headers: securityHeaders({ "content-type": "application/xml; charset=utf-8" }) });
+  if (isAdminHost(request)&&pathname==="/robots.txt"&&request.method==="GET")return new Response("User-agent: *\nDisallow: /\n",{headers:securityHeaders({"content-type":"text/plain; charset=utf-8","cache-control":"no-store"})});
   if (pathname === "/robots.txt" && request.method === "GET") return new Response("User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /console\nDisallow: /api/\nDisallow: /install\nDisallow: /join\nDisallow: /support\nDisallow: /login\nDisallow: /setup\nDisallow: /signup\nDisallow: /invite\nDisallow: /company/setup\nDisallow: /password/\nDisallow: /account/\nSitemap: " + url.origin + "/sitemap.xml\n", { headers: securityHeaders({ "content-type": "text/plain; charset=utf-8" }) });
   if (pathname === "/join" || pathname === "/support") return html(joinPage());
   if (pathname === "/install") return html(installPage(url.searchParams.get("code")));
@@ -4277,7 +4285,7 @@ async function router(request, env, ctx) {
       await saas(env).requireAccess(user.workspaceId);
       return html(quickSupportPage());
     } catch (error) {
-      if (error.status === 401) return html(passwordPage("login",accountMail(env).options()),401);
+      if (error.status === 401) return html(passwordPage("login",{...accountMail(env).options(),ownerPortal:isAdminHost(request),signupAvailable:!isAdminHost(request)&&accountMail(env).options().signupAvailable}),401);
       if (error.status === 403) return html(forbiddenPage(),403);
       throw error;
     }
@@ -4290,13 +4298,13 @@ async function router(request, env, ctx) {
       else if(['company-overview','company-settings','security','billing','automation','audit'].includes(view))requireRole(user,['administrator']);
       return adminUiAsset("/admin");
     }catch(error){
-      if(error.status===401)return html(passwordPage("login",accountMail(env).options()),401);
+      if(error.status===401)return html(passwordPage("login",{...accountMail(env).options(),ownerPortal:isAdminHost(request),signupAvailable:!isAdminHost(request)&&accountMail(env).options().signupAvailable}),401);
       if(error.status===403&&/Administrator MFA is required/.test(error.message))return redirect('/account/mfa');
       if(error.status===403)return html(forbiddenPage(),403);
       throw error;
     }
   }
-  if (pathname === "/api/auth/options" && request.method === "GET") return json(accountMail(env).options());
+  if (pathname === "/api/auth/options" && request.method === "GET") return json({...accountMail(env).options(),...(isAdminHost(request)?{signupAvailable:false}:{})});
   if (pathname==='/signup/pilot' || pathname.startsWith('/api/auth/pilot/')) {
     if (env.RAZORPAY_MODE!=='test') throw new HttpError(404,'Private pilot is closed.');
     if (!razorpayMode(env,url.origin)) throw new HttpError(503,'Pilot payment configuration is incomplete.');
@@ -4336,17 +4344,18 @@ async function router(request, env, ctx) {
   if (pathname === "/api/auth/verify-email" && request.method === "POST") return accountMail(env).verify(request,ctx);
   if (pathname === "/api/auth/forgot-password" && request.method === "POST") return accountMail(env).forgot(request,ctx);
   if (pathname === "/api/admin/saas/email-status" && request.method === "GET") {const user=await requireAdmin(request,env);if(!user.platformAdmin||user.nativeLaunchId)throw new HttpError(403,'Only the platform administrator can review email delivery.');return json(await accountMail(env).status());}
-  if (pathname === "/login") return html(passwordPage("login",accountMail(env).options()));
+  if (pathname === "/login") return html(passwordPage("login",{...accountMail(env).options(),ownerPortal:isAdminHost(request),signupAvailable:!isAdminHost(request)&&accountMail(env).options().signupAvailable}));
   if (pathname === "/password/reset") return html(passwordPage("reset"));
   if (pathname === "/account/password") {
     const local=await localPasswordSession(request,env);
+    if(local&&!browserHostAllowed(request,local))return html(forbiddenPage(),403);
     if(!local&&env.AUTH_MODE!=="sites")return redirect("/login");
     if(!local){const access=await identityAccess(request,env);if(!access.allowed){if(access.user)throw new HttpError(403,"This account is not authorized. Ask your administrator for a setup link.");return redirect("/signin-with-chatgpt?return_to=%2Faccount%2Fpassword");}if(access.user.technician?.password_hash)return redirect("/login");}
     return html(passwordPage("account"));
   }
   if(pathname==='/api/auth/mfa/verify'&&request.method==='POST')return mfa(env,ctx).finish(request);
   if(pathname==='/account/mfa'){const user=await requireAdmin(request,env);if(user.nativeLaunchId)throw new HttpError(403,'Use the browser account page.');return html(mfaAccountPage());}
-  if(pathname==='/api/admin/security/mfa'&&request.method==='GET')return mfa(env).status(await requireAdmin(request,env));
+  if(pathname==='/api/admin/security/mfa'&&request.method==='GET')return mfa(env).status(await requireAdmin(request,env),request);
   if(pathname==='/api/admin/security/mfa/codes'&&request.method==='POST')return mfa(env,ctx).regenerate(request,await requireAdmin(request,env));
   if (pathname === "/api/auth/login" && request.method === "POST") return passwordLogin(request,env);
   if (pathname === "/api/auth/reset" && request.method === "POST") return redeemPasswordLink(request,env,ctx);
@@ -4363,10 +4372,10 @@ async function router(request, env, ctx) {
   }
   if (pathname === "/admin") {
     const local=await localPasswordSession(request,env);
-    if(local){if(env.ADMIN_MFA_REQUIRED==='true'&&(local.platformAdmin||local.role==='administrator')&&!local.totpEnabled)return redirect('/account/mfa');return adminUiAsset("/admin");}
+    if(local){if(isAppHost(request)&&isOwner(local))return redirect(adminOrigin+'/login');if(!browserHostAllowed(request,local))return html(forbiddenPage(),403);if((ownerMfaRequired(request,local)||env.ADMIN_MFA_REQUIRED==='true'&&(local.platformAdmin||local.role==='administrator'))&&!local.totpEnabled)return redirect('/account/mfa');return adminUiAsset("/admin");}
     const access=await identityAccess(request,env);
-    if(access.allowed&&!access.user.technician?.password_hash)return adminUiAsset("/admin");
-    return html(passwordPage("login",accountMail(env).options()),401);
+    if(access.allowed&&!access.user.technician?.password_hash&&browserHostAllowed(request,access.user))return adminUiAsset("/admin");
+    return html(passwordPage("login",{...accountMail(env).options(),ownerPortal:isAdminHost(request),signupAvailable:!isAdminHost(request)&&accountMail(env).options().signupAvailable}),401);
   }
 
   if (pathname === "/api/security/session" && request.method === "POST") return createSecuritySession(request, env);
@@ -4575,6 +4584,7 @@ export default {
     const started = performance.now();
     try {
       const response = await router(request, localEnv, ctx);
+      if(isAdminHost(request)&&response.headers.get("content-type")?.includes("text/html"))response.headers.set("x-robots-tag","noindex, nofollow");
       if (timed) {
         addTiming(localEnv, "worker_total", performance.now() - started);
         response.headers.set("server-timing", timingHeader(localEnv));
