@@ -16,6 +16,19 @@ assert.equal(browserHostAllowed(req(adminHost),native),false);
 assert.equal(ownerLoginDestination(req(appHost),owner),adminOrigin+'/login');
 assert.equal(ownerMfaRequired(req(adminHost),owner),true);
 assert.equal(ownerMfaRequired(req(appHost),customer),false);
+const production={PUBLIC_APP_URL:app};
+for(const host of ['support.printnexas.com','relaydesk-production.vishald632.workers.dev','unrecognized.example.test']){
+  assert.equal(browserHostAllowed(req(host),owner,production),false,host);
+  assert.equal(browserHostAllowed(req(host),customer,production),true,host);
+  assert.equal(browserHostAllowed(req(host),native,production),true,host);
+  assert.equal(ownerLoginDestination(req(host),owner,production),adminOrigin+'/login');
+  assert.equal(ownerLoginDestination(req(host),customer,production),null);
+  assert.equal(ownerPageRedirect(host,'/owner/overview',production),adminOrigin+'/owner/overview');
+}
+assert.equal(browserHostAllowed(req('support.example.test'),owner,{}),true,'preview owner access preserved');
+assert.equal(browserHostAllowed(req(adminHost),owner,production),true);
+assert.equal(browserHostAllowed(req(adminHost),customer,production),false);
+assert.equal(browserHostAllowed(req(adminHost),native,production),false);
 console.log('Admin domain routing and host policy unit tests passed.');
 // The fixture runs the real Worker against a disposable local SQLite database.
 const {env,request,owner:ownerCookie,a}=await import('./test-saas.mjs');
@@ -39,4 +52,18 @@ const ownerSession=loggedIn.headers.getSetCookie().find(c=>c.startsWith('rd_sess
 assert.equal((await call(adminOrigin,'/api/owner/overview',{cookie:ownerSession})).status,403);
 assert.equal((await call(adminOrigin,'/account/mfa',{cookie:ownerSession})).status,200);
 assert.equal((await call(adminOrigin,'/api/admin/security/mfa',{cookie:ownerSession})).status,200);
+const oldPublicOrigin=env.PUBLIC_APP_URL;
+env.PUBLIC_APP_URL=app;
+for(const origin of ['https://support.printnexas.com','https://relaydesk-production.vishald632.workers.dev','https://unrecognized.example.test']){
+  assert.equal((await call(origin,'/owner/overview')).headers.get('location'),adminOrigin+'/owner/overview');
+  assert.equal((await call(origin,'/api/owner/overview',{cookie:ownerCookie})).status,404);
+  assert.equal((await call(origin,'/api/auth/me',{cookie:ownerCookie})).status,403);
+  assert.equal((await call(origin,'/api/admin/subscription',{cookie:ownerCookie})).status,403);
+  assert.equal((await call(origin,'/api/auth/me',{cookie:a.cookie})).status,200);
+}
+const legacyLogin=await login('https://support.printnexas.com','owner@example.test');
+assert.equal(legacyLogin.status,200);
+assert.equal((await legacyLogin.json()).redirectTo,adminOrigin+'/login');
+assert.equal(legacyLogin.headers.get('set-cookie'),null);
+if(oldPublicOrigin===undefined)delete env.PUBLIC_APP_URL;else env.PUBLIC_APP_URL=oldPublicOrigin;
 console.log('Admin domain Worker integration passed: owner/customer authorization, login redirect, signup blocked, host-only session issuance and MFA enrollment.');
