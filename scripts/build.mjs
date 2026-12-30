@@ -23,6 +23,7 @@ await cp(resolve(worker, "trial-page.js"), resolve(output,"trial-page.js"));
 await cp(resolve(worker, "welcome.js"), resolve(output, "welcome.js"));
 await cp(resolve(worker, "reauth-ui.js"),resolve(output,"reauth-ui.js"));
 await cp(resolve(worker, "mfa.js"), resolve(output,"mfa.js"));
+await cp(resolve(worker, "admin-domain.js"), resolve(output,"admin-domain.js"));
 await cp(resolve(worker, "mfa-pages.js"), resolve(output,"mfa-pages.js"));
 await cp(resolve(worker, "auth-pages.js"), resolve(output,"auth-pages.js"));
 await cp(resolve(worker, "index.js"), resolve(output, "index.js"));
