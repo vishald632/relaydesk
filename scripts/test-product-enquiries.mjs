@@ -21,6 +21,13 @@ env.RESEND_FROM='RelayDesk <accounts@evilprintnexas.com>';assert.equal((await po
 env.RESEND_FROM='RelayDesk <accounts@send.printnexas.com>';
 for(const path of ['/','/contact','/pricing','/help']){const html=await (await request(path)).text();assert.ok(!html.includes('private-owner@gmail.com'),'Private notification inbox leaked on '+path);}
 const {enquiryPublicAddress}=await import('../worker/product-enquiries.js');assert.equal(enquiryPublicAddress(env),null);assert.equal(enquiryPublicAddress({...env,ENQUIRY_NOTIFICATION_TO:'support@printnexas.com'}),null);assert.equal(enquiryPublicAddress({...env,ENQUIRY_NOTIFICATION_TO:'support@nexasremote.com'}),'support@nexasremote.com');
+// Public display is explicitly configured and never changes the private delivery inbox.
+env.PUBLIC_SUPPORT_EMAIL='public-support@gmail.com';
+assert.equal(enquiryPublicAddress(env),'public-support@gmail.com');
+const {enquiryInbox}=await import('../worker/product-enquiries.js');assert.equal(enquiryInbox(env),'private-owner@gmail.com');
+for(const path of ['/','/contact','/pricing','/help']){const html=await (await request(path)).text();assert.ok(html.includes('mailto:public-support@gmail.com'),'Missing public contact on '+path);assert.ok(!html.includes('private-owner@gmail.com'),'Private inbox leaked on '+path);}
+assert.equal(enquiryPublicAddress({...env,PUBLIC_SUPPORT_EMAIL:'invalid-address'}),null);
+assert.equal(enquiryPublicAddress({...env,PUBLIC_SUPPORT_EMAIL:'x@gmail.com\r\nBcc: private@example.test'}),null);
 globalThis.fetch=async(url,options)=>{assert.equal(String(url),'https://api.resend.com/emails');assert.equal(options.headers.authorization,'Bearer re_enquiry_test_only');const mail=JSON.parse(options.body);sent.push(mail);return Response.json({id:'enquiry-provider-'+sent.length});};
 try{
  const [a,c]=await Promise.all([post(data),post(data)]);assert.equal(a.status,202,await a.clone().text());assert.equal(c.status,202,await c.clone().text());const accepted=await a.json();assert.equal((await c.json()).id,accepted.id);
