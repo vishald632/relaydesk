@@ -1,4 +1,5 @@
 import {onboardingProjection,onboardingState} from './onboarding.js';
+import {ownerBusinessMetrics} from './owner-business-metrics.js';
 // Read-only platform metadata. These endpoints never issue viewer/control leases.
 export function ownerConsole(env,{HttpError,json,saas,readFirst,readAll,invitationSummary,invitationListing}) {
   function owner(user){if(!user.platformAdmin||user.role!=='administrator'||user.nativeLaunchId)throw new HttpError(403,'Platform administrator access is required.');}
@@ -24,7 +25,8 @@ export function ownerConsole(env,{HttpError,json,saas,readFirst,readAll,invitati
       SUM(CASE WHEN w.status='active' AND s.status='active' AND s.expires_at>? AND s.expires_at<=? THEN 1 ELSE 0 END) AS expiring,
       SUM(CASE WHEN w.status='active' AND s.status='active' AND s.expires_at>? AND s.expires_at<=? THEN 1 ELSE 0 END) AS renewalDue
       FROM workspaces w JOIN workspace_subscriptions s ON s.workspace_id=w.id WHERE w.id!='global'`,now,now,now,now+7*86400000,now,now+7*86400000);
-    return json({billingMode:'manual',counts:Object.fromEntries(Object.entries(counts).map(([key,value])=>[key,Number(value||0)])),asOf:now});
+    const business=await ownerBusinessMetrics(readFirst,now);
+    return json({billingMode:'manual',counts:Object.fromEntries(Object.entries(counts).map(([key,value])=>[key,Number(value||0)])),business,asOf:now},{headers:{'cache-control':'no-store'}});
   }
   async function companies(user,url){
     owner(user);const query=(url.searchParams.get('query')||'').trim();if(query.length>120)throw new HttpError(400,'Search is too long.');
@@ -56,3 +58,4 @@ export function ownerConsole(env,{HttpError,json,saas,readFirst,readAll,invitati
   }
   return {overview,companies,details};
 }
+
