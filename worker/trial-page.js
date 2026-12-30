@@ -1,7 +1,7 @@
 import {welcome} from './welcome.js';
 export function trialPage(pilot=false,planSummary=''){
-return welcome('Subscribe to RelayDesk',`${pilot?'<p class="private"><strong>Private checkout test</strong><br>One simulated ₹1 payment. No renewals.</p>':''}<div id="step">STEP 1 OF 3</div>
-<form id="emailForm"><h1>Subscribe to RelayDesk</h1>
+return welcome('Subscribe to Nexas Remote',`${pilot?'<p class="private"><strong>Private checkout test</strong><br>One simulated ₹1 payment. No renewals.</p>':''}<div id="step">STEP 1 OF 3</div>
+<form id="emailForm"><h1>Subscribe to Nexas Remote</h1>
 ${planSummary?'<aside class="subscription-offer"><strong>'+planSummary+'</strong><small>First payment due today. You can change plans before paying.</small></aside>':''}
 <p>Verify your email, review your plan and pay through Razorpay. Access starts once we confirm your first payment.</p>
 <label>Work email<input id="email" placeholder="you@company.com" type="email" required maxlength="200" autocomplete="email"></label><button>Send verification code</button></form>
@@ -81,12 +81,12 @@ el('planForm').onsubmit=e=>{e.preventDefault();run(async()=>{
 export function checkoutPage(nonce){
  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
-<title>Payment · RelayDesk</title><style>
+<title>Payment · Nexas Remote</title><style>
 *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f4f6fc;color:#18243d;font:16px/1.55 system-ui}
 main{width:min(440px,92vw);padding:clamp(20px,5vw,36px);border-radius:20px;background:white;border:1px solid #dfe3ef;box-shadow:0 12px 42px #2839600c}
 b,a{color:#414fbd}h1{font-size:26px;margin:22px 0 4px}strong{font-size:22px}p{color:#506078}
 button,a{display:block;text-align:center;margin:14px 0 0}button{width:100%;border:0;background:#4154c0;border-radius:9px;color:#fff;padding:12px;font:inherit;font-weight:600;cursor:pointer}button:disabled{opacity:.65}
-</style></head><body><main><b>RelayDesk</b><h1 id="plan">Secure checkout</h1>
+</style></head><body><main><b>Nexas Remote</b><h1 id="plan">Secure checkout</h1>
 <strong id="amount"></strong><p id="message" role="status">Checking your subscription…</p>
 <button type="button" id="open" disabled>Open Razorpay</button>
 <a href="/app/billing?checkout=closed" id="back">Return to billing</a></main>
@@ -124,7 +124,7 @@ async function init(){
    if(returning)return;
    try{
      const checkout=new window.Razorpay({key:order.keyId,subscription_id:order.subscriptionId,
-       name:'RelayDesk',description:label+' subscription',theme:{color:'#4154c0'},
+       name:'Nexas Remote',description:label+' subscription',theme:{color:'#4154c0'},
        handler:reply=>confirmPayment(order,reply),retry:{enabled:true},
        modal:{ondismiss:()=>{if(!returning){returning=true;dashboard('closed')}}}});
      checkout.open();

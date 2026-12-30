@@ -22,7 +22,7 @@ export async function checkMfaPages(browser,browserName){
  await page.getByRole('button',{name:'Send verification email',exact:true}).click();
  await page.locator('#message').filter({hasText:'If this address is eligible'}).waitFor();
  const inbox=await (await context.request.get(base+'/__test/trial/mail')).json();
- const mail=inbox.emails.find(item=>item.to.includes(fixtureEmail)&&item.subject==='Verify your RelayDesk email');
+ const mail=inbox.emails.find(item=>item.to.includes(fixtureEmail)&&item.subject==='Verify your Nexas Remote email');
  assert.ok(mail);
  const link=new URL(mail.text.match(/https:\/\/\S+/)[0]);
  await page.goto(base+link.pathname+link.hash);

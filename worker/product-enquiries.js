@@ -3,18 +3,18 @@ import {deliveryProjection} from './email-delivery.js';
 export function enquiryInbox(env){const address=String(env.ENQUIRY_NOTIFICATION_TO||'').trim().toLowerCase();return address.length<=200&&/^[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(address)?address:null;}
 // Notification routing is private. Only a company-domain contact address may be
 // rendered on public product pages; personal notification inboxes stay owner-only.
-export function enquiryPublicAddress(env){const address=enquiryInbox(env);return address&&/@(?:support\.)?printnexas\.com$/.test(address)?address:null;}
+export function enquiryPublicAddress(env){const address=enquiryInbox(env);return address&&/@nexasremote\.com$/.test(address)?address:null;}
 const topics={demo:'Product demo',pricing:'Plans & pricing',support:'Product support',rollout:'Device rollout'};
 export function productEnquiries(env,{HttpError,json,parseBody,randomToken,hashToken,requestIp,encrypt,decrypt,mail,audit}){
  const inbox=enquiryInbox(env);
- function configuration(){const cfg=accountEmailConfig(env),sender=cfg?.from.match(/<([^<>]+)>$/)?.[1]||cfg?.from;return cfg&&inbox&&/@(?:[a-z0-9-]+\.)*printnexas\.com$/i.test(sender)?cfg:null;}
+ function configuration(){const cfg=accountEmailConfig(env),sender=cfg?.from.match(/<([^<>]+)>$/)?.[1]||cfg?.from;return cfg&&inbox&&/@(?:[a-z0-9-]+\.)*(?:printnexas|nexasremote)\.com$/i.test(sender)?cfg:null;}
  const stmt=(sql,...v)=>env.DB.prepare(sql).bind(...v),first=(sql,...v)=>stmt(sql,...v).first();
  function owner(user){if(!user.platformAdmin||user.role!=='administrator'||user.nativeLaunchId)throw new HttpError(403,'Platform administrator access is required.');}
  function text(value,max,required=false){if(typeof value!=='string'||value.length>max||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value))throw new HttpError(400,'Check the enquiry fields.');value=value.trim();if(required&&!value)throw new HttpError(400,'Complete all required fields.');return value;}
  function count(value){if(value===''||value==null)return null;if(!['number','string'].includes(typeof value))throw new HttpError(400,'Invalid count.');const n=Number(value);if(!Number.isSafeInteger(n)||n<1||n>1000000)throw new HttpError(400,'Enter a valid device and technician count.');return n;}
  async function submit(request,ctx){
   const origin=new URL(request.url).origin;
-  if(request.headers.get('origin')!==origin||request.headers.get('sec-fetch-site')==='cross-site')throw new HttpError(403,'Submit this enquiry from the RelayDesk website.');
+  if(request.headers.get('origin')!==origin||request.headers.get('sec-fetch-site')==='cross-site')throw new HttpError(403,'Submit this enquiry from the Nexas Remote website.');
   if(!/^application\/json(?:;|$)/i.test(request.headers.get('content-type')||''))throw new HttpError(415,'Use the website enquiry form.');
   const body=await parseBody(request,10000);if(!body||typeof body!=='object'||Array.isArray(body))throw new HttpError(400,'Invalid enquiry.');
   if(body.website||!Number.isFinite(body.startedAt)||Date.now()-body.startedAt<2000||Date.now()-body.startedAt>86400000)throw new HttpError(400,'Please review the form and try again.');
@@ -25,7 +25,7 @@ export function productEnquiries(env,{HttpError,json,parseBody,randomToken,hashT
   async function duplicate(){const existing=await first('SELECT id,content_hash FROM product_enquiries WHERE request_hash=?',requestHash);if(!existing)return null;if(existing.content_hash!==contentHash)throw new HttpError(409,'This submission changed. Refresh the form before sending a new enquiry.');return existing.id;}
   const accepted=id=>json({ok:true,id,message:'Enquiry received. Our team will review it.'},{status:202});
   let existing=await duplicate();if(existing)return accepted(existing);
-  const cfg=configuration();if(!cfg)throw new HttpError(503,'Enquiries are temporarily unavailable. Please contact your RelayDesk support team.');
+  const cfg=configuration();if(!cfg)throw new HttpError(503,'Enquiries are temporarily unavailable. Please contact your Nexas Remote support team.');
   const now=Date.now(),id=randomToken('enquiry',16),emailHash=await hashToken('enquiry-email:'+env.RELAYDESK_SECURITY_KEY+data.email),ipHash=await hashToken('enquiry-ip:'+env.RELAYDESK_SECURITY_KEY+requestIp(request));
   const brief=`Name: ${data.name}\nEmail: ${data.email}\nCompany: ${data.company||'Not specified'}\nTopic: ${topics[data.topic]}\nRequested plan: ${data.plan||'Not specified'}\nDevices: ${data.devices??'Not specified'}\nTechnicians: ${data.technicians??'Not specified'}\n\n${data.message}`;
   const notification=await mail.prepare({kind:'product-enquiry',to:inbox,enquiry:{brief,email:data.email,topic:topics[data.topic]},link:cfg.origin+'/owner/enquiries',expiresAt:now+86400000,when:{sql:'EXISTS(SELECT 1 FROM product_enquiries WHERE id=?)',values:[id]}});

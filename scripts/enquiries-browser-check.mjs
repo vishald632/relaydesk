@@ -18,7 +18,7 @@ export async function checkEnquiries(browser,browserName){
   assert.equal(await page.getByRole('button',{name:'Enquiry received',exact:true}).isDisabled(),true);
   const duplicate=await context.request.post('http://127.0.0.1:4178/api/public/enquiries',{headers:{origin:'http://127.0.0.1:4178'},data:accepted.request().postDataJSON()});assert.equal(duplicate.status(),202);assert.equal((await duplicate.json()).id,id);
   let mail=await (await context.request.get('http://127.0.0.1:4178/__test/trial/mail')).json();
-  const notifications=mail.emails.filter(m=>m.subject.startsWith('New RelayDesk enquiry'));assert.equal(notifications.length,1);assert.deepEqual(notifications[0].to,['private-owner@gmail.com']);assert.equal(notifications[0].reply_to,'visitor-browser@example.test');
+  const notifications=mail.emails.filter(m=>m.subject.startsWith('New Nexas Remote enquiry'));assert.equal(notifications.length,1);assert.deepEqual(notifications[0].to,['private-owner@gmail.com']);assert.equal(notifications[0].reply_to,'visitor-browser@example.test');
   await page.goto('http://127.0.0.1:4178/owner/enquiries');
   await page.getByRole('heading',{name:'Website enquiry fixture',exact:true}).waitFor();
   await page.getByText(message,{exact:true}).waitFor();assert.equal(await page.evaluate(()=>window.enquiryXss),undefined);

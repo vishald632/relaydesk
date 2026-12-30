@@ -20,11 +20,12 @@ function merchantAccount(env){
   const id=String(env.RAZORPAY_ACCOUNT_ID||'').trim();
   return /^[a-zA-Z0-9]{14}$/.test(id)?'acc_'+id:id;
 }
+const liveBillingOrigins = new Set(["https://support.printnexas.com", "https://app.nexasremote.com"]);
 export function billingMode(env, origin) {
-  if (origin !== env.PUBLIC_APP_URL || !env.RAZORPAY_KEY_SECRET || !env.RAZORPAY_WEBHOOK_SECRET ||
+  if (!env.RAZORPAY_KEY_SECRET || !env.RAZORPAY_WEBHOOK_SECRET ||
       !ids.account.test(merchantAccount(env))) return null;
-  if (env.RAZORPAY_MODE === "test" && billingTestOrigin.test(origin) && /^rzp_test_[A-Za-z0-9]+$/.test(env.RAZORPAY_KEY_ID || "")) return "test";
-  if (env.RAZORPAY_MODE === "live" && origin === "https://support.printnexas.com" && /^rzp_live_[A-Za-z0-9]+$/.test(env.RAZORPAY_KEY_ID || "")) return "live";
+  if (env.RAZORPAY_MODE === "test" && origin === env.PUBLIC_APP_URL && billingTestOrigin.test(origin) && /^rzp_test_[A-Za-z0-9]+$/.test(env.RAZORPAY_KEY_ID || "")) return "test";
+  if (env.RAZORPAY_MODE === "live" && liveBillingOrigins.has(origin) && liveBillingOrigins.has(env.PUBLIC_APP_URL) && /^rzp_live_[A-Za-z0-9]+$/.test(env.RAZORPAY_KEY_ID || "")) return "live";
   return null;
 }
 

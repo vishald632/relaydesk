@@ -20,13 +20,13 @@ env.ENQUIRY_NOTIFICATION_TO='private-owner@gmail.com';
 env.RESEND_FROM='RelayDesk <accounts@evilprintnexas.com>';assert.equal((await post(data)).status,503);
 env.RESEND_FROM='RelayDesk <accounts@send.printnexas.com>';
 for(const path of ['/','/contact','/pricing','/help']){const html=await (await request(path)).text();assert.ok(!html.includes('private-owner@gmail.com'),'Private notification inbox leaked on '+path);}
-const {enquiryPublicAddress}=await import('../worker/product-enquiries.js');assert.equal(enquiryPublicAddress(env),null);assert.equal(enquiryPublicAddress({...env,ENQUIRY_NOTIFICATION_TO:'support@printnexas.com'}),'support@printnexas.com');
+const {enquiryPublicAddress}=await import('../worker/product-enquiries.js');assert.equal(enquiryPublicAddress(env),null);assert.equal(enquiryPublicAddress({...env,ENQUIRY_NOTIFICATION_TO:'support@printnexas.com'}),null);assert.equal(enquiryPublicAddress({...env,ENQUIRY_NOTIFICATION_TO:'support@nexasremote.com'}),'support@nexasremote.com');
 globalThis.fetch=async(url,options)=>{assert.equal(String(url),'https://api.resend.com/emails');assert.equal(options.headers.authorization,'Bearer re_enquiry_test_only');const mail=JSON.parse(options.body);sent.push(mail);return Response.json({id:'enquiry-provider-'+sent.length});};
 try{
  const [a,c]=await Promise.all([post(data),post(data)]);assert.equal(a.status,202,await a.clone().text());assert.equal(c.status,202,await c.clone().text());const accepted=await a.json();assert.equal((await c.json()).id,accepted.id);
  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM product_enquiries').get().n,1);
  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM account_email_outbox WHERE kind='product-enquiry'").get().n,1);
- assert.equal(sent.length,1);assert.equal(sent[0].from,'RelayDesk <accounts@send.printnexas.com>');assert.deepEqual(sent[0].to,['private-owner@gmail.com']);assert.equal(sent[0].reply_to,'visitor@example.test');assert.match(sent[0].subject,/New RelayDesk enquiry/);assert.ok(!sent[0].html.includes('<script>alert(1)</script>'));assert.match(sent[0].html,/&lt;script&gt;/);
+ assert.equal(sent.length,1);assert.equal(sent[0].from,'RelayDesk <accounts@send.printnexas.com>');assert.deepEqual(sent[0].to,['private-owner@gmail.com']);assert.equal(sent[0].reply_to,'visitor@example.test');assert.match(sent[0].subject,/New Nexas Remote enquiry/);assert.ok(!sent[0].html.includes('<script>alert(1)</script>'));assert.match(sent[0].html,/&lt;script&gt;/);
  const row=sqlite.prepare('SELECT * FROM product_enquiries').get();assert.ok(!row.payload_encrypted.includes('visitor@example.test'));assert.ok(!row.payload_encrypted.includes('arrange a demo'));assert.notEqual(row.email_hash,data.email);
  assert.equal((await post(data)).status,202);assert.equal(sent.length,1);
  assert.equal((await post({...data,message:'Changed request'})).status,409);

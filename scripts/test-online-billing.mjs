@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {createHmac} from "node:crypto";
-import {onlineBilling} from "../worker/online-billing.js";
+import {onlineBilling,billingMode} from "../worker/online-billing.js";
 import {validatePreviewSecrets} from "./preview-environment.mjs";
 import {env,request,sqlite,a,b} from "./test-saas.mjs";
 
@@ -12,6 +12,13 @@ const settings = {RAZORPAY_MODE:"test",RAZORPAY_KEY_ID:"rzp_test_fixture",RAZORP
   RAZORPAY_WEBHOOK_SECRET:"test webhook secret",RAZORPAY_ACCOUNT_ID:"acc_fixture",RAZORPAY_PLANS:'{"mini":"plan_fixture"}',
   RAZORPAY_CHECKOUT_ENABLED:"true"};
 const billingEnv = {...env,...settings,PUBLIC_APP_URL:origin};
+const liveOrigin="https://app.nexasremote.com", legacyOrigin="https://support.printnexas.com";
+const liveEnv={...billingEnv,RAZORPAY_MODE:"live",RAZORPAY_KEY_ID:"rzp_live_fixture",PUBLIC_APP_URL:liveOrigin};
+for(const allowed of [liveOrigin,legacyOrigin])assert.equal(billingMode(liveEnv,allowed),"live");
+for(const blocked of ["https://nexasremote.com","https://app.nexasremote.com.evil.example",origin,"http://app.nexasremote.com"])assert.equal(billingMode(liveEnv,blocked),null);
+assert.equal(billingMode({...liveEnv,PUBLIC_APP_URL:origin},liveOrigin),null);
+assert.equal(billingMode({...liveEnv,PUBLIC_APP_URL:legacyOrigin},liveOrigin),"live");
+assert.equal(billingMode({...liveEnv,RAZORPAY_WEBHOOK_SECRET:""},liveOrigin),null);
 const keys = {BOOTSTRAP_TOKEN:env.BOOTSTRAP_TOKEN,RELAYDESK_SECURITY_KEY:env.RELAYDESK_SECURITY_KEY,...settings};
 validatePreviewSecrets(keys);
 assert.throws(()=>validatePreviewSecrets({...keys,RAZORPAY_MODE:"live"}));

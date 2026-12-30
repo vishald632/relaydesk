@@ -105,12 +105,12 @@ function pointer(name,id,fill){
  return `<div class="pointer"><svg width="27" height="32" viewBox="0 0 27 32"><path d="M2 2L25 19L13 20L7 30Z" stroke="white" stroke-linejoin="round" stroke-width="2" fill="${fill}"/></svg><span id="${id}">${name}</span></div>`;
 }
 export function welcome(title,body,script){
- return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${title} · RelayDesk</title><style>${styles}</style><script>${themeScript}</script></head>
+ return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${title} · Nexas Remote</title><style>${styles}</style><script>${themeScript}</script></head>
  <body><main><div class="scene" aria-hidden="true">${horizon(0,true)}
  <header><h2>Remote support,<br><em>closer than ever.</em></h2></header>
  ${pointer('You','who','#5848df')}${pointer('Your team','team','#ffe6c9')}
  <footer><strong>One workspace for your devices</strong>See your Windows computers, invite technicians and start remote sessions from your browser.</footer></div>
- <div class="entry"><div class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="3"/><path d="M12 17v4M7 21h10"/></svg>RelayDesk</a>${themePicker}</div>
+ <div class="entry"><div class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="3"/><path d="M12 17v4M7 21h10"/></svg>Nexas Remote</a>${themePicker}</div>
  <section>${body}</section></div></main>
  <script>
  for(const [field,target] of [['name','who'],['person','who'],['company','team']]){

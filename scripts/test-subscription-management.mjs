@@ -54,7 +54,7 @@ async function tick(){const pending=[];await worker.scheduled({cron:'*/5 * * * *
 try{
  await result(path,{method:'PATCH',body:{...license(),operation:'renew',expiresAt:Date.now()+6*DAY}});
  subscription=(await result('/api/admin/subscription',{cookie:b.cookie})).subscription;
- await tick();assert.equal(sent.length,1);assert.equal(sent[0].subject,'Your RelayDesk subscription expires soon');assert.match(sent[0].text,/No automatic payment is collected/);assert.equal(sent[0].to[0],'bravo@example.test');
+ await tick();assert.equal(sent.length,1);assert.equal(sent[0].subject,'Your Nexas Remote subscription expires soon');assert.match(sent[0].text,/No automatic payment is collected/);assert.equal(sent[0].to[0],'bravo@example.test');
  await tick();assert.equal(sent.length,1);
  const event=sqlite.prepare("SELECT detail_json FROM subscription_events WHERE workspace_id=? AND action='subscription.updated' ORDER BY created_at DESC LIMIT 1").get(b.workspaceId);
  const detail=JSON.parse(event.detail_json);assert.equal(detail.operation,'renew');assert.ok(detail.before.expiresAt<detail.expiresAt);assert.equal(detail.before.revision,subscription.revision-1);
@@ -76,7 +76,7 @@ try{
  sqlite.prepare("UPDATE workspaces SET status='suspended' WHERE id=?").run(b.workspaceId);assert.equal(await reminderIsCurrent(env.DB,latest),false);
  sqlite.prepare("UPDATE workspaces SET status='active' WHERE id=?").run(b.workspaceId);
  sqlite.prepare("UPDATE workspace_subscriptions SET expires_at=? WHERE workspace_id=?").run(now-2*DAY,b.workspaceId);
- await tick();assert.equal(sent.length,3);assert.equal(sent.at(-1).subject,'Your RelayDesk subscription has expired');
+ await tick();assert.equal(sent.length,3);assert.equal(sent.at(-1).subject,'Your Nexas Remote subscription has expired');
  await tick();assert.equal(sent.length,3);
  sqlite.prepare("UPDATE workspace_subscriptions SET expires_at=? WHERE workspace_id=?").run(now-8*DAY,b.workspaceId);await tick();assert.equal(sent.length,3);
  assert.equal((await result('/api/admin/subscription',{cookie:b.cookie})).subscription.active,false);

@@ -25,17 +25,17 @@ try{
  assert.equal((await call('/api/auth/verify-email',{token,password})).status,200);
  const tech=sqlite.prepare("SELECT * FROM technicians WHERE email='verified@example.test'").get();assert.equal(tech.platform_admin,0);assert.equal(tech.role,'administrator');assert.ok(tech.email_verified_at>0);assert.notEqual(tech.workspace_id,'global');assert.equal(sqlite.prepare('SELECT plan_id FROM workspace_subscriptions WHERE workspace_id=?').get(tech.workspace_id).plan_id,'starter');
  assert.equal((await call('/api/auth/verify-email',{token,password})).status,400,'Verification replay created a second workspace');
- assert.equal(calls.at(-1).body.subject,'Welcome to RelayDesk');
+ assert.equal(calls.at(-1).body.subject,'Welcome to Nexas Remote');
  const login=await call('/api/auth/login',{email:tech.email,password});assert.equal(login.status,200);const cookie=login.headers.get('set-cookie').split(';')[0];
  assert.equal((await call('/api/admin/saas/email-status',undefined,{cookie})).status,403);
  const status=await (await call('/api/admin/saas/email-status',undefined,{cookie:owner})).json();assert.equal(status.configured,true);assert.ok(!JSON.stringify(status).includes(env.RESEND_API_KEY));assert.ok(!JSON.stringify(status).includes(tech.email));
  const duplicate=await call('/api/auth/signup',{email:tech.email,name:'Again',company:'Again'});assert.deepEqual(await duplicate.json(),signupResponse,'Existing account was disclosed');
  const unknown=await call('/api/auth/forgot-password',{email:'unknown@example.test'});const reset=await call('/api/auth/forgot-password',{email:tech.email});assert.equal(reset.status,202);assert.deepEqual(await reset.json(),await unknown.json());
- const resetMail=calls.at(-1);assert.equal(resetMail.body.subject,'Reset your RelayDesk password');const resetToken=new URLSearchParams(new URL(resetMail.body.text.match(/https:\/\/\S+/)[0]).hash.slice(1)).get('token');
+ const resetMail=calls.at(-1);assert.equal(resetMail.body.subject,'Reset your Nexas Remote password');const resetToken=new URLSearchParams(new URL(resetMail.body.text.match(/https:\/\/\S+/)[0]).hash.slice(1)).get('token');
  sqlite.prepare('UPDATE technicians SET totp_enabled=1 WHERE id=?').run(tech.id);assert.equal((await call('/api/auth/reset',{token:resetToken,password:nextPassword})).status,403,'Email reset bypassed existing MFA');sqlite.prepare('UPDATE technicians SET totp_enabled=0 WHERE id=?').run(tech.id);
  assert.equal((await call('/api/auth/reset',{token:resetToken,password:nextPassword})).status,200);assert.equal((await call('/api/auth/reset',{token:resetToken,password:nextPassword})).status,400);
  assert.equal((await call('/api/admin/subscription',undefined,{cookie})).status,401,'Password reset retained an old session');assert.equal((await call('/api/auth/login',{email:tech.email,password:nextPassword})).status,200);
- assert.equal(calls.at(-1).body.subject,'Your RelayDesk password changed');
+ assert.equal(calls.at(-1).body.subject,'Your Nexas Remote password changed');
  // Provider failures retain an encrypted immutable payload and retry with the same key.
  providerStatus=503;
  assert.equal((await call('/api/auth/signup',{email:'retry@example.test',name:'Retry',company:'Retry'})).status,202);
