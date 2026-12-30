@@ -59,7 +59,7 @@ if ($LASTEXITCODE -ne 0) { throw "RelayDesk could not protect the enrollment con
 New-Item -Path $runKey -Force | Out-Null
 Set-ItemProperty -Path $runKey -Name $runValueName -Value "`"$installedWatchdogPath`""
 New-Item -Path $uninstallKey -Force | Out-Null
-Set-ItemProperty -Path $uninstallKey -Name "DisplayName" -Value "RelayDesk Remote Support"
+Set-ItemProperty -Path $uninstallKey -Name "DisplayName" -Value "Nexas Remote"
 Set-ItemProperty -Path $uninstallKey -Name "DisplayVersion" -Value "2.6.21"
 Set-ItemProperty -Path $uninstallKey -Name "Publisher" -Value "RelayDesk"
 Set-ItemProperty -Path $uninstallKey -Name "InstallLocation" -Value $installDirectory

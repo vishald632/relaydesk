@@ -1,7 +1,7 @@
 param(
   [ValidateSet("win-x64")]
   [string]$Runtime = "win-x64",
-  [string]$ServerUrl = "https://support.printnexas.com",
+  [string]$ServerUrl = "https://app.nexasremote.com",
   [string]$BaselineMsiPath = ""
 )
 

@@ -26,20 +26,20 @@ internal sealed class TrayApplicationContext : ApplicationContext, ILocalAgentUi
         var checkUpdatesItem = new ToolStripMenuItem("Check for updates");
         _updateItem = new ToolStripMenuItem("Install verified update") { Visible = false };
         var diagnosticsItem = new ToolStripMenuItem("Export diagnostics");
-        var logsItem = new ToolStripMenuItem("Open RelayDesk folder");
-        var exitItem = new ToolStripMenuItem("Exit RelayDesk Agent");
+        var logsItem = new ToolStripMenuItem("Open Nexas Remote folder");
+        var exitItem = new ToolStripMenuItem("Exit Nexas Remote Agent");
         var menu = new ContextMenuStrip();
         menu.Items.AddRange([_statusItem, new ToolStripSeparator(), pauseItem, resumeItem, checkUpdatesItem, _updateItem, diagnosticsItem, logsItem, new ToolStripSeparator(), exitItem]);
 
         _trayIcon = new NotifyIcon
         {
             Icon = SystemIcons.Shield,
-            Text = "RelayDesk Agent · Starting",
+            Text = "Nexas Remote Agent · Starting",
             Visible = true,
             ContextMenuStrip = menu,
         };
         _runtime = new AgentRuntime(config, this);
-        _trayIcon.DoubleClick += (_, _) => ShowNotice("RelayDesk Agent", _statusItem.Text ?? "Starting");
+        _trayIcon.DoubleClick += (_, _) => ShowNotice("Nexas Remote Agent", _statusItem.Text ?? "Starting");
         pauseItem.Click += (_, _) => _runtime.Pause(TimeSpan.FromMinutes(15));
         resumeItem.Click += (_, _) => _runtime.Resume();
         checkUpdatesItem.Click += async (_, _) => await _runtime.CheckForUpdatesAsync(true, _shutdown.Token);
@@ -52,7 +52,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, ILocalAgentUi
         _runtimeTask.ContinueWith(
             task => BeginUi(() =>
             {
-                if (task.IsFaulted) ShowNotice("RelayDesk Agent stopped", task.Exception?.GetBaseException().Message ?? "Unexpected error");
+                if (task.IsFaulted) ShowNotice("Nexas Remote Agent stopped", task.Exception?.GetBaseException().Message ?? "Unexpected error");
                 ExitThread();
             }),
             CancellationToken.None,
@@ -97,7 +97,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, ILocalAgentUi
     public void ReportStatus(string status, bool online) => BeginUi(() =>
     {
         _statusItem.Text = status;
-        _trayIcon.Text = ($"RelayDesk Agent · {status}")[..Math.Min(63, $"RelayDesk Agent · {status}".Length)];
+        _trayIcon.Text = ($"Nexas Remote Agent · {status}")[..Math.Min(63, $"Nexas Remote Agent · {status}".Length)];
         _trayIcon.Icon = online ? SystemIcons.Information : SystemIcons.Warning;
         DiagnosticsManager.WriteStatus(status, online, AgentRuntime.Version);
     });
@@ -111,9 +111,9 @@ internal sealed class TrayApplicationContext : ApplicationContext, ILocalAgentUi
         _updateItem.Visible = update is not null;
         _updateItem.Text = update is null ? "Install verified update" : $"Install verified update {update.Version}";
         if (update is not null)
-            ShowNotice("RelayDesk update available", $"Verified version {update.Version} is ready. Open the tray menu to install it.");
+            ShowNotice("Nexas Remote update available", $"Verified version {update.Version} is ready. Open the tray menu to install it.");
         else if (manualCheck)
-            ShowNotice("RelayDesk is up to date", $"Version {AgentRuntime.Version} is the latest available version.");
+            ShowNotice("Nexas Remote is up to date", $"Version {AgentRuntime.Version} is the latest available version.");
     });
 
     private async Task InstallPendingUpdateAsync()
@@ -121,8 +121,8 @@ internal sealed class TrayApplicationContext : ApplicationContext, ILocalAgentUi
         var update = _pendingUpdate;
         if (update is null) return;
         var answer = MessageBox.Show(
-            $"Install verified RelayDesk update {update.Version}? Remote support will restart during the update.",
-            "RelayDesk update",
+            $"Install verified Nexas Remote update {update.Version}? Remote support will restart during the update.",
+            "Nexas Remote update",
             MessageBoxButtons.YesNo,
             MessageBoxIcon.Question,
             MessageBoxDefaultButton.Button2);
@@ -133,14 +133,14 @@ internal sealed class TrayApplicationContext : ApplicationContext, ILocalAgentUi
             var installerPath = await SecureUpdateInstaller.DownloadAndVerifyAsync(update, _shutdown.Token);
             File.WriteAllText(AgentLifecycle.UpdateLockPath, DateTimeOffset.UtcNow.ToString("O"));
             if (Process.Start(new ProcessStartInfo(installerPath, "--upgrade --source tray") { UseShellExecute = true }) is null)
-                throw new InvalidOperationException("Windows did not start the verified RelayDesk updater.");
+                throw new InvalidOperationException("Windows did not start the verified Nexas Remote updater.");
             ExitThread();
         }
         catch (Exception error)
         {
             try { File.Delete(AgentLifecycle.UpdateLockPath); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             _updateItem.Enabled = true;
-            MessageBox.Show(error.Message, "RelayDesk update could not be installed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(error.Message, "Nexas Remote update could not be installed", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -150,11 +150,11 @@ internal sealed class TrayApplicationContext : ApplicationContext, ILocalAgentUi
         {
             var path = DiagnosticsManager.CreatePackage(AgentRuntime.Version);
             Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
-            ShowNotice("RelayDesk diagnostics exported", "A privacy-safe diagnostic ZIP was saved to your Desktop.");
+            ShowNotice("Nexas Remote diagnostics exported", "A privacy-safe diagnostic ZIP was saved to your Desktop.");
         }
         catch (Exception error)
         {
-            MessageBox.Show(error.Message, "RelayDesk diagnostics could not be exported", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(error.Message, "Nexas Remote diagnostics could not be exported", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -174,8 +174,8 @@ internal sealed class TrayApplicationContext : ApplicationContext, ILocalAgentUi
     private void ExitWithConfirmation()
     {
         var response = MessageBox.Show(
-            "Exit RelayDesk Agent? This stops remote support until the agent is started again or you sign in next time.",
-            "Exit RelayDesk Agent",
+            "Exit Nexas Remote Agent? This stops remote support until the agent is started again or you sign in next time.",
+            "Exit Nexas Remote Agent",
             MessageBoxButtons.YesNo,
             MessageBoxIcon.Question,
             MessageBoxDefaultButton.Button2);
