@@ -5,22 +5,25 @@ export const adminOrigin = 'https://' + adminHost;
 export const isOwner = user => Boolean(user?.platformAdmin ?? user?.platform_admin) && user?.role === 'administrator';
 export const isAdminHost = request => new URL(request.url).hostname === adminHost;
 export const isAppHost = request => new URL(request.url).hostname === appHost;
+// Production always separates platform owner access, including any future hostname aliases.
+// Preview fixtures retain their previous single-origin workflow.
+export const ownerHostRestricted = (host, env) => host !== adminHost && (host === appHost || host === 'support.printnexas.com' || env?.PUBLIC_APP_URL === 'https://' + appHost);
 
 // Return false only for a browser principal on the wrong canonical host.
 // Native viewer tokens retain their existing scoped authorization on other hosts.
-export function browserHostAllowed(request, user) {
+export function browserHostAllowed(request, user, env) {
   if (isAdminHost(request)) return isOwner(user) && !user.nativeLaunchId;
-  if (isAppHost(request)) return !isOwner(user) || Boolean(user.nativeLaunchId);
+  if (ownerHostRestricted(new URL(request.url).hostname, env)) return !isOwner(user) || Boolean(user.nativeLaunchId);
   return true;
 }
-export function ownerLoginDestination(request, tech) {
-  return isAppHost(request) && isOwner(tech) ? adminOrigin + '/login' : null;
+export function ownerLoginDestination(request, tech, env) {
+  return ownerHostRestricted(new URL(request.url).hostname, env) && isOwner(tech) ? adminOrigin + '/login' : null;
 }
 export function ownerMfaRequired(request, user) {
   return isAdminHost(request) && isOwner(user) && !user.nativeLaunchId;
 }
-export function ownerPageRedirect(host, path) {
-  if (host === appHost && path.startsWith('/owner/')) return adminOrigin + path;
+export function ownerPageRedirect(host, path, env) {
+  if (ownerHostRestricted(host, env) && (path === '/owner' || path.startsWith('/owner/'))) return adminOrigin + (path === '/owner' ? '/owner/overview' : path);
   if (host === adminHost && (path === '/' || path === '/owner' || path === '/owner/')) return adminOrigin + '/owner/overview';
   return null;
 }

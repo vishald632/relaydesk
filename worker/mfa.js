@@ -46,7 +46,7 @@ export function mfaService(env,d){
   const valid=password.length>0&&new TextEncoder().encode(password).length<=72;
   if(!await verifyPassword(valid?password:'invalid-input',tech?.password_hash||d.dummyHash)||!valid||!tech?.password_hash||tech.status!=='active'||!tech.user_id){await securityEvent(env,{email},request,'password.login_failed');throw new HttpError(401,invalid);}
   if(isAdminHost(request)&&!isOwner(tech))throw new HttpError(401,invalid);
-  const ownerDestination=ownerLoginDestination(request,tech);if(ownerDestination)return json({ok:true,redirectTo:ownerDestination});
+  const ownerDestination=ownerLoginDestination(request,tech,env);if(ownerDestination)return json({ok:true,redirectTo:ownerDestination});
   const settings=await securitySettings(env,tech.workspace_id);if(!ipAllowed(requestIp(request),settings.ip_allowlist))throw new HttpError(403,'This network is not allowed by your administrator.');
   if(tech.totp_enabled){
    // Older clients may submit both factors together; they receive the same server checks.
@@ -62,7 +62,7 @@ export function mfaService(env,d){
   const row=await first('SELECT * FROM mfa_login_challenges WHERE token_hash=? AND binding_hash=? AND ip_hash=? AND used_by IS NULL AND expires_at>? AND attempts<5',hash,binding,ip,now);
   if(!row)throw new HttpError(401,'Verification expired or unavailable. Start sign-in again.');
   const tech=await first("SELECT * FROM technicians WHERE id=? AND password_hash=? AND mfa_version=? AND status='active' AND totp_enabled=1",row.technician_id,row.password_hash,row.mfa_version);
-  if(!tech||isAdminHost(request)&&!isOwner(tech)||ownerLoginDestination(request,tech))throw new HttpError(401,invalid);await attempt(request,tech,'login-factor');
+  if(!tech||isAdminHost(request)&&!isOwner(tech)||ownerLoginDestination(request,tech,env))throw new HttpError(401,invalid);await attempt(request,tech,'login-factor');
   const reserved=await stmt('UPDATE mfa_login_challenges SET attempts=attempts+1 WHERE token_hash=? AND used_by IS NULL AND attempts<5 AND expires_at>?',hash,Date.now()).run();if(!reserved.meta?.changes)throw new HttpError(401,invalid);
   const p=await proof(tech,b.code);if(!p)throw new HttpError(401,'Verification code is incorrect or already used. Try the next authenticator code or a recovery code.');
   const op=randomToken('mfalogin',16),pg=proofGuard(tech,p,op),guard={sql:`${pg.sql} AND EXISTS(SELECT 1 FROM mfa_login_challenges WHERE token_hash=? AND used_by=?)`,v:[...pg.v,hash,op]};
