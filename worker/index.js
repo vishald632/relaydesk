@@ -31,7 +31,7 @@ import { hashPassword, verifyPassword, validPassword } from "./password-hash.js"
 import { bootstrapPage } from "./bootstrap-page.js";
 import { passwordPage } from "./auth-pages.js";
 import { capabilitiesFor, supportsCommand, supportsOperation, matchingWakeAdapter } from "./device-capabilities.js";
-import { activeInstaller, installerAdmin, installerDownload } from "./installer-package.js";
+import { activeInstaller, installerAdmin, installerDownload, stagedInstallerStatus } from "./installer-package.js";
 import { forbiddenPage, installPage, joinPage, quickSupportPage, notFoundPage, signInPage } from "./pages.js";
 import { agentReadme, agentScript, configExample, installScript, realtimeMain, realtimePackage, realtimePreload, realtimeRenderer } from "./agent-assets.js";
 import { adminUiAssets } from "./admin-ui-assets.js";
@@ -4421,7 +4421,7 @@ async function router(request, env, ctx) {
   if(companySetupRoute && request.method === "POST") { const user=await requireAdmin(request,env); requirePlatform(user);requireReauth(user);return saas(env,request,user).setupLink(request,user,decodeURIComponent(companySetupRoute[1])); }
 
   if (pathname === "/theme.js" && request.method === "GET") return new Response(themeScript,{headers:securityHeaders({"content-type":"text/javascript; charset=utf-8"})});
-  if (pathname === "/api/admin/release-readiness" && request.method === "GET") {const user=await requireAdmin(request,env);requirePlatform(user);const release=await activeInstaller(env),bootstrap=await activeInstaller(env,"bootstrap");return json({expectedAgentVersion:CURRENT_NATIVE_AGENT_VERSION,publishedVersion:release?.version||null,...releaseQualification(release),installerPublicationMode:installerPublicationMode(env),bootstrapReady:!!(release&&bootstrap?.fullSha256===release.sha256),realtimeConfigured:realtimeConfig(env).configured,durableSignaling:!!env.SIGNAL_HUB,onlinePayments:false,billingMode:'manual',retentionSchedule:'hourly'});}
+  if (pathname === "/api/admin/release-readiness" && request.method === "GET") {const user=await requireAdmin(request,env);requirePlatform(user);const release=await activeInstaller(env),bootstrap=await activeInstaller(env,"bootstrap");return json({expectedAgentVersion:CURRENT_NATIVE_AGENT_VERSION,publishedVersion:release?.version||null,...releaseQualification(release),installerPublicationMode:installerPublicationMode(env),stagedInstaller:await stagedInstallerStatus(env),bootstrapReady:!!(release&&bootstrap?.fullSha256===release.sha256),realtimeConfigured:realtimeConfig(env).configured,durableSignaling:!!env.SIGNAL_HUB,onlinePayments:false,billingMode:'manual',retentionSchedule:'hourly'});}
   if (pathname === "/api/admin/fleet-analytics" && request.method === "GET") return fleetAnalytics(env, await requireAdmin(request, env), url);
   if (pathname === "/api/admin/overview" && request.method === "GET") return adminOverview(env, await requireAdmin(request, env), url.searchParams);
   if (pathname === "/api/admin/connection-events" && request.method === "GET") return connectionEvents(env, await requireAdmin(request, env), url);

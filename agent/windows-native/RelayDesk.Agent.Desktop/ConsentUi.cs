@@ -100,7 +100,7 @@ internal sealed class PrivacyOverlayController : IDisposable
                     Bounds = screen.Bounds,
                     TopMost = true,
                     ShowInTaskbar = true,
-                    Text = "RelayDesk Privacy Screen",
+                    Text = "Nexas Remote Privacy Screen",
                     BackColor = Color.FromArgb(4, 10, 18),
                     KeyPreview = true,
                 };
@@ -110,7 +110,7 @@ internal sealed class PrivacyOverlayController : IDisposable
                     TextAlign = ContentAlignment.MiddleCenter,
                     ForeColor = Color.White,
                     Font = new Font("Segoe UI", 22, FontStyle.Bold),
-                    Text = "RelayDesk privacy screen is active.\r\nAn authorized support technician is working on this computer.\r\n\r\nPress Esc to restore the display.",
+                    Text = "Nexas Remote privacy screen is active.\r\nAn authorized support technician is working on this computer.\r\n\r\nPress Esc to restore the display.",
                 };
                 form.Controls.Add(label);
                 form.KeyDown += (_, eventArgs) =>

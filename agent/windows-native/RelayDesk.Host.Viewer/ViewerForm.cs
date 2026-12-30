@@ -18,13 +18,13 @@ internal sealed class ViewerForm : Form
     public ViewerForm(LaunchRequest launch)
     {
         _launch = launch;
-        Text = "RelayDesk Host Viewer";
+        Text = "Nexas Remote Host Viewer";
         Width = 1440;
         Height = 900;
         MinimumSize = new Size(800, 500);
         KeyPreview = true;
         var toolbar = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden, BackColor = Color.FromArgb(13, 34, 49), ForeColor = Color.White };
-        toolbar.Items.Add(new ToolStripLabel("RelayDesk Host"));
+        toolbar.Items.Add(new ToolStripLabel("Nexas Remote Host"));
         toolbar.Items.Add(new ToolStripSeparator());
         toolbar.Items.Add(new ToolStripButton("Full screen", null, (_, _) => ToggleFullScreen()));
         toolbar.Items.Add(new ToolStripButton("Refresh", null, (_, _) => _ = RefreshFrameAsync()));

@@ -8,6 +8,8 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="..\RelayDesk.Setup\SecureAttentionPolicy.cs" Link="SecureAttentionPolicy.cs" />
+    <Compile Include="..\RelayDesk.Setup\SecureAttentionRecovery.cs" Link="SecureAttentionRecovery.cs" />
     <AssemblyMetadata Include="RelayDeskServerUrl" Value="$(RelayDeskServerUrl)" />
     <ProjectReference Include="..\RelayDesk.Agent.Core\RelayDesk.Agent.Core.csproj" />
     <PackageReference Include="Microsoft.MixedReality.WebRTC" Version="2.0.2" />

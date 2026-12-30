@@ -16,9 +16,9 @@ using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyTitle("RelayDesk Setup Launcher")]
-[assembly: System.Reflection.AssemblyVersion("2.6.21.0")]
-[assembly: System.Reflection.AssemblyFileVersion("2.6.21.0")]
+[assembly: System.Reflection.AssemblyTitle("Nexas Remote Setup Launcher")]
+[assembly: System.Reflection.AssemblyVersion("2.6.26.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.6.26.0")]
 
 internal static class Bootstrap
 {
@@ -37,14 +37,14 @@ internal sealed class BootstrapForm : Form
     readonly Label status = new Label { AutoSize = false, Width = 440, Height = 90 };
     readonly ProgressBar bar = new ProgressBar { Width = 440, Height = 24 };
     readonly TextBox input = new TextBox { Width = 240, MaxLength = 8, CharacterCasing = CharacterCasing.Upper };
-    readonly Button install = new Button { Text = "Install RelayDesk", Width = 170, Height = 38 };
+    readonly Button install = new Button { Text = "Install Nexas Remote", Width = 170, Height = 38 };
     readonly HttpClient client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromMinutes(20) };
     readonly JavaScriptSerializer json = new JavaScriptSerializer();
     string code, progressToken;
     bool busy;
     public BootstrapForm()
     {
-        Text = "RelayDesk installation"; ClientSize = new Size(490, 270); StartPosition = FormStartPosition.CenterScreen;
+        Text = "Nexas Remote installation"; ClientSize = new Size(490, 270); StartPosition = FormStartPosition.CenterScreen;
         FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false;
         var layout = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, Padding = new Padding(20), WrapContents = false };
         status.Text = "Install persistent remote support managed by " + new Uri(Bootstrap.Server).Host + ". Required files will download automatically.";
@@ -99,7 +99,7 @@ internal sealed class BootstrapForm : Form
                     while ((count = await stream.ReadAsync(buffer, 0, buffer.Length)) > 0) {
                         received += count; if (received > expected) throw new InvalidOperationException("Installer exceeds expected size.");
                         await output.WriteAsync(buffer, 0, count); bar.Value = (int)(received * 100 / expected);
-                        status.Text = "Downloading RelayDesk: " + bar.Value + "%. Installing persistent remote support…";
+                        status.Text = "Downloading Nexas Remote: " + bar.Value + "%. Installing persistent remote support…";
                     }
                     if (received != expected) throw new InvalidOperationException("Download was interrupted. Click Install to retry.");
                 }
@@ -114,13 +114,16 @@ internal sealed class BootstrapForm : Form
             }
             status.Text = "Enrolling and installing the background service…";
             await Report("enrolling", status.Text);
-            var args = "--automatic-enroll " + code + " --progress-token " + progressToken;
+            // The signed interactive setup presents its own local administrator
+            // review; the flag is not consent to any policy change.
+            status.Text = "Installing RelayDesk. Review the optional Windows recovery setting when prompted.";
+            var args = "--automatic-enroll " + code + " --progress-token " + progressToken + " --review-secure-attention";
             using (var process = Process.Start(new ProcessStartInfo(file, args) { UseShellExecute = false, CreateNoWindow = true })) {
                 await Task.Run(() => process.WaitForExit());
                 if (process.ExitCode != 0) throw new InvalidOperationException("Installation did not complete. Check the dashboard enrollment progress and %LOCALAPPDATA%\\RelayDesk\\setup-automatic.log.");
             }
             await Report("installed", "Installed. Waiting for the agent to report online.");
-            status.Text = "RelayDesk installed successfully. Your administrator can now connect. You may close this window.";
+            status.Text = "Nexas Remote installed successfully. Your administrator can now connect. You may close this window.";
             install.Text = "Installed";
         } catch (Exception error) {
             failure = error.Message;

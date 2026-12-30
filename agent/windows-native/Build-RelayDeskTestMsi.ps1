@@ -1,7 +1,7 @@
 param(
   [ValidateSet("win-x64")]
   [string]$Runtime = "win-x64",
-  [string]$ServerUrl = "https://support.printnexas.com",
+  [string]$ServerUrl = "https://app.nexasremote.com",
   [string]$BaselineMsiPath = ""
 )
 
@@ -29,7 +29,10 @@ if (-not (Get-Command wix.exe -ErrorAction SilentlyContinue)) {
   throw "WiX Toolset v4 or later is not installed. Install the official WiX .NET tool, reopen PowerShell, and run this script again."
 }
 
-Write-Host "Building RelayDesk 2.6.21 controlled-test MSI..." -ForegroundColor Cyan
+$props = [xml](Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Directory.Build.props') -Raw)
+$agentVersion = [string]$props.Project.PropertyGroup.Version
+if ($agentVersion -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid agent version.' }
+Write-Host "Building RelayDesk $agentVersion controlled-test MSI..." -ForegroundColor Cyan
 & "$PSScriptRoot\build-release.ps1" `
   -Runtime $Runtime `
   -BaselineMsiPath $BaselineMsiPath `
@@ -39,8 +42,8 @@ Write-Host "Building RelayDesk 2.6.21 controlled-test MSI..." -ForegroundColor C
   -BuildMsi
 if ($LASTEXITCODE -ne 0) { throw "RelayDesk MSI build failed." }
 
-$releaseRoot = Join-Path $PSScriptRoot "artifacts\RelayDesk-Native-2.6.21-$Runtime"
-$msi = Join-Path $releaseRoot "RelayDesk-2.6.21-$Runtime.msi"
+$releaseRoot = Join-Path $PSScriptRoot "artifacts\RelayDesk-Native-$agentVersion-$Runtime"
+$msi = Join-Path $releaseRoot "RelayDesk-$agentVersion-$Runtime.msi"
 $certificate = Join-Path $PSScriptRoot "artifacts\test-signing\RelayDesk-Development-Test.cer"
 if (-not (Test-Path $msi)) { throw "The MSI build completed without producing $msi" }
 if (-not (Test-Path $certificate)) { throw "The test certificate was not exported." }
@@ -55,7 +58,7 @@ Write-Warning "This self-signed build is for your controlled Windows testing onl
 
 Write-Host "New-device setup: $(Join-Path $releaseRoot 'RelayDesk-Setup.exe')" -ForegroundColor Green
 Write-Host "Release information: $(Join-Path $releaseRoot 'release.json')"
-Write-Host "Upload those two files in Dashboard > Enroll device > Publish Windows installer. Build once; reuse for new devices."
+Write-Warning "Controlled tests only. Do not publish this package to customer devices."
 
 Write-Host "Size report: $(Join-Path $releaseRoot 'packaging-report.json')"
-Write-Host "Optional technician viewer: $(Join-Path $releaseRoot 'RelayDesk-Technician-Viewer-2.6.21-win-x64.zip')"
+Write-Host "Optional technician viewer: $(Join-Path $releaseRoot "RelayDesk-Technician-Viewer-$agentVersion-win-x64.zip")"

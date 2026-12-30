@@ -37,6 +37,11 @@ migrations_dir = "drizzle"
 binding = "BUCKET"
 bucket_name = "relaydesk-production"
 
+# Provision this separate private bucket before deploying this candidate.
+[[r2_buckets]]
+binding = "NATIVE_RELEASE_STAGING"
+bucket_name = "nexas-native-release-staging"
+
 [[durable_objects.bindings]]
 name = "SIGNAL_HUB"
 class_name = "DeviceSignalHub"

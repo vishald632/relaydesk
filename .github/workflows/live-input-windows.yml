@@ -2,9 +2,9 @@ name: Live input Windows build
 on:
   push:
     branches: [main, "release/**", "fix/**", "feature/**", "upgrade/**"]
-    paths: ['agent/windows-native/**', 'viewer/windows-native/**', 'worker/installer-package.js', 'worker/release-*.js', 'worker/live-input*.js', 'worker/input-hub.js', 'worker/signal-hub.js', 'worker/index.js', 'scripts/prepare-release-metadata.mjs', 'scripts/check-native-release-gates.mjs', 'scripts/review-dashboard.ps1', 'Deploy-Staging.cmd', 'Review-Local.cmd', '.github/workflows/live-input-windows.yml']
+    paths: ['agent/windows-native/**', 'viewer/windows-native/**', 'worker/installer-package.js', 'worker/release-*.js', 'worker/live-input*.js', 'worker/input-hub.js', 'worker/signal-hub.js', 'worker/index.js', 'scripts/test-nexas-agent-migration.mjs', 'scripts/test-staged-installer.mjs', 'scripts/stage-native-release.py', 'scripts/test-stage-native-release.py', 'scripts/prepare-release-metadata.mjs', 'scripts/check-native-release-gates.mjs', 'scripts/review-dashboard.ps1', 'Deploy-Staging.cmd', 'Review-Local.cmd', '.github/workflows/live-input-windows.yml']
   pull_request:
-    paths: ['agent/windows-native/**', 'viewer/windows-native/**', 'worker/installer-package.js', 'worker/release-*.js', 'worker/live-input*.js', 'worker/input-hub.js', 'worker/signal-hub.js', 'worker/index.js', 'scripts/prepare-release-metadata.mjs', 'scripts/check-native-release-gates.mjs', 'scripts/review-dashboard.ps1', 'Deploy-Staging.cmd', 'Review-Local.cmd', '.github/workflows/live-input-windows.yml']
+    paths: ['agent/windows-native/**', 'viewer/windows-native/**', 'worker/installer-package.js', 'worker/release-*.js', 'worker/live-input*.js', 'worker/input-hub.js', 'worker/signal-hub.js', 'worker/index.js', 'scripts/test-nexas-agent-migration.mjs', 'scripts/test-staged-installer.mjs', 'scripts/stage-native-release.py', 'scripts/test-stage-native-release.py', 'scripts/prepare-release-metadata.mjs', 'scripts/check-native-release-gates.mjs', 'scripts/review-dashboard.ps1', 'Deploy-Staging.cmd', 'Review-Local.cmd', '.github/workflows/live-input-windows.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -12,6 +12,8 @@ jobs:
   agent:
     runs-on: windows-2022
     timeout-minutes: 30
+    outputs:
+      version: ${{ steps.agent_version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -19,6 +21,18 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate staging safeguards
+        run: python scripts/test-stage-native-release.py
+      - name: Validate Nexas Remote migration source compatibility
+        run: |
+          node scripts/test-nexas-agent-migration.mjs
+          node scripts/test-staged-installer.mjs
       - name: Validate dashboard review launcher syntax
         shell: pwsh
         run: |
@@ -70,9 +84,53 @@ jobs:
           $version = [string]$props.Project.PropertyGroup.Version
           if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Invalid native release version' }
           "version=$version" >> $env:GITHUB_OUTPUT
+      - name: Verify installer archive before retaining build
+        shell: pwsh
+        env:
+          AGENT_VERSION: ${{ steps.agent_version.outputs.version }}
+        run: |
+          python scripts/stage-native-release.py "agent/windows-native/artifacts/RelayDesk-Native-$env:AGENT_VERSION-win-x64.zip" --version $env:AGENT_VERSION --commit $env:GITHUB_SHA --run-id $env:GITHUB_RUN_ID --attempt $env:GITHUB_RUN_ATTEMPT
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
           name: RelayDesk-${{ steps.agent_version.outputs.version }}-Controlled-Test-Installer
           path: agent/windows-native/artifacts/RelayDesk-Native-${{ steps.agent_version.outputs.version }}-win-x64.zip
           if-no-files-found: error
           retention-days: 7
+  stage:
+    # No secrets or cloud writes on pull requests, experimental branches, or failed builds.
+    if: ${{ success() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.NEXAS_R2_STAGING_ENABLED == 'true' }}
+    needs: agent
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: native-release-staging
+    concurrency:
+      group: nexas-native-release-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: RelayDesk-${{ needs.agent.outputs.version }}-Controlled-Test-Installer
+          path: incoming
+      - name: Verify staging safeguards
+        run: python3 scripts/test-stage-native-release.py
+      - name: Verify and upload controlled-test candidate to private R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.NEXAS_R2_STAGING_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.NEXAS_R2_STAGING_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          NEXAS_R2_ACCOUNT_ID: ${{ vars.NEXAS_R2_ACCOUNT_ID }}
+          AGENT_VERSION: ${{ needs.agent.outputs.version }}
+        run: |
+          set -euo pipefail
+          aws --version
+          python3 scripts/stage-native-release.py "incoming/RelayDesk-Native-${AGENT_VERSION}-win-x64.zip" --version "$AGENT_VERSION" --commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --upload

@@ -8,6 +8,21 @@ public static class NativePublisherPolicy
     public static bool IsActiveDesktopSession(uint id, int state) => id != 0 && id != uint.MaxValue && state == 0;
 
     public const long DisconnectGraceMs = 15_000;
+    public const long DxgiFirstFrameTimeoutMs = 3_000;
+    public const long CaptureStartupTimeoutMs = 8_000;
+    public const long MediaSubmissionTimeoutMs = 5_000;
+
+    public static bool HasDesktopFrame(int width, int height) => width > 0 && height > 0;
+
+    // Lack of desktop changes after an actual frame is normal. A fresh capture
+    // selection that has never supplied pixels is different.
+    public static bool ShouldFallbackForFirstFrame(int width, int height, long elapsedMs) =>
+        !HasDesktopFrame(width, height) && elapsedMs >= DxgiFirstFrameTimeoutMs;
+
+    // ICE connectivity alone is not a usable video publication. The sender
+    // must have supplied actual captured pixels to WebRTC before advertising it.
+    public static bool MediaReady(bool transportConnected, int width, int height, long submittedFrames) =>
+        transportConnected && HasDesktopFrame(width, height) && submittedFrames > 0;
 
     public static bool ShouldRefreshIce(long? installedExpiry, long? offeredExpiry, long nowMs) =>
         installedExpiry.HasValue && offeredExpiry.HasValue &&

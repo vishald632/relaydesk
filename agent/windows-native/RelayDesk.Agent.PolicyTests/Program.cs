@@ -1,4 +1,5 @@
 using RelayDesk.Agent.Core;
+using RelayDesk.Setup;
 
 var count = 0;
 void Check(bool condition, string message)
@@ -6,6 +7,22 @@ void Check(bool condition, string message)
     if (!condition) throw new InvalidOperationException(message);
     count++;
 }
+
+Check(SecureAttentionPolicy.State(null) == AttentionPolicyState.Missing, "An absent Windows setting is unconfigured.");
+foreach (var value in new[] { 1, 3 })
+    Check(SecureAttentionPolicy.Action(SecureAttentionPolicy.State(value), false, false) == AttentionSetupAction.AlreadyAllowed, "Preserve an existing service-enabled policy.");
+foreach (var value in new object[] { 0, 2, 4, -1, "1", 1L })
+    Check(SecureAttentionPolicy.Action(SecureAttentionPolicy.State(value), true, true) == AttentionSetupAction.ReferToAdministrator, "Never overwrite an existing restrictive or unknown policy.");
+foreach (var admin in new[] { false, true })
+foreach (var standalone in new[] { false, true })
+    Check(SecureAttentionPolicy.Action(AttentionPolicyState.Missing, admin, standalone) ==
+        (admin && standalone ? AttentionSetupAction.OfferLocalEnable : AttentionSetupAction.ReferToAdministrator), "Offer local enable only to an administrator of an unmanaged PC.");
+foreach (var approval in new[] { false, true })
+foreach (var admin in new[] { false, true })
+foreach (var standalone in new[] { false, true })
+foreach (var policy in Enum.GetValues<AttentionPolicyState>())
+    Check(SecureAttentionPolicy.CanApply(approval, policy, admin, standalone) ==
+        (approval && admin && standalone && policy == AttentionPolicyState.Missing), "A policy write needs explicit approval and fresh standalone, administrator and unconfigured checks.");
 
 const long now = 1_000_000;
 Check(!NativePublisherPolicy.ShouldRefreshIce(now + 3_600_000, now + 3_601_000, now), "TURN expiry churn must not replace a healthy publisher.");
@@ -15,6 +32,16 @@ Check(NativePublisherPolicy.ShouldRefreshIce(now + 30_000, now + 3_600_000, now)
 Check(!NativePublisherPolicy.ShouldRefreshIce(null, now + 3_600_000, now), "A STUN-only connection must not restart on later TURN configuration.");
 Check(!NativePublisherPolicy.ShouldRefreshIce(now + 30_000, null, now), "A temporary TURN API failure must not destroy the installed credentials.");
 Check(NativePublisherPolicy.ConnectionHealthy(true, false, 0, now), "A connected peer is healthy.");
+Check(!NativePublisherPolicy.MediaReady(true, 0, 0, 0), "ICE connected with no captured pixels is not ready.");
+Check(!NativePublisherPolicy.MediaReady(true, 1920, 1080, 0), "Cached pixels without a completed WebRTC frame request are not ready.");
+Check(!NativePublisherPolicy.MediaReady(false, 1920, 1080, 1), "Submitted pixels without a connected transport are not ready.");
+Check(NativePublisherPolicy.MediaReady(true, 1920, 1080, 1), "A connected sender with actual submitted desktop pixels can advertise readiness.");
+Check(!NativePublisherPolicy.ShouldFallbackForFirstFrame(0, 0, NativePublisherPolicy.DxgiFirstFrameTimeoutMs - 1), "DXGI gets a bounded startup grace period.");
+Check(NativePublisherPolicy.ShouldFallbackForFirstFrame(0, 0, NativePublisherPolicy.DxgiFirstFrameTimeoutMs), "A capture selection without pixels falls back instead of waiting indefinitely.");
+Check(NativePublisherPolicy.ShouldFallbackForFirstFrame(1920, 0, NativePublisherPolicy.DxgiFirstFrameTimeoutMs), "A missing dimension is not a usable frame.");
+Check(!NativePublisherPolicy.ShouldFallbackForFirstFrame(1920, 1080, 120_000), "A valid static frame is retained indefinitely, not mistaken for startup starvation.");
+Check(NativePublisherPolicy.CaptureStartupTimeoutMs > NativePublisherPolicy.DxgiFirstFrameTimeoutMs, "WGC gets its own bounded chance to produce a first frame.");
+
 Check(NativePublisherPolicy.ConnectionHealthy(false, false, now - 10_000, now), "A brief network interruption has a recovery grace period.");
 Check(!NativePublisherPolicy.ConnectionHealthy(false, false, now - 16_000, now), "A confirmed long disconnection must recover.");
 Check(!NativePublisherPolicy.ConnectionHealthy(true, true, 0, now), "Fatal ICE failure cannot be marked healthy.");
