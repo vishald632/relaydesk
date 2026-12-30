@@ -31,7 +31,7 @@ try {
   assert.equal(report.checkedInDefaults.publicSignup,'true');
   const config = await readFile(resolve(source,'wrangler.toml'),'utf8');
   assert.match(config,/^PUBLIC_SIGNUP_PLAN_ID = "starter"$/m);
-  assert.match(config,/^PUBLIC_APP_URL = "https:\/\/support\.printnexas\.com"$/m);
+  assert.match(config,/^PUBLIC_APP_URL = "https:\/\/app\.nexasremote\.com"$/m);
   assert.equal(report.checkedInDefaults.adminMfaRequired,'false');
   await writeFile(journalPath,original);await rm(resolve(temporary,'drizzle/'+nextTag+'.sql'));
   for(const directory of ['worker','dist/server'])await cp(resolve(source,directory),resolve(temporary,directory),{recursive:true});

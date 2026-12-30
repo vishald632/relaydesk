@@ -1,3 +1,4 @@
+import {isAdminHost,isOwner,ownerLoginDestination,ownerMfaRequired} from "./admin-domain.js";
 const invalid='Email, password or verification code is incorrect.';
 const challengeCookie='rd_mfa';
 const clearChallenge='rd_mfa=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0';
@@ -5,7 +6,7 @@ export function mfaService(env,d){
  const {HttpError,json,parseBody,randomToken,hashToken,requestIp,cookieValue,cleanText,verifyPassword,passwordAttempt,securitySettings,ipAllowed,securityEvent,passwordPrincipal,encrypt,decrypt,base32Encode,totpStep,requireReauth}=d;
  const db=env.DB,stmt=(sql,...v)=>db.prepare(sql).bind(...v),first=(sql,...v)=>stmt(sql,...v).first();
  const policy=env.ADMIN_MFA_REQUIRED==='true';
- const destination=tech=>policy&&(tech.platform_admin||tech.role==='administrator')&&!tech.totp_enabled?'/account/mfa':'/admin';
+ const destination=(request,tech)=>(ownerMfaRequired(request,tech)||policy&&(tech.platform_admin||tech.role==='administrator'))&&!tech.totp_enabled?'/account/mfa':isAdminHost(request)?'/owner/overview':'/admin';
  function browserOnly(user){if(user.nativeLaunchId)throw new HttpError(403,'Use your browser account settings.');}
  async function attempt(request,tech,purpose){await passwordAttempt(request,env,'mfa:'+tech.id+':'+purpose,purpose);}
  async function proof(tech,code){
@@ -36,7 +37,7 @@ export function mfaService(env,d){
   const create=stmt(`INSERT INTO security_sessions(id,user_id,token_hash,ip_hash,user_agent,created_at,last_seen_at,expires_at,reauth_until,auth_method) SELECT ?,user_id,?,?,?,?,?,?,?,'password' FROM technicians WHERE id=? AND password_hash=? AND mfa_version=? AND status='active' AND ${guard.sql}`,id,await hashToken(token),await hashToken(requestIp(request)),cleanText(request.headers.get('user-agent'),300),now,now,expiry,now+300000,tech.id,tech.password_hash,tech.mfa_version,...guard.v);
   return {create,respond:async()=>{
    await stmt('UPDATE technicians SET last_login_at=?,last_activity_at=? WHERE id=?',now,now,tech.id).run();await securityEvent(env,passwordPrincipal(tech),request,'password.login_succeeded');
-   const response=json({ok:true,redirectTo:destination(tech)});response.headers.append('set-cookie',`rd_session=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`);response.headers.append('set-cookie',clearChallenge);return response;
+   const response=json({ok:true,redirectTo:destination(request,tech)});response.headers.append('set-cookie',`rd_session=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`);response.headers.append('set-cookie',clearChallenge);return response;
   }};
  }
  async function login(request){
@@ -44,6 +45,8 @@ export function mfaService(env,d){
   await passwordAttempt(request,env,email,'login');const tech=await first('SELECT * FROM technicians WHERE lower(email)=?',email);
   const valid=password.length>0&&new TextEncoder().encode(password).length<=72;
   if(!await verifyPassword(valid?password:'invalid-input',tech?.password_hash||d.dummyHash)||!valid||!tech?.password_hash||tech.status!=='active'||!tech.user_id){await securityEvent(env,{email},request,'password.login_failed');throw new HttpError(401,invalid);}
+  if(isAdminHost(request)&&!isOwner(tech))throw new HttpError(401,invalid);
+  const ownerDestination=ownerLoginDestination(request,tech);if(ownerDestination)return json({ok:true,redirectTo:ownerDestination});
   const settings=await securitySettings(env,tech.workspace_id);if(!ipAllowed(requestIp(request),settings.ip_allowlist))throw new HttpError(403,'This network is not allowed by your administrator.');
   if(tech.totp_enabled){
    // Older clients may submit both factors together; they receive the same server checks.
@@ -59,7 +62,7 @@ export function mfaService(env,d){
   const row=await first('SELECT * FROM mfa_login_challenges WHERE token_hash=? AND binding_hash=? AND ip_hash=? AND used_by IS NULL AND expires_at>? AND attempts<5',hash,binding,ip,now);
   if(!row)throw new HttpError(401,'Verification expired or unavailable. Start sign-in again.');
   const tech=await first("SELECT * FROM technicians WHERE id=? AND password_hash=? AND mfa_version=? AND status='active' AND totp_enabled=1",row.technician_id,row.password_hash,row.mfa_version);
-  if(!tech)throw new HttpError(401,invalid);await attempt(request,tech,'login-factor');
+  if(!tech||isAdminHost(request)&&!isOwner(tech)||ownerLoginDestination(request,tech))throw new HttpError(401,invalid);await attempt(request,tech,'login-factor');
   const reserved=await stmt('UPDATE mfa_login_challenges SET attempts=attempts+1 WHERE token_hash=? AND used_by IS NULL AND attempts<5 AND expires_at>?',hash,Date.now()).run();if(!reserved.meta?.changes)throw new HttpError(401,invalid);
   const p=await proof(tech,b.code);if(!p)throw new HttpError(401,'Verification code is incorrect or already used. Try the next authenticator code or a recovery code.');
   const op=randomToken('mfalogin',16),pg=proofGuard(tech,p,op),guard={sql:`${pg.sql} AND EXISTS(SELECT 1 FROM mfa_login_challenges WHERE token_hash=? AND used_by=?)`,v:[...pg.v,hash,op]};
@@ -80,10 +83,10 @@ export function mfaService(env,d){
   const changed=await stmt("UPDATE security_sessions SET reauth_until=? WHERE id=? AND user_id=? AND revoked_at IS NULL AND expires_at>? AND EXISTS(SELECT 1 FROM technicians WHERE id=? AND password_hash=? AND mfa_version=? AND status='active')",until,user.securitySessionId,user.id,Date.now(),tech.id,tech.password_hash,tech.mfa_version).run();if(!changed.meta?.changes)throw new HttpError(401,'Account changed. Sign in again.');
   await securityEvent(env,user,request,'reauth.succeeded');return json({ok:true,reauthUntil:until});
  }
- async function status(user){
+ async function status(user,request){
   browserOnly(user);const tech=await first('SELECT * FROM technicians WHERE id=?',user.technicianId);
   const remaining=await first('SELECT COUNT(*) AS n FROM mfa_recovery_codes WHERE technician_id=? AND used_by IS NULL',tech.id);
-  return json({enabled:Boolean(tech.totp_enabled),passwordConfigured:Boolean(tech.password_hash),remainingCodes:Number(remaining.n),adminPolicyEnabled:policy,required:policy&&(Boolean(tech.platform_admin)||tech.role==='administrator')});
+  return json({enabled:Boolean(tech.totp_enabled),passwordConfigured:Boolean(tech.password_hash),remainingCodes:Number(remaining.n),adminPolicyEnabled:policy||Boolean(request&&ownerMfaRequired(request,user)),required:Boolean(request&&ownerMfaRequired(request,user))||policy&&(Boolean(tech.platform_admin)||tech.role==='administrator')});
  }
  async function setup(request,user){
   browserOnly(user);requireReauth(user);const tech=await first('SELECT * FROM technicians WHERE id=?',user.technicianId);await attempt(request,tech,'setup');
@@ -122,3 +125,4 @@ export function mfaService(env,d){
  async function cleanup(){await stmt('DELETE FROM mfa_login_challenges WHERE expires_at<?',Date.now()-86400000).run();await stmt('UPDATE technicians SET totp_pending_encrypted=NULL,totp_pending_expires_at=NULL WHERE totp_pending_expires_at<?',Date.now()).run();}
  return {login,finish,reauth,status,setup,confirm,regenerate,verifyFactor,cleanup};
 }
+

@@ -5,7 +5,7 @@ account_id = "978d2a48cd9ed3c273dcec6ec04fc908"
 workers_dev = true
 preview_urls = false
 keep_vars = true
-routes = [{ pattern = "support.printnexas.com", custom_domain = true }, { pattern = "nexasremote.com", custom_domain = true }, { pattern = "www.nexasremote.com", custom_domain = true }, { pattern = "app.nexasremote.com", custom_domain = true }, { pattern = "help.nexasremote.com", custom_domain = true }]
+routes = [{ pattern = "support.printnexas.com", custom_domain = true }, { pattern = "nexasremote.com", custom_domain = true }, { pattern = "www.nexasremote.com", custom_domain = true }, { pattern = "app.nexasremote.com", custom_domain = true }, { pattern = "help.nexasremote.com", custom_domain = true }, { pattern = "admin.nexasremote.com", custom_domain = true }]
 
 [placement]
 mode = "smart"
@@ -20,7 +20,7 @@ not_found_handling = "none"
 [vars]
 AUTH_MODE = "password"
 REALTIME_WARM_IDLE_SECONDS = "60"
-PUBLIC_APP_URL = "https://support.printnexas.com"
+PUBLIC_APP_URL = "https://app.nexasremote.com"
 PUBLIC_SIGNUP_ENABLED = "true"
 ADMIN_MFA_REQUIRED = "false" # Enable after administrators enroll and save recovery codes.
 PUBLIC_SIGNUP_PLAN_ID = "starter"
@@ -47,3 +47,4 @@ new_sqlite_classes = ["DeviceSignalHub"]
 
 [triggers]
 crons = ["0 * * * *", "*/5 * * * *"]
+
