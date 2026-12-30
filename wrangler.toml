@@ -24,8 +24,6 @@ PUBLIC_APP_URL = "https://app.nexasremote.com"
 PUBLIC_SIGNUP_ENABLED = "true"
 ADMIN_MFA_REQUIRED = "false" # Enable after administrators enroll and save recovery codes.
 PUBLIC_SIGNUP_PLAN_ID = "starter"
-# Explicitly approved public contact; not the private enquiry destination or Resend sender.
-PUBLIC_SUPPORT_EMAIL = "vishald632@gmail.com"
 # RESEND_API_KEY, RESEND_FROM and RESEND_WEBHOOK_SECRET are Worker secrets; never commit credentials.
 # Delivery endpoint: POST /api/webhooks/resend. See docs/email-delivery-stage-d.md.
 
