@@ -3,7 +3,7 @@ export async function checkOwnerConsole(browser,browserName){
  const context=await browser.newContext({serviceWorkers:'block'}),page=await context.newPage(),errors=[];
  page.on('pageerror',error=>errors.push(error.message));
  try{
-  await page.goto('http://127.0.0.1:4178/admin');await page.waitForURL('**/owner/overview');await page.getByRole('heading',{name:'Business overview',exact:true}).waitFor();
+  await page.goto('http://127.0.0.1:4178/admin');await page.waitForURL('**/owner/overview');await page.getByRole('heading',{name:'Your customer operations',exact:true}).waitFor();
   const list=await page.evaluate(async()=>fetch('/api/owner/companies').then(r=>r.json()));const company=list.companies.find(c=>c.name==='Company Bravo');assert.ok(company);
   await page.getByRole('button',{name:'Manage customers',exact:true}).click();await page.getByRole('button',{name:'Open Company Bravo',exact:true}).waitFor();
   await page.getByLabel('Search companies',{exact:true}).fill('bravo@example.test');await page.getByRole('button',{name:'Open Company Bravo',exact:true}).waitFor();
