@@ -1485,7 +1485,7 @@
     {
       "path": "scripts/test-release-audit.mjs",
       "encoding": "text-lf",
-      "sha256": "d0a355f74b07ff0d337e57fe4ce3339a063273fe7ca41177f46e442d5b7fcb82"
+      "sha256": "9d25843f3bed016938d153b0f90d57f3f7485938c53e3a95d631dcea99b30831"
     },
     {
       "path": "scripts/test-repair-api.mjs",
@@ -2180,7 +2180,7 @@
     {
       "path": "wrangler.toml",
       "encoding": "text-lf",
-      "sha256": "0965bfc34e93ff3c0e472c09390fcbcbea8040e3b89688927d378ea5807cf6d6"
+      "sha256": "2a3a3a0c5fb1694a818992110975e164a3704d612825c319cec3abaf082c5a40"
     }
   ],
   "candidateOnly": true,
