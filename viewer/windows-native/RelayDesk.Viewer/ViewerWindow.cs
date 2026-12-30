@@ -51,7 +51,7 @@ internal sealed class ViewerWindow : Window
     public ViewerWindow(LaunchRequest launch)
     {
         _launch=launch;_session=new SessionClient(launch.Server);_input=new InputPump(_session,InputFailed);_session.InputFailure+=message=>Dispatcher.InvokeAsync(()=>InputFailed(message));
-        Title="RelayDesk Native Viewer 0.1.2 · preview";Width=1440;Height=900;MinWidth=820;MinHeight=550;
+        Title="Nexas Remote Native Viewer 0.1.2 · preview";Width=1440;Height=900;MinWidth=820;MinHeight=550;
         Background=new SolidColorBrush(Color.FromRgb(10,18,28));Foreground=Brushes.Gainsboro;
         var root=new DockPanel();var top=new StackPanel();DockPanel.SetDock(top,Dock.Top);root.Children.Add(top);
         var toolbar=new WrapPanel{Margin=new Thickness(8)};top.Children.Add(toolbar);
@@ -139,7 +139,7 @@ internal sealed class ViewerWindow : Window
     private async Task ConnectOnceAsync(CancellationToken token)
     {
         var ice=await _session.BootstrapAsync(token);
-        Title=$"{_session.Device.GetProperty("name").GetString()} · RelayDesk Native Viewer 0.1.2";
+        Title=$"{_session.Device.GetProperty("name").GetString()} · Nexas Remote Native Viewer 0.1.2";
         _loadingMonitors=true;_monitors.Items.Clear();
         if(_session.Device.TryGetProperty("monitors",out var monitors))foreach(var monitor in monitors.EnumerateArray())_monitors.Items.Add(new MonitorItem(monitor.GetProperty("id").GetString()!,monitor.TryGetProperty("name",out var name)?name.GetString()??"Display":"Display"));
         var selected=_session.Device.TryGetProperty("selectedMonitorId",out var selectedId)?selectedId.GetString():null;
@@ -319,7 +319,7 @@ internal sealed class ViewerWindow : Window
     }
     private async Task PowerAsync(string type)
     {
-        if(MessageBox.Show(type=="system-restart"?"Restart the remote computer in 60 seconds?":"Shut down the remote computer in 60 seconds?","RelayDesk",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
+        if(MessageBox.Show(type=="system-restart"?"Restart the remote computer in 60 seconds?":"Shut down the remote computer in 60 seconds?","Nexas Remote",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
         await ConfirmedAsync(type,new{delaySeconds=60});
     }
     private async Task UpdateQualityAsync()

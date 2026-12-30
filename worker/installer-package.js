@@ -10,6 +10,47 @@ const readJson = async object => object ? JSON.parse(await new Response(object.b
 export async function activeInstaller(env, kind = "full") {
   return env.BUCKET ? readJson(await env.BUCKET.get(ROOT + (kind === 'bootstrap' ? 'bootstrap.json' : kind === 'msi' ? 'msi.json' : 'active.json'))) : null;
 }
+// CI candidates live in a separate private bucket. A staging record is never an active release.
+export async function stagedInstallerStatus(env) {
+  if (!env.NATIVE_RELEASE_STAGING) return {status:'not-configured'};
+  try {
+    const readSmall = async (key, maximum) => {
+      const item = await env.NATIVE_RELEASE_STAGING.get(key);
+      if (!item) return null;
+      if (!Number.isSafeInteger(item.size) || item.size > maximum) throw new Error('Oversize staging metadata');
+      return JSON.parse(await new Response(item.body).text());
+    };
+    const pointer = await readSmall('latest.json', 4096);
+    if (!pointer) return {status:'empty'};
+    if (!/^[1-9]\d{0,19}-[1-9]\d{0,19}$/.test(pointer.candidateId || '')) throw new Error('Invalid staging pointer');
+    const candidate = await readSmall('candidates/'+pointer.candidateId+'/candidate.json', 65536);
+    if (!candidate || candidate.schemaVersion !== 1 || candidate.candidateId !== pointer.candidateId ||
+        !/^\d+\.\d+\.\d+$/.test(candidate.version || '') ||
+        !/^[a-f0-9]{40}$/.test(candidate.commitSha || '') ||
+        !/^[1-9]\d{0,19}$/.test(candidate.runId || '') ||
+        !/^[1-9]\d{0,19}$/.test(candidate.runAttempt || '') ||
+        candidate.candidateId !== candidate.runId+'-'+candidate.runAttempt ||
+        candidate.serverUrl !== 'https://app.nexasremote.com' ||
+        candidate.signingProfile !== 'development' || candidate.productionEligible !== false ||
+        !Number.isFinite(Date.parse(candidate.createdAt))) throw new Error('Invalid candidate');
+    const files = Object.fromEntries(['full','msi','bootstrap'].map(kind => {
+      const f = candidate.files?.[kind];
+      const expected = kind === 'full' ? 'RelayDesk-Setup.exe' : kind === 'bootstrap' ? 'RelayDesk-Bootstrap.exe' : 'RelayDesk-'+candidate.version+'-win-x64.msi';
+      if (!f || f.name !== expected || !Number.isSafeInteger(f.size) || f.size < 2 ||
+          f.size > (kind === 'bootstrap' ? 8*1024*1024 : MAX_SIZE) || !/^[a-f0-9]{64}$/.test(f.sha256 || ''))
+        throw new Error('Invalid candidate package');
+      return [kind,{name:f.name,size:f.size,sha256:f.sha256}];
+    }));
+    // Validate availability of all files before presenting the stage as ready for review.
+    for (const f of Object.values(files)) {
+      const head = await env.NATIVE_RELEASE_STAGING.head('candidates/'+candidate.candidateId+'/'+f.name);
+      if (!head || head.size !== f.size) throw new Error('Staged package incomplete');
+    }
+    return {status:'staged',version:candidate.version,commitSha:candidate.commitSha,runId:candidate.runId,createdAt:candidate.createdAt,signingProfile:'development',productionEligible:false,files};
+  } catch {
+    return {status:'unavailable'};
+  }
+}
 export async function installerAdmin(request, env, user, deps) {
   const { HttpError, json, audit, publishRelease } = deps;
   if (user.role !== 'administrator') throw new HttpError(403, 'Only an administrator can publish an installer.');

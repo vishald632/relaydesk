@@ -1,3 +1,4 @@
+import type {StagedInstaller} from './types';
 import type {DashboardController} from '../types';
 import {Button,Empty,Icon,Status} from '../ui';
 import {SectionHeading} from '../workspace/WorkspaceUI';
@@ -8,6 +9,19 @@ type Mode='settings'|'email'|'operations';
 function ResourceState({loading,error,retry,label}:{loading:boolean;error:string;retry:()=>void;label:string}){
  if(error)return <div className="inline-error" role="alert"><span>{error}</span><Button onClick={retry}>Retry {label}</Button></div>;
  return loading?<div role="status"><Empty title={`Loading ${label}…`}/></div>:null;
+}
+function StagedInstallerCard({candidate}:{candidate:StagedInstaller|undefined}){
+ const staged=candidate?.status==='staged'?candidate:null;
+ const message=candidate?.status==='unavailable'?'Staging metadata or package files could not be verified.':candidate?.status==='empty'?'No verified GitHub build has been staged yet.':'Automatic staging has not been configured.';
+ return <section className="card settings-guidance"><h3>Automated agent releases</h3>
+   {staged?<><Status tone="warning">Controlled test · Not published</Status>
+    <p><strong>Version {staged.version}</strong> · {new Date(staged.createdAt).toLocaleString()}</p>
+    <p className="muted">GitHub finished uploading these files to private staging storage. The active installer is unchanged.</p>
+    <ul>{Object.entries(staged.files).map(([kind,file])=><li key={kind}>{kind==='full'?'Full setup':kind==='msi'?'MSI':'Bootstrap'} — {(file.size/1000000).toFixed(1)} MB</li>)}</ul>
+    <p>Production publication is unavailable for this development-signed build. Verify Windows compatibility and publisher identity before approving a release.</p>
+    <a href={'https://github.com/vishald632/relaydesk/actions/runs/'+staged.runId} target="_blank" rel="noopener noreferrer">View GitHub build</a>
+   </>:<><Status tone="warning">Staging {candidate?.status==='empty'?'empty':'not ready'}</Status><p className="muted">{message}</p></>}
+ </section>;
 }
 export function PlatformSettingsWorkspace({controller,active,mode}:{controller:DashboardController|null;active:boolean;mode:Mode}){
  // Each page loads only its own status. Overview failures remain independent.
@@ -24,7 +38,7 @@ export function PlatformSettingsWorkspace({controller,active,mode}:{controller:D
   </div>:<>
    <ResourceState {...(mode==='email'?email:release)} retry={mode==='email'?email.refresh:release.refresh} label={mode==='email'?'account emails':'release readiness'}/>
    {mode==='email'&&email.data&&<EmailStatusCard status={email.data}/>}
-   {mode==='operations'&&release.data&&<ReleaseReadinessCard readiness={release.data}/>}
+   {mode==='operations'&&release.data&&<><ReleaseReadinessCard readiness={release.data}/><StagedInstallerCard candidate={release.data.stagedInstaller}/></>}
    <section className="card settings-guidance"><h3>{mode==='email'?'Manage email configuration':'Review release configuration'}</h3><p className="muted">{mode==='email'?'Sender credentials and signup configuration are managed in your deployment settings. This page reports their current status; delivery and bounce details are shown on the related invitation or enquiry.':'Publish agent packages from the device enrollment tools. Signing status and service configuration do not certify performance or reliability on every device.'}</p><div className="row-actions"><Button onClick={()=>controller?.navigate('settings')}>All platform settings</Button><Button onClick={()=>controller?.navigate(mode==='email'?'enquiries':'devices')}>{mode==='email'?'Review enquiries':'Open my devices'}</Button></div></section>
   </>}
  </div>;
