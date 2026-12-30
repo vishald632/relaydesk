@@ -1,6 +1,13 @@
 # Nexas Remote — proposed website policies
 
-**DRAFT — NOT APPROVED FOR PUBLICATION.** Review with the business owner and appropriate legal/compliance adviser before adding public routes or checkout links. This draft uses the business display name Nexas Remote as supplied by the owner; it does not establish legal registration. Support contact supplied: support@nexasremote.com; receiving capability has not yet been verified. Physical address deliberately omitted at the owner's request; confirm any mandatory merchant/contact disclosures separately before publication. Proposed refund policy below requires owner approval. No effective date until approved.
+**DRAFT — NOT APPROVED FOR PUBLICATION.** Review with the business owner and appropriate legal/compliance adviser before adding public routes or checkout links. This draft uses the business display name Nexas Remote as supplied by the owner; it does not establish legal registration. Support contact supplied: support@nexasremote.com; receiving capability has not yet been verified. The owner has now supplied the business address below; confirm that it matches merchant/operator records and any mandatory disclosures before publication. Proposed refund policy below requires owner approval. No effective date until approved.
+
+## Business and contact details — proposed
+
+- Business name and product brand: Nexas Remote
+- Business address: Godson Homecity, Ward 13 Mahendra Nagar, Nautanwa, Maharajganj 273164
+- Website: https://nexasremote.com
+- Support, billing, privacy and grievance enquiries: support@nexasremote.com
 
 ## Privacy notice — proposed
 
@@ -52,7 +59,7 @@ Use Nexas Remote only for lawful, authorized administration and assistance. Proh
 
 ## Website integration checklist (internal)
 
-- Legal/operator name, required business address and other consumer disclosures confirmed with legal adviser and merchant onboarding records.
+- Confirm the supplied legal/operator name and business address against merchant onboarding records, and verify other applicable consumer disclosures.
 - Confirm that support@nexasremote.com receives inbound mail and is actively monitored; establish applicable grievance contact details and process.
 - Approve refund terms, any processing timeline, price/tax disclosures and subscription cancellation wording.
 - Validate retention periods, privacy rights workflow and providers against actual production practices.
