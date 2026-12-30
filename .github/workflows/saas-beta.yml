@@ -10,7 +10,28 @@ concurrency:
   group: saas-beta-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  historical-dashboard-review:
+    # This is a regression fixture, not evidence that the current candidate is approved.
+    # No deployment credentials, environment, cloud writes or production access.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: bfd2c203c12133b44adfeafa22f03b3490080df2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Run original immutable dashboard review fixture
+        run: node scripts/test-dashboard-review.mjs
   beta:
+    needs: historical-dashboard-review
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
