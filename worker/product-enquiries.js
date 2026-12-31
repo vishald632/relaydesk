@@ -1,9 +1,10 @@
 import {accountEmailConfig} from './account-email.js';
 import {deliveryProjection} from './email-delivery.js';
-export function enquiryInbox(env){const address=String(env.ENQUIRY_NOTIFICATION_TO||'').trim().toLowerCase();return address.length<=200&&/^[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(address)?address:null;}
-// Notification routing is private. Only a company-domain contact address may be
-// rendered on public product pages; personal notification inboxes stay owner-only.
-export function enquiryPublicAddress(env){const address=enquiryInbox(env);return address&&/@nexasremote\.com$/.test(address)?address:null;}
+function validAddress(value){const address=String(value||'').trim().toLowerCase();return address.length<=200&&/^[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(address)?address:null;}
+export function enquiryInbox(env){return validAddress(env.ENQUIRY_NOTIFICATION_TO);}
+// PUBLIC_SUPPORT_EMAIL is an explicit opt-in to public display, independent of
+// private enquiry routing. Preserve the company-domain-only legacy fallback.
+export function enquiryPublicAddress(env){if(env.PUBLIC_SUPPORT_EMAIL!==undefined)return validAddress(env.PUBLIC_SUPPORT_EMAIL);const address=enquiryInbox(env);return address&&/@nexasremote\.com$/.test(address)?address:null;}
 const topics={demo:'Product demo',pricing:'Plans & pricing',support:'Product support',rollout:'Device rollout'};
 export function productEnquiries(env,{HttpError,json,parseBody,randomToken,hashToken,requestIp,encrypt,decrypt,mail,audit}){
  const inbox=enquiryInbox(env);
