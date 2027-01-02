@@ -39,7 +39,7 @@ const joinCss = String.raw`
 const joinBody = String.raw`
 <div class="join-page">
   <header class="join-head">
-    <div class="brand"><div class="brand-mark">RD</div><div><strong>RelayDesk</strong><small>Customer support</small></div></div>
+    <div class="brand"><div class="brand-mark">RD</div><div><strong>Nexas Remote</strong><small>Customer support</small></div></div>
     <div class="secure-label"><span class="pill good">Consent required</span><span>Encrypted browser session</span></div>
   </header>
   <main class="join-main">
@@ -73,7 +73,7 @@ const joinBody = String.raw`
       </div>
     </section>
   </main>
-  <footer class="join-foot">Only join sessions you requested or recognize. RelayDesk never asks for passwords or payment details. <a href="/install">Installing unattended access? Use an installation code.</a></footer>
+  <footer class="join-foot">Only join sessions you requested or recognize. Nexas Remote never asks for passwords or payment details. <a href="/install">Installing unattended access? Use an installation code.</a></footer>
 </div>`;
 
 const joinScript = String.raw`
@@ -150,11 +150,11 @@ const joinScript = String.raw`
 `;
 
 export function quickSupportPage() {
-  return documentPage("Quick support · RelayDesk", "Start a consent-based support session.", quickSupportMarkup, quickSupportScript, quickSupportStyle);
+  return documentPage("Quick support · Nexas Remote", "Start a consent-based support session.", quickSupportMarkup, quickSupportScript, quickSupportStyle);
 }
 
 export function joinPage() {
-  return documentPage("Join support · RelayDesk", "Join a consent-based RelayDesk remote support session.", joinBody, joinScript, joinCss);
+  return documentPage("Join support · Nexas Remote", "Join a consent-based Nexas Remote support session.", joinBody, joinScript, joinCss);
 }
 
 const installCss = String.raw`
@@ -164,7 +164,7 @@ const installCss = String.raw`
 
 const installBody = String.raw`
 <div class="install-page">
-  <header class="install-head"><div class="brand"><div class="brand-mark">RD</div><div><strong>RelayDesk</strong><small>Unattended access setup</small></div></div><div class="secure-label"><span class="pill good">Your approval required</span><span class="muted">One-time installation code</span></div></header>
+  <header class="install-head"><div class="brand"><div class="brand-mark">RD</div><div><strong>Nexas Remote</strong><small>Unattended access setup</small></div></div><div class="secure-label"><span class="pill good">Your approval required</span><span class="muted">One-time installation code</span></div></header>
   <main class="install-main">
     <section class="install-copy">
       <div class="eyebrow">Easy Windows setup</div><h1>Install support in one file.</h1>
@@ -238,7 +238,7 @@ export function installPage(prefillCode = "") {
     .replace("Enter the code from your technician. RelayDesk will prepare one installer with the low-latency realtime screen engine.",
       "The link from your technician includes the installation code. Review the access approval and download RelayDesk Setup.")
     .replace("Eight-character code<input", "Code included in your link<input");
-  return documentPage("Install unattended support · RelayDesk", "Download a consent-based one-file RelayDesk installer for Windows.", body, installScript, installCss);
+  return documentPage("Install unattended support · Nexas Remote", "Download the Nexas Remote unattended access installer for Windows.", body, installScript, installCss);
 }
 
 const adminCss = String.raw`
