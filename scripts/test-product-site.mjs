@@ -1,3 +1,4 @@
+import { policyPaths, policyMeta } from '../worker/policy-site.js';
 import assert from 'node:assert/strict';
 import worker from '../dist/server/index.js';
 import { productPage, productPaths, productScript } from '../worker/product-site.js';
@@ -59,7 +60,7 @@ const published=['Starter','Team','Business'].map((name,i)=>({
  features:{remoteView:true,remoteControl:true,screenBlank:true,localInputBlock:true,recording:i>0,recordingDownload:true,operations:i===2}
 }));
 const offer={autoPay:true,planIds:published.map(p=>p.id),plans:published.map(p=>({planId:p.id,interval:p.interval,cycles:12}))};
-for(const path of productPaths){
+for(const path of productPaths.filter(path=>!policyPaths.includes(path))){
  const html=productPage(path,published,undefined,offer);
  assert.doesNotMatch(html,/free trial|start a trial|controlled rollout|Windows viewer/i);
  const main=html.split('<main id="main">')[1].split('</main>')[0];
@@ -137,3 +138,11 @@ for(const [host,path,target] of [
 ]){const result=await branded(host,path);assert.equal(result.status,302);assert.equal(result.headers.get('location'),target);}
 assert.equal((await branded('nexasremote.com','/api/admin/billing/razorpay','POST')).status,404);
 assert.equal((await branded('app.nexasremote.com','/api/admin/subscription')).status,401);
+
+for(const path of policyPaths){
+ const response=await request(path);assert.equal(response.status,200,path);
+ const html=await response.text();assert.ok(html.includes(policyMeta[path][0]));assert.match(html,/<h1>/);assert.match(html,/support@nexasremote.com/);assert.match(html,/aria-current="page"/);assert.ok(sitemap.includes('https://relaydesk.example'+path));assert.doesNotMatch(html,/vishald632@gmail.com|Godson Homecity|PrintNexas/i);
+ for(const target of policyPaths)assert.ok(html.includes('href="'+target+'"'),target);
+}
+assert.match(productPage('/refund-policy'),/case-by-case/);assert.match(productPage('/refund-policy'),/no automatic refund/);assert.match(productPage('/terms'),/does not require AutoPay/);
+console.log('Company and policy pages passed');
