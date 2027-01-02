@@ -32,6 +32,7 @@ await cp(resolve(worker, "plan-features.js"), resolve(output, "plan-features.js"
 await cp(resolve(worker, "theme.js"), resolve(output, "theme.js"));
 await cp(resolve(worker, "saas.js"), resolve(output, "saas.js"));
 await cp(resolve(worker, "product-site.js"), resolve(output, "product-site.js"));
+await cp(resolve(worker, "policy-site.js"), resolve(output, "policy-site.js"));
 await cp(resolve(worker, "pages.js"), resolve(output, "pages.js"));
 await cp(resolve(worker, "viewer-layout.js"), resolve(output, "viewer-layout.js"));
 await cp(resolve(worker, "repair-client.js"), resolve(output, "repair-client.js"));
